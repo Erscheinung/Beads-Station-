@@ -17,12 +17,15 @@ export type VimFocus = 'sidebar' | 'board' | 'chat' | 'terminal'
 export interface VimState {
   mode: VimMode
   leaderActive: boolean
+  /** Which table the armed leader reads: the root one, or the "g" (go to a view) layer. */
+  leaderLayer: 'root' | 'g'
   focused: VimFocus
 }
 
 let state: VimState = {
   mode: 'normal',
   leaderActive: false,
+  leaderLayer: 'root',
   focused: 'board',
 }
 
@@ -75,6 +78,17 @@ export function setFocused(f: VimFocus): void {
 
 export function setLeaderActive(b: boolean): void {
   if (state.leaderActive === b) return
-  state = { ...state, leaderActive: b }
+  // Arming or disarming always starts from the root table.
+  state = { ...state, leaderActive: b, leaderLayer: 'root' }
   emit()
+}
+
+/** Space g: keep the leader armed and switch to the "go to a view" table. */
+export function enterLeaderGoLayer(): void {
+  state = { ...state, leaderActive: true, leaderLayer: 'g' }
+  emit()
+}
+
+export function getLeaderLayer(): 'root' | 'g' {
+  return state.leaderLayer
 }

@@ -18,7 +18,7 @@ current source, reproduced behavior and the current user's scope win.
   matches. Never change identity in tracked files or rewrite another machine's
   commits.
 - Never write an employer name, work username, internal hostnames/URLs, internal
-  project names, or `/Users/<name>` paths into tracked files, commit messages,
+  project names, or absolute home-directory paths into tracked files, commit messages,
   beads fields or screenshots. Use `~`, generic names (`sample-project`,
   "second machine", "LLM gateway") and redact screenshots before committing.
 - private integrations (internal auth MCPs, internal tool suites) are

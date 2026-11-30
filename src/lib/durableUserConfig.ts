@@ -38,9 +38,12 @@ const DURABLE_EXACT_KEYS = new Set([
   'beads-station.designer-layout.v1',
   'beads-station.last-seen-version',
   'beads-station.beads-setup-dismissed.v1',
+  'beads-station.ticket-links.v1',
+  'beads-station.designer-right-rail.v1',
 ])
 
-const DURABLE_PREFIXES = ['beads-station.terminalHeight.']
+// Pinned items per workspace (bs.shelf.<workspace id>): references and text the user pinned, kept across updates.
+const DURABLE_PREFIXES = ['beads-station.terminalHeight.', 'bs.shelf.']
 
 export const DURABLE_CONFIG_SCHEMA_VERSION = 1 as const
 export interface DurableUserConfig {

@@ -589,7 +589,7 @@ pub(crate) fn classify_agent_cli(argv: &[String]) -> Option<&'static str> {
             Some("claude")
         } else if name == "codex" || name.starts_with("codex-") || name == "codex.js" {
             Some("codex")
-        } else if name == "gemini" || arg.contains("/gemini-cli/") {
+        } else if name == "gemini" || name == "agy" || arg.contains("/gemini-cli/") {
             Some("gemini")
         } else {
             None
@@ -1143,6 +1143,9 @@ mod tests {
         assert_eq!(classify_agent_cli(&argv(&["codex-aarch64-apple-darwin"])), Some("codex"));
         assert_eq!(classify_agent_cli(&argv(&["node", "/opt/homebrew/bin/gemini"])), Some("gemini"));
         assert_eq!(classify_agent_cli(&argv(&["node", "/x/node_modules/@google/gemini-cli/dist/index.js"])), Some("gemini"));
+        // Google Antigravity's CLI is the Gemini provider too (usage from its status line).
+        assert_eq!(classify_agent_cli(&argv(&["agy", "--dangerously-skip-permissions"])), Some("gemini"));
+        assert_eq!(classify_agent_cli(&argv(&["~/.local/bin/agy"])), Some("gemini"));
         assert_eq!(classify_agent_cli(&argv(&["-zsh"])), None);
         assert_eq!(classify_agent_cli(&argv(&["vim", "notes", "claude"])), None);
         assert_eq!(classify_agent_cli(&[]), None);

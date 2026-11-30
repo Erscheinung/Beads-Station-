@@ -3,7 +3,8 @@
 // Two sources, merged per pane:
 // - Claude Code's status line, forwarded by the Beads Station wrapper as
 //   `OSC 7770;usage;claude;{json}` (agent_hooks.rs): context % and the 5-hour
-//   and weekly limits, exactly as Claude reports them.
+//   and weekly limits, exactly as Claude reports them. Antigravity (`agy`) has
+//   the same kind of status line: `usage;gemini;{json}` with its quota buckets.
 // - The CLI's own session file (session_usage.rs): token totals, subagents,
 //   the newest context size and, for Codex, its rate-limit windows.
 //
@@ -41,11 +42,16 @@ export interface PaneUsage {
   weekly: LimitWindow | null
   /** When the limit windows were read (ms). */
   limitsAt: number | null
+  /** A status line report has arrived for this session (the exact source of context and limits). */
+  reported: boolean
+  /** When this agent was first seen in the pane (ms). */
+  startedAt: number
   updatedAt: number
 }
 
 /** What one usage report from Claude's status line carries. Any field may be missing. */
 export interface StatuslineUsage {
+  provider: 'claude' | 'gemini'
   sessionId: string | null
   contextPercent: number | null
   contextWindow: number | null
@@ -97,7 +103,7 @@ function decodeBase64(text: string): string | null {
  */
 export function parseUsageReport(data: string): StatuslineUsage | null {
   const [kind, cli, ...rest] = data.split(';')
-  if (kind !== 'usage' || cli !== 'claude') return null
+  if (kind !== 'usage' || (cli !== 'claude' && cli !== 'gemini')) return null
   const body = rest.join(';').trim()
   if (!body || body.length > 16 * 1024) return null
   const text = body.startsWith('{') ? body : decodeBase64(body)
@@ -106,18 +112,34 @@ export function parseUsageReport(data: string): StatuslineUsage | null {
   try { json = JSON.parse(text) } catch { return null }
   if (!json || typeof json !== 'object' || Array.isArray(json)) return null
   const record = json as Record<string, unknown>
-  // The wrapper flattens; Claude's own shape nests. Accept both.
+  // The wrapper flattens; the CLI's own shape nests. Accept both.
   const context = (record.context_window && typeof record.context_window === 'object' ? record.context_window : record) as Record<string, unknown>
-  const limits = (record.rate_limits && typeof record.rate_limits === 'object' ? record.rate_limits : record) as Record<string, unknown>
   const percent = finite(context.used_percentage)
-  const usage: StatuslineUsage = {
+  const common = {
     sessionId: isAgentSessionId(record.session_id) ? record.session_id : null,
     contextPercent: percent === null ? null : Math.min(100, Math.max(0, percent)),
     contextWindow: finite(context.context_window_size),
-    fiveHour: limitWindow(limits.five_hour, FIVE_HOURS),
-    weekly: limitWindow(limits.seven_day, WEEK),
   }
-  return usage
+  if (cli === 'gemini') {
+    const quota = (record.quota && typeof record.quota === 'object' ? record.quota : record) as Record<string, unknown>
+    return { provider: 'gemini', ...common, fiveHour: quotaWindow(quota['gemini-5h'], FIVE_HOURS), weekly: quotaWindow(quota['gemini-weekly'], WEEK) }
+  }
+  const limits = (record.rate_limits && typeof record.rate_limits === 'object' ? record.rate_limits : record) as Record<string, unknown>
+  return { provider: 'claude', ...common, fiveHour: limitWindow(limits.five_hour, FIVE_HOURS), weekly: limitWindow(limits.seven_day, WEEK) }
+}
+
+/**
+ * One Antigravity quota bucket: `{ remaining_fraction, reset_time }`. A bucket
+ * whose reset time is the epoch (1970) was never used or is not known, so it
+ * is no reading at all.
+ */
+function quotaWindow(value: unknown, windowMinutes: number): LimitWindow | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  const remaining = finite(record.remaining_fraction)
+  const resetsAt = resetSeconds(record.reset_time)
+  if (remaining === null || resetsAt === null || resetsAt < 86_400) return null
+  return { usedPercent: Math.min(100, Math.max(0, (1 - remaining) * 100)), windowMinutes, resetsAt }
 }
 
 // ---------- store ----------
@@ -145,7 +167,7 @@ export function usePaneUsage(paneId: string | null): PaneUsage | null {
 }
 
 function empty(provider: UsageProvider, sessionId: string | null): PaneUsage {
-  return { provider, sessionId, contextPercent: null, contextTokens: null, contextWindow: null, tokens: null, subagents: 0, subagentTokens: null, fiveHour: null, weekly: null, limitsAt: null, updatedAt: Date.now() }
+  return { provider, sessionId, contextPercent: null, contextTokens: null, contextWindow: null, tokens: null, subagents: 0, subagentTokens: null, fiveHour: null, weekly: null, limitsAt: null, reported: false, startedAt: Date.now(), updatedAt: Date.now() }
 }
 
 function put(paneId: string, next: PaneUsage) {
@@ -168,13 +190,13 @@ export function notePaneAgent(paneId: string, provider: UsageProvider | null, se
   if (!current || current.provider !== provider) { put(paneId, empty(provider, id)); return }
   if (id && current.sessionId !== id) {
     // Account-wide limits outlive a session (Codex /new, Claude /clear); context and totals do not.
-    put(paneId, { ...empty(provider, id), fiveHour: current.fiveHour, weekly: current.weekly, limitsAt: current.limitsAt })
+    put(paneId, { ...empty(provider, id), fiveHour: current.fiveHour, weekly: current.weekly, limitsAt: current.limitsAt, reported: current.reported, startedAt: current.startedAt })
   }
 }
 
-/** A report from Claude's status line: the most direct source there is. */
+/** A report from the CLI's own status line (Claude or Antigravity): the most direct source there is. */
 export function applyStatuslineUsage(paneId: string, report: StatuslineUsage): void {
-  notePaneAgent(paneId, 'claude', report.sessionId)
+  notePaneAgent(paneId, report.provider, report.sessionId)
   const current = usages.get(paneId)!
   const now = Date.now()
   put(paneId, {
@@ -184,6 +206,7 @@ export function applyStatuslineUsage(paneId: string, report: StatuslineUsage): v
     fiveHour: report.fiveHour ?? current.fiveHour,
     weekly: report.weekly ?? current.weekly,
     limitsAt: report.fiveHour || report.weekly ? now : current.limitsAt,
+    reported: true,
     updatedAt: now,
   })
 }
@@ -315,6 +338,42 @@ export function limitsText(usage: PaneUsage | null, nowSeconds = Date.now() / 10
   }
   if (reset !== null) parts.push(`resets ${clock(reset)}`)
   return { text: parts.join(' · '), stale }
+}
+
+/**
+ * What the status bar shows for the focused pane's agent, with whatever is
+ * known: `ctx 42% · 5h 81% · wk 69% · resets 14:20`. The pane's own session
+ * file fills in when the CLI's status line has not reported (context and
+ * tokens), so a Claude pane is not blank without the Beads status line. Null
+ * when there is nothing at all yet.
+ */
+export function statusbarUsage(usage: PaneUsage | null, nowSeconds = Date.now() / 1000): { text: string; stale: boolean; hasLimits: boolean } | null {
+  if (!usage) return null
+  const parts: string[] = []
+  const percent = contextPercent(usage)
+  if (percent !== null) parts.push(`ctx ${Math.round(percent)}%`)
+  const limits = limitsText(usage, nowSeconds)
+  if (limits) parts.push(limits.text)
+  else if (percent === null) {
+    if (usage.contextTokens !== null) parts.push(`${formatTokens(usage.contextTokens)} ctx`)
+    else if (usage.tokens) parts.push(`${formatTokens(usage.tokens.input + usage.tokens.cacheCreate)} in · ${formatTokens(usage.tokens.output)} out`)
+  }
+  if (parts.length === 0) return null
+  return { text: parts.join(' · '), stale: limits?.stale ?? false, hasLimits: limits !== null }
+}
+
+/** A report from the CLI's status line is overdue after this long without one. */
+const REPORT_GRACE_MS = 20_000
+
+/**
+ * Whether to offer installing the Beads status line: a Claude or Antigravity
+ * pane that has been running a while without any status line report (a typed
+ * command does not get the app's `--settings`) and has not installed it.
+ */
+export function needsStatuslineInstall(usage: PaneUsage | null, installed: { claude: boolean; gemini: boolean }, nowMs = Date.now()): boolean {
+  if (!usage || usage.reported || usage.provider === 'codex') return false
+  if (installed[usage.provider]) return false
+  return nowMs - usage.startedAt > REPORT_GRACE_MS
 }
 
 export function __resetPaneUsageForTest() {

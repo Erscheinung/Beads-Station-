@@ -19,21 +19,24 @@ import { Timeline } from './Timeline'
 import { DesignerEmptyState } from './DesignerEmptyState'
 import { ColumnResizer } from './ColumnResizer'
 import { loadDesignerLayout, saveDesignerLayout, type DesignerLayout } from './designerLayout'
-import { useProjects } from '../../state/projects'
+import { openFolder, useProjects } from '../../state/projects'
 import { conductorSetDefaultTier } from '../../lib/conductorBridge'
 import { useConductorStatus, statusPresentation } from '../../lib/useConductorStatus'
 import { bdCreate, bdNote, bdShow, type Issue } from '../../types/issue'
 import { cancelNativeRun, reconcileNativeRuns, startNativeRun, useNativeRun, type NativeProvider } from './nativeRuns'
 import { approveArtifact, captureArtifact, requestArtifactChanges, useArtifactReview, type ArtifactRevision } from './artifacts'
 import { TopBar } from '../TopBar'
-import { designerViewInfo, setDesignerView, useDesignerView, type DesignerView } from '../../state/designerNav'
+import { designerViewInfo, openDesignerView, setDesignerView, useDesignerView, type DesignerView } from '../../state/designerNav'
 import { dispatchSemanticCommand } from '../../state/recipeIntegration'
 import { abbreviatePath } from '../../lib/abbreviatePath'
-import { SessionView, requestSessionStart, sessionIsRunning } from './SessionView'
+import { SessionView, requestSessionStart, sessionIsRunning, sessionTicket } from './SessionView'
 import { HistoryView } from './HistoryView'
 import { listTranscripts, mentionsBead, relativeTime, requestHistoryFocus, type TranscriptSummary } from './transcripts'
 import { ShelfView } from './ShelfView'
 import { agentResumeCommand } from '../../state/agentHooks'
+import { linksForTicket, useTicketLinks } from '../../state/ticketLinks'
+import { UsageCard, RAIL_WIDTH, setRightRailCollapsed, useRightRailCollapsed } from './DesignerSideCards'
+import { notifiedWorkspaceIds, usePaneNotifications } from '../../state/paneNotifications'
 
 type Tier = 'everyday' | 'heavy'
 type NavItem = DesignerView
@@ -65,6 +68,8 @@ export function DesignerShell() {
   const [sessionIssue, setSessionIssue] = useState<Issue | null>(null)
   const openSession = useCallback((issue: Issue) => { setSessionIssue(issue); setNav('session') }, [])
   const [layout, setLayout] = useState<DesignerLayout>(loadDesignerLayout)
+  const railCollapsed = useRightRailCollapsed()
+  const waiting = notifiedWorkspaceIds(usePaneNotifications())
   const resizeColumn = useCallback((side: keyof DesignerLayout, width: number) => {
     setLayout(current => (current[side] === width ? current : { ...current, [side]: width }))
   }, [])
@@ -125,7 +130,7 @@ export function DesignerShell() {
       />
 
       {/* ── Body: sidebar + main + right ── */}
-      <div style={{ ...styles.body, gridTemplateColumns: `${layout.left}px 1fr ${layout.right}px` }}>
+      <div style={{ ...styles.body, gridTemplateColumns: `${layout.left}px 1fr ${railCollapsed ? RAIL_WIDTH : layout.right}px` }}>
         {/* Left sidebar */}
         <aside style={styles.sidebar}>
           {/* The views live in the top bar; this column says where you are. */}
@@ -139,21 +144,22 @@ export function DesignerShell() {
                 onClick={() => dispatchSemanticCommand('workspace.select', { workspaceId: candidate.id }, { kind: 'workspace', workspaceId: candidate.id })}
               >
                 {candidate.name}
+                {waiting.has(candidate.id) && <span aria-label="waiting for you" title="A pane in this workspace is waiting for you" style={styles.waitingDot} />}
               </button>
             ))}
             <button style={{ ...styles.navItem, color: 'var(--bs-fg-faint)' }} onClick={() => window.dispatchEvent(new Event('workspace:open'))}>Open workspace</button>
           </nav>
 
-          {/* Active tier card */}
-          <div style={styles.tierCard}>
-            <p style={styles.tierCardLabel}>ACTIVE TIER</p>
-            <p style={styles.tierCardName}>
-              {tier === 'everyday' ? 'Everyday' : 'Heavy'}
-              <span style={styles.tierCardModel}> · {meta.model}</span>
-            </p>
-            <p style={styles.tierCardEffort}>{meta.effort}</p>
-            <p style={styles.tierCardHint}>{meta.heavy}</p>
-          </div>
+          {/* The tier is in the top bar; this column shows what needs you instead. */}
+          {(() => {
+            const ticket = activeId ? sessionTicket(activeId) : null
+            return ticket && <div style={styles.tierCard} data-testid="designer-session-card">
+              <p style={styles.tierCardLabel}>IN SESSION</p>
+              <button style={{ ...styles.navItem, padding: 0, fontWeight: 600 }} onClick={() => openDesignerView('session')} title="Open the Session view">{ticket.ticketId}</button>
+              <p style={styles.tierCardHint}>{ticket.title}</p>
+            </div>
+          })()}
+          <UsageCard style={styles.tierCard} labelStyle={styles.tierCardLabel} />
         </aside>
 
         <div style={{ ...styles.resizerSlot, left: layout.left - 3 }}>
@@ -165,7 +171,7 @@ export function DesignerShell() {
             onCommit={width => commitColumn('left', width)}
           />
         </div>
-        <div style={{ ...styles.resizerSlot, right: layout.right - 3 }}>
+        {!railCollapsed && <div style={{ ...styles.resizerSlot, right: layout.right - 3 }}>
           <ColumnResizer
             side="right"
             width={layout.right}
@@ -173,7 +179,7 @@ export function DesignerShell() {
             onResize={width => resizeColumn('right', width)}
             onCommit={width => commitColumn('right', width)}
           />
-        </div>
+        </div>}
 
         {/* Center — main view */}
         <main style={styles.main}>
@@ -184,7 +190,15 @@ export function DesignerShell() {
         </main>
 
         {/* Right — gate cockpit (RV5.0) + sensors (RV5.1) + conductor (Code-9ud) + agents placeholder (DU3) */}
-        <aside style={styles.rightPanel}>
+        {railCollapsed
+          ? <aside style={styles.rail} data-testid="designer-right-rail">
+            <button style={styles.railButton} onClick={() => setRightRailCollapsed(false)} aria-label="Show gates and agents" title="Show gates, sensors, conductor and agents">
+              <span aria-hidden>‹</span>
+              <span style={styles.railText}>Gates · Agents</span>
+            </button>
+          </aside>
+          : <aside style={styles.rightPanel}>
+          <button style={styles.railHide} onClick={() => setRightRailCollapsed(true)} aria-label="Fold the gates and agents panel" title="Fold this panel into a thin rail">›</button>
           <GateCockpit />
           <div style={styles.panelDivider} />
           <SensorsPanel />
@@ -195,7 +209,7 @@ export function DesignerShell() {
           <div id="du-agents-panel" style={styles.panelPlaceholder}>
             <ActiveAgents />
           </div>
-        </aside>
+        </aside>}
       </div>
 
       {/* ── Footer — live conductor status (Code-9ud) ── */}
@@ -463,7 +477,8 @@ function TicketRun({ issue: summary, onBack, onOpenSession, onSelectIssue, onRea
         <span style={styles.requestMeta}>Status: {status.replace('_', ' ')}</span>
         <button style={styles.skinBtn} onClick={() => onOpenSession(issue)} title="Work on this ticket with the interactive CLI and watch the changed files">Open in a live session</button>
       </div>
-      <TicketSessions workspacePath={project?.path ?? ''} issueId={issue.id} onRead={onReadSession} />
+      <TicketSessions workspaceId={project?.id ?? ''} workspacePath={project?.path ?? ''} issueId={issue.id} onRead={onReadSession} />
+      {project && <TicketWorktree workspacePath={project.path} issueId={issue.id} />}
       {status === 'unknown' && <span style={styles.requestMeta}>Backend state unavailable; no new run will start automatically.</span>}
       <div style={styles.runOutput} aria-live="polite">
         {output.length === 0 ? 'Provider output will appear here. No work starts until you choose Start work.' : output.map((line, i) => <p key={i}>{line}</p>)}
@@ -491,22 +506,32 @@ function TicketRun({ issue: summary, onBack, onOpenSession, onSelectIssue, onRea
 }
 
 /** A delegated Codex worker's own activity, read from its session file only while open. */
-/** Past Claude/Codex sessions whose opening prompt names this ticket. Read-only. */
-function TicketSessions({ workspacePath, issueId, onRead }: { workspacePath: string; issueId: string; onRead: (summary: TranscriptSummary) => void }) {
-  const [sessions, setSessions] = useState<TranscriptSummary[]>([])
+/**
+ * Claude/Codex sessions on this ticket: linked ones (the Designer session
+ * recorded the exact session, or the user linked it in History) and, as a
+ * fallback, sessions whose opening prompt names the ticket. Read-only.
+ */
+function TicketSessions({ workspaceId, workspacePath, issueId, onRead }: { workspaceId: string; workspacePath: string; issueId: string; onRead: (summary: TranscriptSummary) => void }) {
+  const [sessions, setSessions] = useState<(TranscriptSummary & { linked: boolean })[]>([])
+  const links = useTicketLinks()
   useEffect(() => {
     if (!workspacePath) return
     let cancelled = false
+    const linked = linksForTicket(workspaceId, issueId)
     listTranscripts(workspacePath)
-      .then(all => { if (!cancelled) setSessions(all.filter(item => mentionsBead(item, issueId))) })
+      .then(all => {
+        if (cancelled) return
+        const isLinked = (item: TranscriptSummary) => linked.some(link => link.provider === item.provider && link.sessionId === item.id)
+        setSessions(all.filter(item => isLinked(item) || mentionsBead(item, issueId)).map(item => ({ ...item, linked: isLinked(item) })))
+      })
       .catch(() => { if (!cancelled) setSessions([]) })
     return () => { cancelled = true }
-  }, [workspacePath, issueId])
+  }, [workspaceId, workspacePath, issueId, links])
   if (sessions.length === 0) return null
   return <div data-testid="ticket-sessions" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
     <strong style={{ fontSize: 12 }}>Sessions on this ticket</strong>
     {sessions.map(item => <button key={`${item.provider}:${item.id}`} style={styles.skinBtn} onClick={() => onRead(item)} title="Read this conversation in History">
-      {item.provider === 'claude' ? 'Claude' : 'Codex'} · {relativeTime(item.modifiedMs)} · {item.title}
+      {item.provider === 'claude' ? 'Claude' : 'Codex'} · {relativeTime(item.modifiedMs)} · {item.title}{item.linked ? ' · linked' : ''}
     </button>)}
   </div>
 }
@@ -773,7 +798,13 @@ const styles: Record<string, React.CSSProperties> = {
     maxWidth: 360,
     lineHeight: 1.5,
   },
+  rail: { borderLeft: '1px solid var(--bs-border)', background: 'var(--bs-bg-dark)', display: 'flex', justifyContent: 'center', paddingTop: 8 },
+  railButton: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, border: 'none', background: 'transparent', color: 'var(--bs-fg-muted)', cursor: 'pointer', padding: '4px 0', fontSize: 11 },
+  railText: { writingMode: 'vertical-rl', letterSpacing: '.08em' },
+  railHide: { position: 'absolute', top: 4, right: 6, border: 'none', background: 'transparent', color: 'var(--bs-fg-muted)', cursor: 'pointer', fontSize: 14, zIndex: 1 },
+  waitingDot: { display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: 'var(--bs-orange)', marginLeft: 6, verticalAlign: 'middle' },
   rightPanel: {
+    position: 'relative',
     background: 'var(--bs-bg)',
     borderLeft: '1px solid var(--bs-border)',
     padding: '20px 16px',
@@ -819,4 +850,48 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 12,
     color: 'var(--bs-fg-muted)',
   },
+}
+
+/**
+ * A git worktree for this ticket (Code-d2o.6): a branch `bead/<id>` checked out
+ * in a sibling folder, opened as its own workspace, so agents on different
+ * tickets never edit the same checkout. Asks once before creating anything.
+ */
+export function TicketWorktree({ workspacePath, issueId }: { workspacePath: string; issueId: string }) {
+  const [existing, setExisting] = useState<{ path: string; branch: string | null } | null>(null)
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const branch = `bead/${issueId.toLowerCase()}`
+  useEffect(() => {
+    let cancelled = false
+    invoke<{ path: string; branch: string | null }[]>('worktree_list', { workspacePath })
+      .then(trees => { if (!cancelled) setExisting(trees.find(tree => tree.branch === branch) ?? null) })
+      .catch(() => { if (!cancelled) setExisting(null) })
+    return () => { cancelled = true }
+  }, [workspacePath, branch])
+  const openIt = async (path: string) => {
+    try { await openFolder(path); setMessage(`Opened ${abbreviatePath(path)} as a workspace.`) } catch (failure) { setMessage(String(failure)) }
+  }
+  const create = async () => {
+    setBusy(true)
+    try {
+      const tree = await invoke<{ path: string; branch: string | null }>('worktree_create', { workspacePath, ticket: issueId })
+      setExisting(tree)
+      setAsking(false)
+      await openIt(tree.path)
+    } catch (failure) { setMessage(String(failure)) } finally { setBusy(false) }
+  }
+  return <div data-testid="ticket-worktree" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+    {existing
+      ? <button style={styles.skinBtn} onClick={() => void openIt(existing.path)} title={abbreviatePath(existing.path)}>Open worktree ({branch})</button>
+      : asking
+        ? <>
+          <span style={styles.requestMeta}>Create branch <code>{branch}</code> in a sibling <code>…-worktrees</code> folder and open it as a workspace?</span>
+          <button style={styles.primaryBtn} disabled={busy} onClick={() => void create()}>Create worktree</button>
+          <button style={styles.skinBtn} onClick={() => setAsking(false)}>Cancel</button>
+        </>
+        : <button style={styles.skinBtn} onClick={() => setAsking(true)} title="Work on this ticket in its own checkout so other agents are not disturbed">New worktree</button>}
+    {message && <span style={styles.requestMeta} role="status">{message}</span>}
+  </div>
 }

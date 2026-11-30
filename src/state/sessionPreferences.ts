@@ -13,6 +13,8 @@ export interface SessionPreferences {
   claudeCommand: string
   codexCommand: string
   geminiCommand: string
+  /** How browser panes show pages: a native web view (default) or a sandboxed iframe. */
+  browserEngine: 'native' | 'frame'
   /** Typed before a file path to open it; `+LINE` is added for vi-style editors. */
   editorCommand: string
   /**
@@ -37,7 +39,7 @@ export const LAUNCHERS: readonly { id: LauncherId; label: string }[] = [
 ]
 
 const STORAGE_KEY = 'beads-station.session-preferences'
-const DEFAULTS: SessionPreferences = { askBeforeResume: true, restoreContextOnLaunch: true, confirmDestructiveActions: true, keepTerminalsRunning: false, chatSurface: 'terminal', claudeCommand: 'claude', codexCommand: 'codex', geminiCommand: 'gemini', editorCommand: 'nvim', autoResumeAgents: false, obsidianVaultPath: '', handoffThreshold: 95, journalPrompts: true }
+const DEFAULTS: SessionPreferences = { askBeforeResume: true, restoreContextOnLaunch: true, confirmDestructiveActions: true, keepTerminalsRunning: false, chatSurface: 'terminal', claudeCommand: 'claude', codexCommand: 'codex', geminiCommand: 'gemini', browserEngine: 'native', editorCommand: 'nvim', autoResumeAgents: false, obsidianVaultPath: '', handoffThreshold: 95, journalPrompts: true }
 
 function load(): SessionPreferences {
   try {
@@ -51,6 +53,7 @@ function load(): SessionPreferences {
       claudeCommand: typeof parsed.claudeCommand === 'string' ? parsed.claudeCommand : DEFAULTS.claudeCommand,
       codexCommand: typeof parsed.codexCommand === 'string' ? parsed.codexCommand : DEFAULTS.codexCommand,
       geminiCommand: typeof parsed.geminiCommand === 'string' ? parsed.geminiCommand : DEFAULTS.geminiCommand,
+      browserEngine: parsed.browserEngine === 'frame' ? 'frame' : 'native',
       editorCommand: typeof parsed.editorCommand === 'string' ? parsed.editorCommand : DEFAULTS.editorCommand,
       autoResumeAgents: parsed.autoResumeAgents === true,
       obsidianVaultPath: typeof parsed.obsidianVaultPath === 'string' ? parsed.obsidianVaultPath : DEFAULTS.obsidianVaultPath,

@@ -14,6 +14,7 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { invoke } from '@tauri-apps/api/core'
 import { terminalSessionForNode } from './terminalSessions'
+import { DRAG_IN_HINT } from './externalAgents'
 
 const TARGET_CLASS = 'bs-terminal-drop-target'
 
@@ -27,6 +28,13 @@ function sessionAt(position: { x: number; y: number }) {
   return node ? terminalSessionForNode(node) : null
 }
 
+/** The two halves of a pane while a folder hovers it: left pastes the path, right opens a terminal. */
+export type DropZone = 'paste' | 'open'
+
+export function dropZoneAt(rect: { left: number; width: number }, x: number): DropZone {
+  return x >= rect.left + rect.width / 2 ? 'open' : 'paste'
+}
+
 export type DropRoute = 'paste' | 'folder' | 'ignore'
 
 /**
@@ -35,9 +43,9 @@ export type DropRoute = 'paste' | 'folder' | 'ignore'
  * chrome) only a folder does anything: it opens a split there. Areas with a
  * drop target of their own (Pinned) are left to it.
  */
-export function routeDrop(over: 'pane' | 'other' | 'own-target', optionHeld: boolean, hasFolder: boolean): DropRoute {
+export function routeDrop(over: 'pane' | 'other' | 'own-target', optionHeld: boolean, hasFolder: boolean, zone: DropZone = 'paste'): DropRoute {
   if (over === 'own-target') return 'ignore'
-  if (over === 'pane') return optionHeld && hasFolder ? 'folder' : 'paste'
+  if (over === 'pane') return (optionHeld || zone === 'open') && hasFolder ? 'folder' : 'paste'
   return hasFolder ? 'folder' : 'ignore'
 }
 
@@ -52,38 +60,105 @@ async function firstFolder(paths: string[]): Promise<string | null> {
   return null
 }
 
+const OVERLAY_CLASS = 'bs-folder-drop'
+
+/** The two-zone overlay for a folder over a pane. Built with the DOM so the pane needs no React state. */
+function buildOverlay(): HTMLElement {
+  const overlay = document.createElement('div')
+  overlay.className = OVERLAY_CLASS
+  overlay.setAttribute('aria-hidden', 'true')
+  const zone = (name: DropZone, title: string, detail: string) => {
+    const element = document.createElement('div')
+    element.className = `${OVERLAY_CLASS}-zone`
+    element.dataset.zone = name
+    const heading = document.createElement('strong')
+    heading.textContent = title
+    const text = document.createElement('span')
+    text.textContent = detail
+    element.append(heading, text)
+    return element
+  }
+  const hint = document.createElement('p')
+  hint.className = `${OVERLAY_CLASS}-hint`
+  hint.textContent = DRAG_IN_HINT
+  const zones = document.createElement('div')
+  zones.className = `${OVERLAY_CLASS}-zones`
+  zones.append(zone('paste', 'Paste path', 'Type the folder path here'), zone('open', 'Open terminal here', 'New split beside this pane'))
+  overlay.append(zones, hint)
+  return overlay
+}
+
 export async function installTerminalFileDrop(): Promise<() => void> {
   let highlighted: HTMLElement | null = null
+  let overlay: { pane: HTMLElement; element: HTMLElement } | null = null
+  // Whether the dragged paths hold a folder is asked once per drag, on enter.
+  let dragFolder: string | null = null
+  let dragKey = ''
   const highlight = (element: HTMLElement | null) => {
     if (highlighted === element) return
     highlighted?.classList.remove(TARGET_CLASS)
     highlighted = element
     highlighted?.classList.add(TARGET_CLASS)
   }
+  const hideOverlay = () => { overlay?.element.remove(); overlay = null }
+  const showOverlay = (session: { element: HTMLElement }, zone: DropZone) => {
+    const pane = (session.element.closest('[data-terminal-pane]') as HTMLElement | null) ?? session.element
+    if (overlay?.pane !== pane) {
+      hideOverlay()
+      overlay = { pane, element: buildOverlay() }
+      pane.appendChild(overlay.element)
+    }
+    overlay.element.dataset.active = zone
+  }
   const unlisten = await getCurrentWebview().onDragDropEvent(({ payload }) => {
     if (payload.type === 'leave') {
       highlight(null)
+      hideOverlay()
+      dragFolder = null
+      dragKey = ''
       return
     }
+    if (payload.type === 'enter') {
+      const key = payload.paths.join('\n')
+      if (key !== dragKey) {
+        dragKey = key
+        dragFolder = null
+        void firstFolder(payload.paths).then(folder => { if (dragKey === key) dragFolder = folder })
+      }
+    }
     const session = sessionAt(payload.position)
+    const { x, y } = dropPoint(payload.position, window.devicePixelRatio || 1, /Mac/.test(navigator.platform))
     if (payload.type === 'drop') {
       highlight(null)
-      const { x, y } = dropPoint(payload.position, window.devicePixelRatio || 1, /Mac/.test(navigator.platform))
+      hideOverlay()
       const node = document.elementFromPoint(x, y)
       const over = session ? 'pane' : node?.closest('[data-file-drop-own]') ? 'own-target' : 'other'
+      const zone = session ? dropZoneAt(session.element.getBoundingClientRect(), x) : 'paste'
+      const cached = dragFolder
+      dragFolder = null
+      dragKey = ''
       void (async () => {
         const option = over === 'pane' ? await optionHeldNow() : false
-        const folder = over === 'own-target' || (over === 'pane' && !option) ? null : await firstFolder(payload.paths)
-        const route = routeDrop(over, option, folder !== null)
+        const wantsFolder = over === 'other' || (over === 'pane' && (option || zone === 'open'))
+        const folder = !wantsFolder ? null : cached ?? await firstFolder(payload.paths)
+        const route = routeDrop(over, option, folder !== null, zone)
         if (route === 'paste') session?.pastePaths(payload.paths)
-        else if (route === 'folder' && folder) await (await import('./externalAgents')).bringInFolder(folder)
+        else if (route === 'folder' && folder) await (await import('./externalAgents')).bringInFolder(folder, over === 'pane' ? session?.paneId : undefined)
       })()
       return
     }
-    highlight(session?.element ?? null)
+    // A folder over a pane gets the two zones; plain files keep the dashed outline.
+    if (session && dragFolder !== null) {
+      highlight(null)
+      showOverlay(session, dropZoneAt(session.element.getBoundingClientRect(), x))
+    } else {
+      hideOverlay()
+      highlight(session?.element ?? null)
+    }
   })
   return () => {
     highlight(null)
+    hideOverlay()
     unlisten()
   }
 }

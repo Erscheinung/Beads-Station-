@@ -126,6 +126,26 @@ fn usage_report() -> String {
     .join(" ")
 }
 
+/// The same for Antigravity (`agy`), whose status line input has `session_id`,
+/// `context_window.{used_percentage,context_window_size}` and a `quota` object
+/// with the buckets `gemini-5h` and `gemini-weekly`. Numbers and ids only: the
+/// account email and folders in its input are never matched, so never forwarded.
+/// `reset_in_seconds` ticks every call, so it is dropped to keep the
+/// "only when it changed" check useful.
+fn usage_report_gemini() -> String {
+    [
+        "d=$(cat);",
+        &format!("[ -w \"${MARKER}\" ] && {{"),
+        "c=$(printf '%s' \"$d\" | tr -d ' \\t\\r\\n');",
+        "p=$( { printf '%s' \"$c\" | grep -oE '\"(session_id\":\"[0-9a-fA-F-]+\"|context_window_size\":[0-9]+|(gemini-5h|gemini-weekly)\":\\{[^}]*\\})';",
+        "printf '%s' \"$c\" | grep -oE '\"used_percentage\":[0-9.]+' | head -n 1; } | sed -E 's/,\"reset_in_seconds\":[0-9]+//' | paste -sd, -);",
+        &format!("s=\"${{TMPDIR:-/tmp}}/bs-statusline-gemini-$(printf '%s' \"${MARKER}\" | tr -c 'A-Za-z0-9' '_')\";"),
+        &format!("[ -n \"$p\" ] && [ \"$p\" != \"$(cat \"$s\" 2>/dev/null)\" ] && printf '\\033]7770;usage;gemini;{{%s}}\\007' \"$p\" > \"${MARKER}\" && printf '%s' \"$p\" > \"$s\";"),
+        "} 2>/dev/null;",
+    ]
+    .join(" ")
+}
+
 fn is_our_statusline(entry: &Value) -> bool {
     entry.get("command").and_then(Value::as_str).is_some_and(|command| command.contains(MARKER))
 }
@@ -145,12 +165,22 @@ fn users_statusline(settings: &Value) -> Option<Value> {
 
 /// The wrapper entry around the user's original (which keeps its other fields, e.g. `padding`).
 fn statusline_entry(original: Option<&Value>) -> Value {
+    build_statusline(usage_report(), original, false)
+}
+
+/// Antigravity's entry. With no status line of the user's own, `stack_with_default`
+/// keeps agy's built-in line next to our (silent) one; theirs is left as they set it.
+fn gemini_statusline_entry(original: Option<&Value>) -> Value {
+    build_statusline(usage_report_gemini(), original, true)
+}
+
+fn build_statusline(report: String, original: Option<&Value>, stack_when_bare: bool) -> Value {
     // Never chain to a wrapper: that would report twice and nest forever.
     let chained = original
         .and_then(|entry| entry.get("command"))
         .and_then(Value::as_str)
         .filter(|command| !command.contains(MARKER) && !command.trim().is_empty());
-    let mut command = usage_report();
+    let mut command = report;
     match chained {
         Some(users) => command.push_str(&format!(" printf '%s' \"$d\" | /bin/sh -c {}", shell_quote(users))),
         None => command.push_str(" true"),
@@ -161,6 +191,9 @@ fn statusline_entry(original: Option<&Value>) -> Value {
     let mut entry = original.and_then(Value::as_object).cloned().unwrap_or_default();
     entry.insert("type".into(), json!("command"));
     entry.insert("command".into(), json!(command));
+    if stack_when_bare && original.is_none() {
+        entry.insert("stack_with_default".into(), json!(true));
+    }
     Value::Object(entry)
 }
 
@@ -175,9 +208,8 @@ pub fn session_settings(users_statusline: Option<&Value>) -> Value {
     json!({ "hooks": hooks, "statusLine": statusline_entry(users_statusline) })
 }
 
-/// Remove this module's hooks and status line wrapper from a settings
-/// document, restoring the user's own status line and leaving everything else.
-pub fn without_hooks(mut settings: Value) -> Value {
+/// Put the user's own status line back where our wrapper is (or drop it if they had none).
+fn restore_statusline(settings: &mut Value) {
     if let Some(object) = settings.as_object_mut() {
         if object.get("statusLine").is_some_and(is_our_statusline) {
             match object.get("statusLine").and_then(original_statusline) {
@@ -186,6 +218,35 @@ pub fn without_hooks(mut settings: Value) -> Value {
             }
         }
     }
+}
+
+/// Settings for an Antigravity session the app starts: only the status line (agy has no hooks).
+pub fn gemini_session_settings(users_statusline: Option<&Value>) -> Value {
+    json!({ "statusLine": gemini_statusline_entry(users_statusline) })
+}
+
+/// Add our status line wrapper to Antigravity's settings, keeping the user's inside it.
+pub fn gemini_with_hooks(settings: Value) -> Result<Value, String> {
+    let mut settings = gemini_without_hooks(settings);
+    let object = settings.as_object_mut().ok_or("settings.json is not a JSON object")?;
+    let original = object.get("statusLine").cloned();
+    object.insert("statusLine".into(), gemini_statusline_entry(original.as_ref()));
+    Ok(settings)
+}
+
+pub fn gemini_without_hooks(mut settings: Value) -> Value {
+    restore_statusline(&mut settings);
+    settings
+}
+
+pub fn gemini_has_hooks(settings: &Value) -> bool {
+    settings.get("statusLine").is_some_and(is_our_statusline)
+}
+
+/// Remove this module's hooks and status line wrapper from a settings
+/// document, restoring the user's own status line and leaving everything else.
+pub fn without_hooks(mut settings: Value) -> Value {
+    restore_statusline(&mut settings);
     let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else { return settings };
     for entries in hooks.values_mut() {
         if let Some(list) = entries.as_array_mut() {
@@ -231,6 +292,12 @@ fn user_settings_path() -> Result<PathBuf, String> {
     Ok(PathBuf::from(home).join(".claude").join("settings.json"))
 }
 
+/// Antigravity's own settings file (`agy` reads `statusLine` from it).
+fn gemini_settings_path() -> Result<PathBuf, String> {
+    let home = std::env::var("HOME").map_err(|error| format!("HOME not set: {error}"))?;
+    Ok(PathBuf::from(home).join(".gemini").join("antigravity-cli").join("settings.json"))
+}
+
 fn read_settings(path: &Path) -> Result<Value, String> {
     match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(json!({})),
@@ -261,26 +328,37 @@ pub struct AgentHooksStatus {
     installed: bool,
     /// Settings file for sessions the app starts itself.
     session_settings: String,
+    /// The status line wrapper is in the user's own Antigravity settings.
+    gemini_installed: bool,
+    /// Settings file for Antigravity sessions the app starts itself.
+    gemini_session_settings: String,
 }
 
-fn prepare_session_settings(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+/// Write an app-owned settings file, only when it differs, so an update reaches old installs.
+fn write_session_file(app: &tauri::AppHandle, name: &str, settings: &Value) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|error| error.to_string())?.join("agent-hooks");
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    let path = dir.join("claude-settings.json");
-    // The user's own status line as it is now, so app-started sessions keep showing it.
-    let users = user_settings_path().ok().and_then(|path| read_settings(&path).ok()).and_then(|settings| users_statusline(&settings));
-    let text = serde_json::to_string_pretty(&session_settings(users.as_ref())).map_err(|error| error.to_string())?;
-    // Rewritten only when it differs, so an update to the hooks reaches old installs.
+    let path = dir.join(name);
+    let text = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
     if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
         std::fs::write(&path, text).map_err(|error| error.to_string())?;
     }
     Ok(path)
 }
 
+fn users_statusline_at(path: Result<PathBuf, String>) -> Option<Value> {
+    path.ok().and_then(|path| read_settings(&path).ok()).and_then(|settings| users_statusline(&settings))
+}
+
 fn status(app: &tauri::AppHandle) -> Result<AgentHooksStatus, String> {
+    // The user's own status lines as they are now, so app-started sessions keep showing them.
+    let claude = write_session_file(app, "claude-settings.json", &session_settings(users_statusline_at(user_settings_path()).as_ref()))?;
+    let gemini = write_session_file(app, "gemini-settings.json", &gemini_session_settings(users_statusline_at(gemini_settings_path()).as_ref()))?;
     Ok(AgentHooksStatus {
         installed: has_hooks(&read_settings(&user_settings_path()?)?),
-        session_settings: prepare_session_settings(app)?.to_string_lossy().into_owned(),
+        session_settings: claude.to_string_lossy().into_owned(),
+        gemini_installed: gemini_settings_path().and_then(|path| read_settings(&path)).map(|settings| gemini_has_hooks(&settings)).unwrap_or(false),
+        gemini_session_settings: gemini.to_string_lossy().into_owned(),
     })
 }
 
@@ -289,12 +367,19 @@ pub fn agent_hooks_status(app: tauri::AppHandle) -> Result<AgentHooksStatus, Str
     status(&app)
 }
 
-/// Add (or remove) the hooks in `~/.claude/settings.json`. Only ever called from a button.
+/// Add (or remove) the hooks in `~/.claude/settings.json`, or with `provider`
+/// "gemini" the status line wrapper in Antigravity's settings. Only ever called from a button.
 #[tauri::command]
-pub fn agent_hooks_set_installed(app: tauri::AppHandle, installed: bool) -> Result<AgentHooksStatus, String> {
-    let path = user_settings_path()?;
+pub fn agent_hooks_set_installed(app: tauri::AppHandle, installed: bool, provider: Option<String>) -> Result<AgentHooksStatus, String> {
+    let gemini = provider.as_deref() == Some("gemini");
+    let path = if gemini { gemini_settings_path()? } else { user_settings_path()? };
     let current = read_settings(&path)?;
-    let next = if installed { with_hooks(current.clone())? } else { without_hooks(current.clone()) };
+    let next = match (gemini, installed) {
+        (true, true) => gemini_with_hooks(current.clone())?,
+        (true, false) => gemini_without_hooks(current.clone()),
+        (false, true) => with_hooks(current.clone())?,
+        (false, false) => without_hooks(current.clone()),
+    };
     if next != current {
         write_settings(&path, &next)?;
     }
@@ -441,6 +526,88 @@ mod tests {
         let bare = statusline_entry(None)["command"].as_str().unwrap().to_string();
         let output = std::process::Command::new("/bin/sh").arg("-c").arg(&bare).env_remove(MARKER).stdin(std::process::Stdio::null()).output().unwrap();
         assert!(output.stdout.is_empty() && output.status.success());
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn antigravity_status_line_is_added_chained_and_restored_exactly() {
+        // Bare: our silent line next to agy's own.
+        let installed = gemini_with_hooks(json!({ "theme": "dark" })).unwrap();
+        assert!(gemini_has_hooks(&installed));
+        assert_eq!(installed["statusLine"]["stack_with_default"], true);
+        assert!(installed["statusLine"]["command"].as_str().unwrap().contains("7770;usage;gemini;"));
+        assert_eq!(gemini_without_hooks(installed.clone()), json!({ "theme": "dark" }));
+        assert_eq!(gemini_with_hooks(installed.clone()).unwrap(), installed);
+        // The Claude hooks do not touch Antigravity files and no hooks are added there.
+        assert!(installed.get("hooks").is_none());
+        // The user's own entry stays inside the wrapper, as they set it, and comes back byte for byte.
+        let users: Value = serde_json::from_str(r#"{"zeta":1,"statusLine":{"type":"command","command":"~/bin/line.sh","stack_with_default":false},"alpha":2}"#).unwrap();
+        let wrapped = gemini_with_hooks(users.clone()).unwrap();
+        let entry = &wrapped["statusLine"];
+        assert!(entry["command"].as_str().unwrap().contains("/bin/sh -c '~/bin/line.sh'"));
+        assert_eq!(entry["stack_with_default"], false);
+        assert_eq!(gemini_with_hooks(wrapped.clone()).unwrap(), wrapped);
+        let restored = gemini_without_hooks(wrapped);
+        assert_eq!(restored, users);
+        assert_eq!(serde_json::to_string(&restored).unwrap(), serde_json::to_string(&users).unwrap());
+        // App-started sessions chain to what the user has now.
+        let session = gemini_session_settings(Some(&users["statusLine"]));
+        assert!(session["statusLine"]["command"].as_str().unwrap().contains("/bin/sh -c '~/bin/line.sh'"));
+    }
+
+    #[test]
+    fn antigravity_status_line_reports_numbers_only_and_only_when_they_change() {
+        use std::io::Write;
+        let scratch = std::env::temp_dir().join(format!("bs-statusline-gemini-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        std::fs::create_dir_all(&scratch).unwrap();
+        let tty = scratch.join("tty");
+        std::fs::write(&tty, "").unwrap();
+        let command = gemini_statusline_entry(None)["command"].as_str().unwrap().to_string();
+        let run = |stdin: &str| {
+            let mut child = std::process::Command::new("/bin/sh").arg("-c").arg(&command).env("TMPDIR", &scratch).env(MARKER, &tty)
+                .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(output.stdout.is_empty(), "prints nothing, so agy's own line stays");
+        };
+        let input = r#"{
+ "cwd": "/x/project", "email": "someone@example.test",
+ "session_id": "eb7a61fa-6f92-4890-a942-c9145407252c",
+ "transcript_path": "/x/t.jsonl",
+ "model": {"id": "Gemini 4 Neon (Medium)"},
+ "context_window": {"total_input_tokens": 182000, "context_window_size": 1048576, "used_percentage": 17.4},
+ "quota": {
+  "3p-5h": {"remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z", "reset_in_seconds": 0},
+  "gemini-5h": {"remaining_fraction": 1, "reset_time": "2026-11-30T13:28:23Z", "reset_in_seconds": 17999},
+  "gemini-weekly": {"remaining_fraction": 0.67196494, "reset_time": "2026-12-03T17:28:30Z", "reset_in_seconds": 291606}
+ }
+}"#;
+        run(input);
+        let written = std::fs::read_to_string(&tty).unwrap();
+        let payload = written.strip_prefix("\u{1b}]7770;usage;gemini;").and_then(|rest| rest.strip_suffix('\u{7}')).expect(&written);
+        let parsed: Value = serde_json::from_str(payload).expect(payload);
+        assert_eq!(parsed["session_id"], "eb7a61fa-6f92-4890-a942-c9145407252c");
+        assert_eq!(parsed["used_percentage"], 17.4);
+        assert_eq!(parsed["context_window_size"], 1048576);
+        assert_eq!(parsed["gemini-weekly"]["remaining_fraction"], 0.67196494);
+        assert_eq!(parsed["gemini-5h"]["reset_time"], "2026-11-30T13:28:23Z");
+        assert!(parsed["gemini-5h"].get("reset_in_seconds").is_none());
+        assert!(!payload.contains("example.test") && !payload.contains("/x/") && !payload.contains("3p-"), "{payload}");
+
+        // Only the countdown moved: nothing new is written.
+        std::fs::write(&tty, "").unwrap();
+        run(&input.replace("17999", "17990").replace("291606", "291590"));
+        assert_eq!(std::fs::read_to_string(&tty).unwrap(), "");
+        // Usage moved: reported again.
+        run(&input.replace("0.67196494", "0.5"));
+        assert!(std::fs::read_to_string(&tty).unwrap().contains("\"remaining_fraction\":0.5"));
+        // Before the first turn there is no id: no invalid field is sent.
+        std::fs::write(&tty, "").unwrap();
+        let fresh = std::fs::read_to_string(&tty).unwrap();
+        assert_eq!(fresh, "");
+        run(r#"{"session_id":"","context_window":{"used_percentage":null},"quota":{}}"#);
+        assert_eq!(std::fs::read_to_string(&tty).unwrap(), "");
         let _ = std::fs::remove_dir_all(&scratch);
     }
 

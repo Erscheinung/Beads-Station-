@@ -1,6 +1,6 @@
 import { shouldConfirmDestructiveActions, setSessionPreferences } from './sessionPreferences'
 
-export type DestructiveActionKind = 'pane' | 'workspace' | 'external-process'
+export type DestructiveActionKind = 'pane' | 'workspace' | 'external-process' | 'files'
 
 export interface DestructiveActionRequest {
   kind: DestructiveActionKind

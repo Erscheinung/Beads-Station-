@@ -37,7 +37,8 @@
 
 import { useEffect } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { setFocused, setLeaderActive } from '../state/vim'
+import { enterLeaderGoLayer, getLeaderLayer, setFocused, setLeaderActive } from '../state/vim'
+import { runLeaderGo } from '../state/leaderGo'
 import { openPalette } from '../state/palette'
 import { matchedCommand, dispatchCommand } from '../state/commands'
 import {
@@ -323,6 +324,7 @@ export function useVimNav(): void {
         const leaderNow = !!(window as unknown as { __bsVim?: { leaderActive: boolean } })
           .__bsVim?.leaderActive
         if (leaderNow && !ctrl) {
+          const layer = getLeaderLayer()
           setLeaderActive(false)
           if (leaderTimer !== null) {
             window.clearTimeout(leaderTimer)
@@ -333,7 +335,17 @@ export function useVimNav(): void {
             event.preventDefault()
             return
           }
+          // Space g <key>: go to a view.
+          if (layer === 'g') {
+            runLeaderGo(k)
+            event.preventDefault()
+            return
+          }
           switch (k) {
+            case 'g':
+              enterLeaderGoLayer()
+              event.preventDefault()
+              return
             case 's':
               splitActive('h')
               event.preventDefault()
@@ -480,13 +492,24 @@ export function useVimNav(): void {
           window.clearTimeout(leaderTimer)
           leaderTimer = null
         }
+        const layer = getLeaderLayer()
         setLeaderActive(false)
         // Esc cancels the leader menu without firing a command (LazyVim feel).
         if (key === 'Escape') {
           event.preventDefault()
           return
         }
+        // Space g <key>: go to a view.
+        if (layer === 'g') {
+          runLeaderGo(key)
+          event.preventDefault()
+          return
+        }
         switch (key) {
+          case 'g':
+            enterLeaderGoLayer()
+            event.preventDefault()
+            return
           case 'p':
             window.dispatchEvent(new CustomEvent('project:cycle'))
             event.preventDefault()

@@ -639,6 +639,16 @@ body {
 /* Code-da0.7 — a terminal pane under a native file drag. */
 .bs-terminal-drop-target { outline: 2px dashed var(--bs-blue); outline-offset: -2px; }
 
+/* Code-d2o.2 — a folder over a pane: left pastes its path, right opens a terminal. */
+.bs-folder-drop { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; gap: 8px; padding: 12px; pointer-events: none; background: color-mix(in srgb, var(--bs-bg-dark) 55%, transparent); }
+.bs-folder-drop-zones { flex: 1; display: flex; gap: 12px; min-height: 0; }
+.bs-folder-drop-zone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px; text-align: center; border: 2px dashed var(--bs-border, var(--bs-blue)); border-radius: 8px; color: var(--bs-fg, inherit); background: color-mix(in srgb, var(--bs-bg-dark) 70%, transparent); }
+.bs-folder-drop-zone strong { font-size: 16px; }
+.bs-folder-drop-zone span { font-size: 12px; opacity: 0.75; }
+.bs-folder-drop[data-active="paste"] .bs-folder-drop-zone[data-zone="paste"],
+.bs-folder-drop[data-active="open"] .bs-folder-drop-zone[data-zone="open"] { border-style: solid; border-color: var(--bs-blue); background: color-mix(in srgb, var(--bs-blue) 28%, var(--bs-bg-dark)); }
+.bs-folder-drop-hint { margin: 0; text-align: center; font-size: 11px; opacity: 0.7; }
+
 /* Code-da0.8 — Designer column resizers: invisible 6px hit area over the
  * existing 1px column border; highlight on hover, drag or keyboard focus. */
 .bs-designer-resizer { width: 100%; height: 100%; cursor: col-resize; background: transparent; transition: background 120ms ease; }
@@ -683,6 +693,8 @@ body {
 .bs-browser__bar button { font: inherit; font-size: 11px; color: var(--bs-fg); background: var(--bs-bg); border: 1px solid var(--bs-border); border-radius: 4px; padding: 3px 7px; cursor: pointer; white-space: nowrap; }
 .bs-browser__bar button:disabled { opacity: .4; cursor: default; }
 .bs-browser__frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+/* The native view is drawn over this hole by the backend; the page only keeps the space. */
+.bs-browser__native { background: var(--bs-bg); }
 .bs-browser__note { margin: 0; padding: 10px; font-size: 12px; color: var(--bs-fg-muted); }
 
 /* A drag must keep receiving pointer events over a page in a browser pane. */
@@ -736,3 +748,48 @@ body {
 @keyframes bs-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.75); } }
 .bs-pulse-dot { animation: bs-pulse 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .bs-pulse-dot { animation: none; } }
+
+/* Transcript beside a live agent pane. */
+.bs-pane-transcript { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--bs-bg); border-left: 1px solid var(--bs-border); }
+.bs-pane-transcript-seam { flex: none; width: 6px; margin: 0 -3px; cursor: col-resize; z-index: 4; }
+.bs-pane-transcript-seam:hover, .bs-pane-transcript-seam:focus-visible { background: var(--bs-blue); opacity: 0.5; outline: none; }
+.bs-pane-transcript-toggle { position: absolute; top: 6px; right: 10px; z-index: 3; padding: 1px 8px; border-radius: 10px; font-size: 11px; cursor: pointer; color: var(--bs-fg-muted); background: var(--bs-bg-dark); border: 1px solid var(--bs-border); opacity: 0.85; }
+.bs-pane-transcript-toggle[aria-pressed="true"] { color: var(--bs-fg); border-color: var(--bs-blue); }
+.bs-new-turns-pill { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 5px 12px; border-radius: 999px; border: none; background: var(--bs-blue); color: #fff; font-weight: 600; font-size: 12px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+
+/* ---------- History reads like a conversation (Code-d2o.7) ----------
+   Prose in a readable sans at a measured line length; your prompts are the
+   anchors (cards with an accent rule), the agent's answer is roomy text, tool
+   calls fold into one muted mono line, times sit quietly in the "who" line. */
+.bs-conv-reading { padding: 8px 0 24px; }
+.bs-conv-reading > * { max-width: 780px; margin-left: auto; margin-right: auto; }
+.bs-conv-reading .bs-chat-turn { grid-template-columns: minmax(0, 1fr); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 1.65; padding: 10px 4px; }
+.bs-conv-reading .bs-chat-gutter { display: none; }
+.bs-conv-reading .bs-chat-user { margin: 18px 0 6px 12%; padding: 10px 14px; background: color-mix(in srgb, var(--bs-orange) 7%, var(--bs-bg-elev)); border: 1px solid var(--bs-border); border-left: 3px solid var(--bs-orange); border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.bs-conv-reading .bs-chat-user p { font-weight: 500; }
+.bs-conv-reading .bs-chat-who { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-fg-faint, var(--bs-fg-muted)); }
+.bs-conv-reading .bs-chat-who button { text-transform: none; letter-spacing: 0; }
+.bs-conv-reading .bs-chat-assistant .bs-md p, .bs-conv-reading .bs-chat-assistant .bs-md li { line-height: 1.7; }
+.bs-conv-reading .bs-chat-assistant .bs-md h1, .bs-conv-reading .bs-chat-assistant .bs-md h2, .bs-conv-reading .bs-chat-assistant .bs-md h3 { font-size: 15px; margin-top: 14px; }
+.bs-conv-reading .bs-md code, .bs-conv-reading .bs-md pre code { font-size: 12px; }
+.bs-conv-reading .bs-chat-tool > summary { font-family: var(--du-font-mono, ui-monospace, Menlo, monospace); font-size: 11.5px; padding: 1px 0; }
+.bs-conv-reading .bs-chat-thinking { font-size: 12px; }
+
+/* ---------- Paper look for the Designer (Settings → Appearance) ----------
+   Quiet paper, graphite ink (never pure black), short soft shadows, a marker
+   underline under headings. Only colours, borders and one tiny tiled grain:
+   nothing that costs per frame. Terminals keep their own palette. */
+:root[data-bs-look="paper"] .bs-designer {
+  color-scheme: light;
+  --bs-bg: #f9f5ee; --bs-bg-dark: #f1ebdf; --bs-bg-elev: #fbf8f2; --bs-bg-float: #fffdf8;
+  --bs-fg: #35322e; --bs-fg-muted: #6b665e; --bs-fg-faint: #958f84;
+  --bs-border: #e0d7c6; --bs-border-faint: #ebe4d6;
+  --bs-orange: #c2410c; --bs-blue: #1d4ed8; --bs-green: #15803d; --bs-red: #b91c1c; --bs-yellow: #a16207; --bs-cyan: #0e7490; --bs-magenta: #a21caf; --bs-purple: #6d28d9;
+  --bs-shadow-modal: 0 2px 6px rgba(53, 50, 46, .10);
+  color: var(--bs-fg);
+  background-color: var(--bs-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .18 0 0 0 0 .15 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+:root[data-bs-look="paper"] .bs-designer h2 { display: inline; background-image: linear-gradient(transparent 64%, color-mix(in srgb, var(--bs-orange) 20%, transparent) 64% 90%, transparent 90%); padding: 0 2px; }
+:root[data-bs-look="paper"] .bs-designer .bs-chat-user { background: #fffdf8; box-shadow: 0 1px 2px rgba(53, 50, 46, .08), 0 2px 6px rgba(53, 50, 46, .05); }
+:root[data-bs-look="paper"] .bs-designer .bs-md pre, :root[data-bs-look="paper"] .bs-designer .bs-chat-result { background: #f3ede1; }

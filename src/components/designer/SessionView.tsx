@@ -2,6 +2,9 @@
 // terminal on the left, and the files it has changed "spill" on the right.
 // Nothing starts until the user picks what to run.
 
+import { usePaneUsage } from '../../state/paneUsage'
+import { SnapshotTimeline } from './SnapshotTimeline'
+import { linkSession } from '../../state/ticketLinks'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Terminal } from '../Terminal'
@@ -35,6 +38,11 @@ function onSpawn(paneId: string) {
 interface SessionWork { ticketId: string; title: string; attemptId: string }
 // Kept outside the component so leaving the Session view does not forget it.
 const sessionWork = new Map<string, SessionWork>()
+/** The ticket the workspace's Session is working on, for the Designer's left column. */
+export function sessionTicket(workspaceId: string): { ticketId: string; title: string } | null {
+  const work = sessionWork.get(workspaceId)
+  return work ? { ticketId: work.ticketId, title: work.title } : null
+}
 
 // A command the History view wants the Session to start with (resume a past
 // conversation). The user already clicked "Resume"; the Session view runs it once.
@@ -101,6 +109,11 @@ export function SessionView({ project, issue, onClearIssue }: {
     setWorkState(next)
   }
   const workOn = (ticket: Issue) => setWork({ ticketId: ticket.id, title: ticket.title, attemptId: crypto.randomUUID() })
+  // Once the agent reports its exact session id, the ticket remembers that session (Code-d2o.5).
+  const usage = usePaneUsage(paneId)
+  useEffect(() => {
+    if (work && usage?.sessionId) linkSession(project.id, work.ticketId, usage.provider, usage.sessionId, 'session')
+  }, [project.id, work, usage?.provider, usage?.sessionId])
 
   // A start that is queued but whose terminal has not mounted yet still counts as running.
   useEffect(() => { setRunning(hasTerminalSession(paneId) || startupCommands.has(paneId)); setOpen(null) }, [paneId])
@@ -209,6 +222,7 @@ export function SessionView({ project, issue, onClearIssue }: {
           </>}
         </li>)}
       </ul>
+      <SnapshotTimeline workspace={project.path} />
       {work
         ? <SessionReview key={`${work.ticketId}:${work.attemptId}`} project={project} work={work} paneId={paneId}
             onNextAttempt={() => setWork({ ...work, attemptId: crypto.randomUUID() })}

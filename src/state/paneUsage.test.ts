@@ -3,14 +3,14 @@ const mock = vi.hoisted(() => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mock.invoke }))
 import {
   __resetPaneUsageForTest, applyFileUsage, applyStatuslineUsage, getPaneUsage, limitsText, notePaneAgent,
-  parseUsageReport, refreshPaneUsage, subscribePaneUsage, usageChipText, usageTooltip, type PaneUsage,
+  needsStatuslineInstall, parseUsageReport, refreshPaneUsage, statusbarUsage, subscribePaneUsage, usageChipText, usageTooltip, type PaneUsage,
 } from './paneUsage'
 
 const ID = '2c975569-13c1-43b2-8e7a-f88d6138d7d8'
 const NOW = 1_763_640_000 // unix seconds
 
 function usage(partial: Partial<PaneUsage>): PaneUsage {
-  return { provider: 'claude', sessionId: ID, contextPercent: null, contextTokens: null, contextWindow: null, tokens: null, subagents: 0, subagentTokens: null, fiveHour: null, weekly: null, limitsAt: null, updatedAt: 0, ...partial }
+  return { provider: 'claude', sessionId: ID, contextPercent: null, contextTokens: null, contextWindow: null, tokens: null, subagents: 0, subagentTokens: null, fiveHour: null, weekly: null, limitsAt: null, reported: false, startedAt: 0, updatedAt: 0, ...partial }
 }
 
 beforeEach(() => { __resetPaneUsageForTest(); mock.invoke.mockReset(); mock.invoke.mockResolvedValue(null) })
@@ -20,7 +20,7 @@ describe('OSC 7770 usage reports', () => {
   it('reads the wrapper\'s flat payload', () => {
     const report = parseUsageReport(`usage;claude;{"session_id":"${ID}","context_window_size":200000,"five_hour":{"used_percentage":81.5,"resets_at":1763650800},"seven_day":{"used_percentage":69,"resets_at":1764000000},"used_percentage":42}`)
     expect(report).toEqual({
-      sessionId: ID, contextPercent: 42, contextWindow: 200000,
+      provider: 'claude', sessionId: ID, contextPercent: 42, contextWindow: 200000,
       fiveHour: { usedPercent: 81.5, windowMinutes: 300, resetsAt: 1763650800 },
       weekly: { usedPercent: 69, windowMinutes: 10080, resetsAt: 1764000000 },
     })
@@ -37,10 +37,11 @@ describe('OSC 7770 usage reports', () => {
   })
 
   it('keeps unknown fields unknown and rejects anything that is not a report', () => {
-    expect(parseUsageReport(`usage;claude;{"session_id":"${ID}"}`)).toEqual({ sessionId: ID, contextPercent: null, contextWindow: null, fiveHour: null, weekly: null })
-    expect(parseUsageReport('usage;claude;{"session_id":"../../x","used_percentage":"lots","five_hour":{"used_percentage":5}}')).toEqual({ sessionId: null, contextPercent: null, contextWindow: null, fiveHour: null, weekly: null })
+    expect(parseUsageReport(`usage;claude;{"session_id":"${ID}"}`)).toEqual({ provider: 'claude', sessionId: ID, contextPercent: null, contextWindow: null, fiveHour: null, weekly: null })
+    expect(parseUsageReport('usage;claude;{"session_id":"../../x","used_percentage":"lots","five_hour":{"used_percentage":5}}')).toEqual({ provider: 'claude', sessionId: null, contextPercent: null, contextWindow: null, fiveHour: null, weekly: null })
     expect(parseUsageReport('usage;claude;{"five_hour":null,"seven_day":"x","used_percentage":140}')?.contextPercent).toBe(100)
     expect(parseUsageReport('usage;codex;{}')).toBeNull()
+    expect(parseUsageReport('usage;gemini;[1]')).toBeNull()
     expect(parseUsageReport('session;claude;' + ID)).toBeNull()
     expect(parseUsageReport('usage;claude;')).toBeNull()
     expect(parseUsageReport('usage;claude;[1,2]')).toBeNull()
@@ -52,7 +53,7 @@ describe('the pane usage store', () => {
   it('merges the status line and the session file, and starts over for a new session', async () => {
     const seen = vi.fn()
     const stop = subscribePaneUsage(seen)
-    applyStatuslineUsage('p', { sessionId: ID, contextPercent: 42, contextWindow: 200000, fiveHour: { usedPercent: 80, windowMinutes: 300, resetsAt: NOW + 3600 }, weekly: null })
+    applyStatuslineUsage('p', { provider: 'claude', sessionId: ID, contextPercent: 42, contextWindow: 200000, fiveHour: { usedPercent: 80, windowMinutes: 300, resetsAt: NOW + 3600 }, weekly: null })
     applyFileUsage('p', { provider: 'claude', sessionId: ID, usage: { input: 10, output: 20, cacheRead: 30, cacheCreate: 0 }, subagents: 2, subagentUsage: { input: 1, output: 2, cacheRead: 3, cacheCreate: 0 }, contextTokens: 84000, contextWindow: null, limits: null })
     expect(getPaneUsage('p')).toMatchObject({ contextPercent: 42, contextTokens: 84000, contextWindow: 200000, subagents: 2, tokens: { output: 20 } })
     expect(seen).toHaveBeenCalled()
@@ -128,5 +129,94 @@ describe('status bar limits', () => {
     expect(limitsText(usage({ weekly: { usedPercent: 50, windowMinutes: 10080, resetsAt: NOW + 999 }, limitsAt: (NOW - 3600) * 1000 }), NOW)?.stale).toBe(true)
     expect(limitsText(usage({}), NOW)).toBeNull()
     expect(limitsText(null, NOW)).toBeNull()
+  })
+})
+
+describe('Antigravity (agy) status line reports', () => {
+  // The shape agy pipes to its status line command, trimmed; the email field is what must never be kept.
+  const AGY = {
+    session_id: 'eb7a61fa-6f92-4890-a942-c9145407252c', email: 'someone@example.test', cwd: '~/work/sample',
+    context_window: { total_input_tokens: 182000, context_window_size: 1048576, used_percentage: 17.4 },
+    quota: {
+      '3p-5h': { remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z', reset_in_seconds: 0 },
+      'gemini-5h': { remaining_fraction: 1, reset_time: '2026-11-30T13:28:23Z', reset_in_seconds: 17999 },
+      'gemini-weekly': { remaining_fraction: 0.67196494, reset_time: '2026-12-03T17:28:30Z', reset_in_seconds: 291606 },
+    },
+  }
+
+  it('maps the gemini buckets to the 5-hour and weekly windows and keeps no account data', () => {
+    const report = parseUsageReport(`usage;gemini;${JSON.stringify(AGY)}`)!
+    expect(report).toEqual({
+      provider: 'gemini', sessionId: AGY.session_id, contextPercent: 17.4, contextWindow: 1048576,
+      fiveHour: { usedPercent: 0, windowMinutes: 300, resetsAt: Math.round(Date.parse('2026-11-30T13:28:23Z') / 1000) },
+      weekly: { usedPercent: expect.closeTo(32.803506, 5), windowMinutes: 10080, resetsAt: Math.round(Date.parse('2026-12-03T17:28:30Z') / 1000) },
+    })
+    expect(JSON.stringify(report)).not.toContain('example.test')
+    expect(JSON.stringify(report)).not.toContain('~/work')
+  })
+
+  it('ignores a bucket reset at the epoch, reads the wrapper\'s flat shape, and stays defensive', () => {
+    const flat = parseUsageReport(`usage;gemini;{"session_id":"${ID}","used_percentage":5,"gemini-5h":{"remaining_fraction":0.25,"reset_time":"2026-11-30T13:28:23Z"},"gemini-weekly":{"remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}}`)!
+    expect(flat.fiveHour?.usedPercent).toBe(75)
+    expect(flat.weekly).toBeNull()
+    expect(flat.contextPercent).toBe(5)
+    // Before the first turn there is no id and no usage: unknown stays unknown.
+    expect(parseUsageReport('usage;gemini;{"session_id":"","context_window":{"used_percentage":null},"quota":{}}')).toEqual({ provider: 'gemini', sessionId: null, contextPercent: null, contextWindow: null, fiveHour: null, weekly: null })
+    expect(parseUsageReport('usage;gemini;{"quota":{"gemini-5h":{"remaining_fraction":"x","reset_time":"later"},"gemini-weekly":5}}')?.fiveHour).toBeNull()
+    expect(parseUsageReport('usage;gemini;{"quota":{"gemini-5h":{"remaining_fraction":7,"reset_time":"2026-11-30T13:28:23Z"}}}')?.fiveHour?.usedPercent).toBe(0)
+  })
+
+  it('applies to a gemini pane without touching Claude panes', () => {
+    applyStatuslineUsage('claudePane', { provider: 'claude', sessionId: ID, contextPercent: 42, contextWindow: 200000, fiveHour: null, weekly: null })
+    applyStatuslineUsage('agyPane', parseUsageReport(`usage;gemini;${JSON.stringify(AGY)}`)!)
+    expect(getPaneUsage('agyPane')).toMatchObject({ provider: 'gemini', sessionId: AGY.session_id, contextPercent: 17.4, reported: true })
+    expect(getPaneUsage('claudePane')).toMatchObject({ provider: 'claude', contextPercent: 42 })
+  })
+})
+
+describe('status bar text per provider', () => {
+  const five = { usedPercent: 81.4, windowMinutes: 300, resetsAt: NOW + 3600 }
+  const week = { usedPercent: 69, windowMinutes: 10080, resetsAt: NOW + 86400 }
+  const clockAt = (seconds: number) => { const at = new Date(seconds * 1000); return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` }
+
+  it('shows context, both limits and the reset for each provider', () => {
+    for (const provider of ['claude', 'codex', 'gemini'] as const) {
+      expect(statusbarUsage(usage({ provider, contextPercent: 42, fiveHour: five, weekly: week, limitsAt: NOW * 1000 }), NOW))
+        .toEqual({ text: `ctx 42% · 5h 81% · wk 69% · resets ${clockAt(NOW + 3600)}`, stale: false, hasLimits: true })
+    }
+  })
+
+  it('shows what is known when limits are not: context from the status line or the session file', () => {
+    expect(statusbarUsage(usage({ contextPercent: 42 }), NOW)).toEqual({ text: 'ctx 42%', stale: false, hasLimits: false })
+    // Context size from tokens and the window, as the pane chip computes it.
+    expect(statusbarUsage(usage({ provider: 'codex', contextTokens: 96_000, contextWindow: 480_000 }), NOW)?.text).toBe('ctx 20%')
+    // No window known: the token count itself.
+    expect(statusbarUsage(usage({ contextTokens: 84_000 }), NOW)?.text).toBe('84k ctx')
+    expect(statusbarUsage(usage({ tokens: { input: 1200, output: 3400, cacheRead: 9, cacheCreate: 300 } }), NOW)?.text).toBe('1.5k in · 3.4k out')
+    // Limits alone, and nothing at all.
+    expect(statusbarUsage(usage({ provider: 'gemini', fiveHour: five }), NOW)?.text).toMatch(/^5h 81% · resets \d\d:\d\d$/)
+    expect(statusbarUsage(usage({}), NOW)).toBeNull()
+    expect(statusbarUsage(null, NOW)).toBeNull()
+  })
+
+  it('marks old readings stale and never shows 0 for unknown', () => {
+    expect(statusbarUsage(usage({ contextPercent: 3, fiveHour: five, limitsAt: (NOW - 3600) * 1000 }), NOW)?.stale).toBe(true)
+    expect(statusbarUsage(usage({ subagents: 2 }), NOW)).toBeNull()
+  })
+})
+
+describe('offering the Beads status line', () => {
+  const both = { claude: false, gemini: false }
+  it('is offered only to a Claude or Antigravity pane that has run a while without a report', () => {
+    const since = 1_000_000
+    expect(needsStatuslineInstall(usage({ startedAt: since }), both, since + 5_000)).toBe(false)
+    expect(needsStatuslineInstall(usage({ startedAt: since }), both, since + 30_000)).toBe(true)
+    expect(needsStatuslineInstall(usage({ provider: 'gemini', startedAt: since }), both, since + 30_000)).toBe(true)
+    // Reported, installed for that provider, or Codex (which needs nothing): no offer.
+    expect(needsStatuslineInstall(usage({ startedAt: since, reported: true }), both, since + 30_000)).toBe(false)
+    expect(needsStatuslineInstall(usage({ startedAt: since }), { claude: true, gemini: false }, since + 30_000)).toBe(false)
+    expect(needsStatuslineInstall(usage({ provider: 'gemini', startedAt: since }), { claude: true, gemini: false }, since + 30_000)).toBe(true)
+    expect(needsStatuslineInstall(usage({ provider: 'codex', startedAt: since }), both, since + 30_000)).toBe(false)
+    expect(needsStatuslineInstall(null, both, since)).toBe(false)
   })
 })

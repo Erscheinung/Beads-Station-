@@ -28,3 +28,23 @@ describe('drop routing', () => {
     expect(routeDrop('own-target', false, true)).toBe('ignore')
   })
 })
+
+describe('drop zones on a pane (Code-d2o.2)', () => {
+  it('splits the pane into a paste half and an open half', async () => {
+    const { dropZoneAt } = await import('./fileDrop')
+    const rect = { left: 100, width: 400 }
+    expect(dropZoneAt(rect, 120)).toBe('paste')
+    expect(dropZoneAt(rect, 299)).toBe('paste')
+    expect(dropZoneAt(rect, 300)).toBe('open')
+    expect(dropZoneAt(rect, 480)).toBe('open')
+  })
+  it('opens a terminal for a folder dropped in the open zone, without Option', () => {
+    expect(routeDrop('pane', false, true, 'open')).toBe('folder')
+    expect(routeDrop('pane', false, true, 'paste')).toBe('paste')
+  })
+  it('Option still forces open, and plain files always paste', () => {
+    expect(routeDrop('pane', true, true, 'paste')).toBe('folder')
+    expect(routeDrop('pane', false, false, 'open')).toBe('paste')
+    expect(routeDrop('pane', true, false, 'open')).toBe('paste')
+  })
+})

@@ -964,11 +964,21 @@ export function setRatio(splitId: string, ratio: number): void {
 
 /** Split the active pane; new shell takes cwd of the active pane. */
 export function splitActive(dir: SplitDir, cwd?: string): void {
-  const tab = activeTab(state)
+  splitBeside(null, dir, cwd)
+}
+
+/**
+ * Split `besidePaneId` (the active pane when null or not found). The new shell
+ * becomes the active pane of that pane's tab.
+ */
+function splitBeside(besidePaneId: string | null, dir: SplitDir, cwd?: string): string {
+  const holder = besidePaneId ? state.tabs.find(t => findLeaf(t.root, besidePaneId)) : undefined
+  const tab = holder ?? activeTab(state)
+  const targetId = holder && besidePaneId ? besidePaneId : tab.activePaneId
   const leaf = newLeaf(cwd || spawnCwd())
   const next: Tab = {
     ...tab,
-    root: mapLeaf(tab.root, tab.activePaneId, existing => ({
+    root: mapLeaf(tab.root, targetId, existing => ({
       kind: 'split',
       splitId: uid('split'),
       dir,
@@ -980,6 +990,7 @@ export function splitActive(dir: SplitDir, cwd?: string): void {
   }
   state = replaceTab(state, tab.id, next)
   emit()
+  return leaf.paneId
 }
 
 /** Open a shell beside the active pane and run an agent CLI in it. Explicit intent only. */
@@ -991,11 +1002,12 @@ export function launchInTerminalPane(command: string): void {
 /**
  * Open a split in `cwd` (a folder brought in from outside the app). With a
  * command it runs once the shell is ready; with `submit: false` it is only
- * typed, so the user presses Enter. Explicit user action only.
+ * typed, so the user presses Enter. With `besidePaneId` (a folder dropped on
+ * that pane) the split opens next to it instead of the active pane. Explicit
+ * user action only.
  */
-export function openSplitInFolder(cwd: string, command?: string, submit = true): void {
-  splitActive('v', cwd)
-  const paneId = activeTab(state).activePaneId
+export function openSplitInFolder(cwd: string, command?: string, submit = true, besidePaneId?: string): void {
+  const paneId = splitBeside(besidePaneId ?? null, 'v', cwd)
   if (!command) return
   startupCommands.set(paneId, command)
   if (!submit) typedOnlyStartups.add(paneId)

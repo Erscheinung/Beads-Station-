@@ -3,6 +3,8 @@
 // opening a session here starts nothing and costs no tokens. Resuming one is a
 // separate, explicit click that hands the id to the Session view.
 
+import { openSessionSearch } from '../SessionSearch'
+import { isBeadId, linkSession, ticketsForSession, useTicketLinks } from '../../state/ticketLinks'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { TurnView } from './ConversationView'
 import { ConversationSearch, useConversationFind } from './ConversationSearch'
@@ -165,6 +167,8 @@ export function HistoryView({ project, sessionRunning, onResume, onGoToSession, 
               {running && <span data-testid="history-running" style={styles.running}><span className="bs-pulse-dot" style={styles.runningDot} aria-hidden />running</span>}</p>
           </div>
           <div style={styles.actions}>
+            {selected.provider !== 'qwen' && <LinkToTicket workspaceId={project.id} provider={selected.provider} sessionId={selected.id} />}
+            <button style={styles.quiet} title="Search every Claude and Codex session in every folder" onClick={openSessionSearch}>Search all</button>
             <button style={styles.quiet} onClick={() => jump('start')}>Top</button>
             <button style={styles.quiet} onClick={() => jump('end')}>Latest</button>
             {sessionRunning
@@ -179,7 +183,7 @@ export function HistoryView({ project, sessionRunning, onResume, onGoToSession, 
         {(error || readError) && <p role="alert" style={{ ...styles.meta, color: 'var(--bs-red)' }}>{error ?? readError}</p>}
         <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {behind > 0 && <button style={styles.pill} data-testid="history-new-turns" onClick={() => jump('end')}>New turns ↓{behind > 1 ? ` (${behind})` : ''}</button>}
-        <div ref={scroller} onScroll={onScroll} style={styles.scroll} data-testid="history-scroll">
+        <div ref={scroller} onScroll={onScroll} style={styles.scroll} className="bs-conv-reading" data-testid="history-scroll">
           {transcript?.truncated && <p style={styles.note}>This session is large; the most recent part is shown.</p>}
           {folded > 0 && <button style={styles.quiet} onClick={() => setShowAll(true)}>Show {folded} earlier turn{folded === 1 ? '' : 's'}</button>}
           {transcript && (visible.length === 0 || (query && find.count === 0)) && <p style={styles.meta}>{query ? 'No turn matches that search.' : 'Nothing readable in this session yet.'}</p>}
@@ -282,4 +286,26 @@ const styles: Record<string, React.CSSProperties> = {
   toolResult: { margin: '4px 0 0', padding: 8, maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 11, background: 'var(--bs-bg-dark)', borderRadius: 6 },
   files: { margin: '6px 0 0', fontSize: 12, color: 'var(--bs-fg-muted)', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' },
   file: { padding: '1px 6px', borderRadius: 4, background: 'var(--bs-bg-dark)', fontSize: 11 },
+}
+
+/**
+ * Link this conversation to a ticket by hand (Code-d2o.5). The ticket then
+ * lists it under "Sessions on this ticket" even if its first prompt never
+ * named the ticket. Ids only; nothing is sent anywhere.
+ */
+function LinkToTicket({ workspaceId, provider, sessionId }: { workspaceId: string; provider: 'claude' | 'codex'; sessionId: string }) {
+  useTicketLinks()
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
+  const linked = ticketsForSession(workspaceId, provider, sessionId)
+  const submit = () => { if (linkSession(workspaceId, value.trim(), provider, sessionId, 'manual') || isBeadId(value)) { setEditing(false); setValue('') } }
+  return <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }} data-testid="history-link-ticket">
+    {linked.length > 0 && <span style={styles.meta} title="Tickets this conversation is linked to">↔ {linked.join(', ')}</span>}
+    {editing
+      ? <form style={{ display: 'inline-flex', gap: 4 }} onSubmit={event => { event.preventDefault(); submit() }}>
+        <input autoFocus aria-label="Ticket id" placeholder="Code-12" value={value} onChange={event => setValue(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setEditing(false) } }} style={{ ...styles.search, width: 110 }} />
+        <button type="submit" style={styles.quiet} disabled={!isBeadId(value)}>Link</button>
+      </form>
+      : <button style={styles.quiet} title="Show this conversation on a ticket's page" onClick={() => setEditing(true)}>Link to ticket</button>}
+  </span>
 }

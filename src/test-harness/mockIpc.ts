@@ -243,7 +243,41 @@ function route(cmd: string, args: Record<string, unknown> | undefined): unknown 
       return { version: String(args?.tag ?? ''), bundle: '/Applications/Beads Station.app' }
     case 'agent_hooks_status':
     case 'agent_hooks_set_installed':
-      return { installed: args?.installed === true, sessionSettings: '/tmp/beads-station/agent-hooks/claude-settings.json' }
+      return {
+        installed: args?.provider !== 'gemini' && args?.installed === true,
+        sessionSettings: '/tmp/beads-station/agent-hooks/claude-settings.json',
+        geminiInstalled: args?.provider === 'gemini' && args?.installed === true,
+        geminiSessionSettings: '/tmp/beads-station/agent-hooks/gemini-settings.json',
+      }
+    // No native views in the browser harness: panes fall back to the iframe
+    // unless a test overrides this command.
+    case 'snapshot_list':
+      return [
+        { id: 'aaaaaaa1', label: 'Make the header sticky', at: Date.now() - 600_000, folded: false, safety: false },
+        { id: 'bbbbbbb2', label: 'Now add a footer', at: Date.now() - 60_000, folded: false, safety: false },
+      ]
+    case 'snapshot_changes':
+      return args?.from === 'bbbbbbb2' ? [] : [{ path: 'src/Header.tsx', status: 'M', added: 3, removed: 1 }]
+    case 'snapshot_erase':
+      return { safety: 'ccccccc3', restored: 1, removed: 0 }
+    case 'worktree_list':
+      return [{ path: '/tmp/beads-station', branch: 'main' }]
+    case 'worktree_create':
+      return { path: '/tmp/beads-station-worktrees/' + String(args?.ticket ?? '').toLowerCase(), branch: 'bead/' + String(args?.ticket ?? '').toLowerCase() }
+    case 'transcripts_search':
+      return { hits: String(args?.query ?? '').toLowerCase().includes('header') ? [
+        { provider: 'claude', id: 'aaaa1111-0000-4000-8000-000000000001', cwd: '/tmp/beads-station', title: 'Fix the header spacing', snippet: 'Please fix the header spacing on mobile', role: 'user', matches: 2, modifiedMs: Date.now() - 60_000 },
+      ] : [], filesSearched: 12, partial: false }
+    case 'agent_config_list':
+      return [
+        { root: 'global', rel: '.claude/settings.json', group: 'Settings', display: '~/.claude/settings.json', path: '/tmp/home/.claude/settings.json' },
+        { root: 'global', rel: '.claude/skills/deploy/SKILL.md', group: 'Skills', display: '~/.claude/skills/deploy/SKILL.md', path: '/tmp/home/.claude/skills/deploy/SKILL.md' },
+        { root: 'project', rel: 'CLAUDE.md', group: 'Instructions', display: '/tmp/sample-project/CLAUDE.md', path: '/tmp/sample-project/CLAUDE.md' },
+      ].filter(() => (args?.provider ?? 'claude') === 'claude')
+    case 'agent_config_read':
+      return { display: '~/' + String(args?.rel ?? ''), path: '/tmp/home/' + String(args?.rel ?? ''), text: '{\n  "model": "opus",\n  "env": { "ANTHROPIC_API_KEY": "••••" }\n}\n', truncated: false, masked: 1 }
+    case 'browser_view_open':
+      throw new Error('no native browser views in the test harness')
     case 'browser_probe':
       // Port 9 (discard) stands for a dev server that is not running.
       return { reachable: !String(args?.url ?? '').includes(':9/') && !String(args?.url ?? '').endsWith(':9'), refusesFraming: String(args?.url ?? '').includes('refuses') }

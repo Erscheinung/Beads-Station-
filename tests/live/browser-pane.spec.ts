@@ -44,3 +44,27 @@ test('a local address with nothing listening says so instead of showing a blank 
   await expect(pane.locator('iframe')).toHaveCount(1)
   await expect(pane.getByTestId('browser-http-note')).toHaveCount(0)
 })
+
+// Code-d2o.3 — with a native view available, the pane keeps a hole and the
+// backend view follows it; it hides while the palette covers the pane.
+test('a native view follows its pane and hides under the palette', async ({ page }) => {
+  await page.evaluate(() => { (window as any).__bsMockOverride = { ...(window as any).__bsMockOverride, browser_view_open: null } })
+  const calls = (cmd: string) => page.evaluate(c => (window as any).__bsInvokeLog.filter((entry: any) => entry.cmd === c).map((entry: any) => entry.args), cmd)
+  await page.getByRole('button', { name: 'Browser', exact: true }).click()
+  const pane = page.locator('[data-browser-pane]')
+  await pane.getByLabel('Address').fill('github.com')
+  await pane.getByLabel('Address').press('Enter')
+  await expect(pane.getByTestId('browser-native-hole')).toBeVisible()
+  await expect(pane.locator('iframe')).toHaveCount(0)
+  const [open] = await calls('browser_view_open')
+  expect(open.url).toMatch(/^https:\/\/github\.com\/?$/)
+  const hole = await pane.getByTestId('browser-native-hole').boundingBox()
+  expect(open.bounds.width).toBeGreaterThan(50)
+  expect(Math.abs(open.bounds.x - Math.round(hole!.x))).toBeLessThanOrEqual(1)
+  await expect(pane.getByRole('button', { name: 'Back' })).toBeVisible()
+
+  await page.keyboard.press('Meta+k')
+  await expect.poll(async () => (await calls('browser_view_visible')).slice(-1)[0]?.visible).toBe(false)
+  await page.keyboard.press('Escape')
+  await expect.poll(async () => (await calls('browser_view_visible')).slice(-1)[0]?.visible).toBe(true)
+})

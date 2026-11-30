@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { agentForkCommand, agentResumeCommand, agentStartCommand, isAgentSessionId } from './agentHooks'
+import { afterEach, describe, expect, it } from 'vitest'
+import { __setAgentHooksForTest, agentForkCommand, agentResumeCommand, agentStartCommand, geminiStartCommand, isAgentSessionId } from './agentHooks'
+import { setSessionPreferences } from './sessionPreferences'
 
 const ID = '2c975569-13c1-43b2-8e7a-f88d6138d7d8'
 const SETTINGS = '/tmp/Application Support/ai.beads-station.desktop/agent-hooks/claude-settings.json'
@@ -30,5 +31,25 @@ describe('fork command lines', () => {
     expect(agentForkCommand('codex', ID, null)).toBe(`codex fork ${ID} -c tui.notifications=true -c tui.notification_method=osc9`)
     expect(agentForkCommand('claude', undefined, null)).toBeNull()
     expect(agentForkCommand('codex', '$(whoami)', null)).toBeNull()
+  })
+})
+
+describe('Gemini launcher command lines', () => {
+  const AGY_SETTINGS = '/tmp/Application Support/ai.beads-station.desktop/agent-hooks/gemini-settings.json'
+  afterEach(() => { setSessionPreferences({ geminiCommand: 'gemini' }); __setAgentHooksForTest({ geminiSessionSettings: null }) })
+
+  it('leaves the Gemini CLI alone and gives Antigravity its status line and conversation flags', () => {
+    __setAgentHooksForTest({ geminiSessionSettings: AGY_SETTINGS })
+    // Not agy: no --settings (the Gemini CLI has no such flag), resume with --resume.
+    expect(geminiStartCommand()).toBe('gemini')
+    expect(agentResumeCommand('gemini', ID)).toBe(`gemini --resume ${ID}`)
+    expect(agentResumeCommand('gemini', null)).toBe('gemini --resume')
+    setSessionPreferences({ geminiCommand: 'agy --dangerously-skip-permissions' })
+    expect(geminiStartCommand()).toBe(`agy --dangerously-skip-permissions --settings '${AGY_SETTINGS}'`)
+    expect(agentResumeCommand('gemini', ID)).toBe(`agy --dangerously-skip-permissions --settings '${AGY_SETTINGS}' --conversation ${ID}`)
+    expect(agentResumeCommand('gemini', 'x; rm -rf ~')).toBe(`agy --dangerously-skip-permissions --settings '${AGY_SETTINGS}' -c`)
+    // Settings not yet known: the plain command.
+    __setAgentHooksForTest({ geminiSessionSettings: null })
+    expect(geminiStartCommand()).toBe('agy --dangerously-skip-permissions')
   })
 })

@@ -7,7 +7,7 @@ const USERS = ['', 'Users', ''].join('/')
 const NOW = Date.parse('2026-11-20T10:00:00Z')
 
 function usage(patch: Partial<PaneUsage> = {}): PaneUsage {
-  return { provider: 'claude', sessionId: 'abc-123', contextPercent: null, contextTokens: null, contextWindow: null, tokens: null, subagents: 0, subagentTokens: null, fiveHour: null, weekly: null, limitsAt: null, updatedAt: NOW, ...patch }
+  return { provider: 'claude', sessionId: 'abc-123', contextPercent: null, contextTokens: null, contextWindow: null, tokens: null, subagents: 0, subagentTokens: null, fiveHour: null, weekly: null, limitsAt: null, reported: false, startedAt: NOW, updatedAt: NOW, ...patch }
 }
 
 function input(patch: Partial<HandoffInput> = {}): HandoffInput {

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { normalizeBrowserUrl, setBrowserUrl } from '../state/termPanes'
+import { nativeHistory, useNativeBrowserView } from '../lib/nativeBrowserView'
+import { useSessionPreferences } from '../state/sessionPreferences'
 
 function hostOf(url: string): string {
   try { return new URL(url).hostname } catch { return 'This site' }
@@ -22,9 +24,11 @@ export function plainHttpInsideSecureApp(url: string, appProtocol = window.locat
 
 /**
  * A web page beside the terminal: a dev server preview, docs, a dashboard.
- * The page is an iframe, so it cannot touch the app, and it cannot navigate
- * the app window away (no top-navigation in its sandbox). Sites that refuse
- * to be framed open in their own window instead.
+ * By default the page is a native web view laid over the pane
+ * (nativeBrowserView.ts): sites that forbid framing load, plain http dev
+ * servers load, and sign-ins persist. When no native view can be made, or the
+ * user chose "Frame" in Settings, it is a sandboxed iframe, which cannot touch
+ * the app or navigate it away; sites that refuse framing then open in a window.
  */
 export function BrowserPane({ paneId, url, active, onClose }: { paneId: string; url: string; active: boolean; onClose?: () => void }) {
   const [address, setAddress] = useState(url)
@@ -39,7 +43,11 @@ export function BrowserPane({ paneId, url, active, onClose }: { paneId: string; 
   const [unreachable, setUnreachable] = useState(false)
 
   useEffect(() => { setAddress(url) }, [url])
+  const preferences = useSessionPreferences()
+  const native = useNativeBrowserView(paneId, url, generation, preferences.browserEngine !== 'frame', next => setBrowserUrl(paneId, next))
+  const isNative = native.state === 'native' || (native.state === 'starting' && !!url)
   useEffect(() => {
+    if (isNative) return
     setRefused(false)
     setUnreachable(false)
     if (!url) return
@@ -52,7 +60,7 @@ export function BrowserPane({ paneId, url, active, onClose }: { paneId: string; 
       })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [url, generation])
+  }, [url, generation, isNative])
   useEffect(() => { if (active && !url) input.current?.focus() }, [active, url])
 
   const go = () => {
@@ -74,6 +82,10 @@ export function BrowserPane({ paneId, url, active, onClose }: { paneId: string; 
 
   return <div data-browser-pane={paneId} className="bs-browser">
     <form className="bs-browser__bar" onSubmit={event => { event.preventDefault(); go() }}>
+      {isNative && <>
+        <button type="button" onClick={() => nativeHistory(paneId, false)} title="Back" aria-label="Back"><span className="codicon codicon-arrow-left" aria-hidden /></button>
+        <button type="button" onClick={() => nativeHistory(paneId, true)} title="Forward" aria-label="Forward"><span className="codicon codicon-arrow-right" aria-hidden /></button>
+      </>}
       <button type="button" disabled={!url} onClick={() => setGeneration(value => value + 1)} title="Reload">Reload</button>
       <input ref={input} aria-label="Address" value={address} onChange={event => setAddress(event.target.value)} placeholder="localhost:3000 or example.com" spellCheck={false} autoCapitalize="off" autoCorrect="off" />
       <button type="submit">Go</button>
@@ -82,7 +94,11 @@ export function BrowserPane({ paneId, url, active, onClose }: { paneId: string; 
       {onClose && <button type="button" aria-label="Close browser" title="Close this browser pane" onClick={onClose}><span className="codicon codicon-close" aria-hidden /></button>}
     </form>
     {error && <p role="alert" className="bs-browser__note">{error}</p>}
-    {refused
+    {isNative
+      ? url
+        ? <div ref={native.hole} className="bs-browser__frame bs-browser__native" data-testid="browser-native-hole" />
+        : <p className="bs-browser__note">Type an address and press Return. Sign-ins are kept between launches.</p>
+      : refused
       ? <div className="bs-browser__refused" role="status">
           <strong>{hostOf(url)} does not allow itself to be shown inside another app.</strong>
           <p>Open it in a window that keeps your sign-ins between launches, or in your default browser.</p>

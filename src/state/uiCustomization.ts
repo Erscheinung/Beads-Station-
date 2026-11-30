@@ -2,11 +2,14 @@ import { useSyncExternalStore } from 'react'
 import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 
 export type UiDensity = 'comfortable' | 'compact'
+/** How the Designer reads: the standard theme, or quiet paper with graphite ink (Code-d2o.7). */
+export type DesignerLook = 'standard' | 'paper'
 
 export interface UiCustomization {
   /** Percentage applied to application chrome typography, not terminal canvas dimensions. */
   interfaceScale: number
   density: UiDensity
+  designerLook: DesignerLook
 }
 
 export const UI_CUSTOMIZATION_KEY = 'beads-station.ui-customization.v1'
@@ -16,6 +19,7 @@ export const UI_SCALE_STEP = 5
 export const DEFAULT_UI_CUSTOMIZATION: UiCustomization = {
   interfaceScale: 100,
   density: 'comfortable',
+  designerLook: 'standard',
 }
 
 const listeners = new Set<() => void>()
@@ -29,6 +33,7 @@ function validated(next: Partial<UiCustomization>, base: UiCustomization): UiCus
   return {
     interfaceScale: clampScale(next.interfaceScale, base.interfaceScale),
     density: next.density === 'compact' || next.density === 'comfortable' ? next.density : base.density,
+    designerLook: next.designerLook === 'paper' || next.designerLook === 'standard' ? next.designerLook : base.designerLook,
   }
 }
 
@@ -52,6 +57,7 @@ function applyDocumentCustomization(value: UiCustomization): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
   root.dataset.bsDensity = value.density
+  root.dataset.bsLook = value.designerLook
   root.style.setProperty('--bs-interface-scale', String(value.interfaceScale / 100))
   root.style.setProperty('--bs-interface-scale-percent', String(value.interfaceScale) + '%')
 }
@@ -77,4 +83,14 @@ export function setUiCustomization(next: Partial<UiCustomization>): void {
 
 export function resetUiCustomization(): void {
   setUiCustomization(DEFAULT_UI_CUSTOMIZATION)
+}
+
+/**
+ * Whole-window zoom (Code-d2o.4): one step of the interface scale up or down,
+ * or back to 100% with `null`. Terminal text has its own size (Mod+= / Mod+-).
+ */
+export function stepInterfaceScale(direction: 1 | -1 | null): void {
+  const current = state.interfaceScale
+  const next = direction === null ? DEFAULT_UI_CUSTOMIZATION.interfaceScale : current + direction * UI_SCALE_STEP
+  setUiCustomization({ interfaceScale: Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, next)) })
 }

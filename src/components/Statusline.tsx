@@ -15,7 +15,8 @@ import { InitializeBeadsAction } from './InitializeBeadsAction'
 import { setBeadsSetupDismissed, useBeadsSetupDismissed } from '../state/beadsSetupHint'
 import { useBdSnapshot } from '../lib/bdCache'
 import { activeTerminalPaneId, useTermPanes } from '../state/termPanes'
-import { limitsText, usePaneUsage, USAGE_PROVIDER_LABEL } from '../state/paneUsage'
+import { needsStatuslineInstall, statusbarUsage, usePaneUsage, USAGE_PROVIDER_LABEL } from '../state/paneUsage'
+import { setAgentHooksInstalled, useAgentHooks } from '../state/agentHooks'
 
 declare global {
   interface Window {
@@ -226,30 +227,48 @@ export function Statusline({ repoPath, projectPath }: Props) {
 }
 
 /**
- * Rate-limit windows of the agent in the focused pane: `5h 81% · wk 69% ·
- * resets 14:20`. Claude's come from its status line, Codex's from its
- * session file; nothing is shown while they are unknown.
+ * Usage of the agent in the focused pane, for Claude, Codex and Antigravity:
+ * `Claude ctx 42% · 5h 81% · wk 69% · resets 14:20`, with whatever is known.
+ * Each split keeps its own reading; switching focus (split, tab) switches it.
+ * Context and tokens come from the CLI's session file when its status line has
+ * not reported; limits need the status line (Claude, Antigravity) or the
+ * rollout (Codex). A pane without the Beads status line gets a one-click offer.
  */
 function PaneLimits() {
   useTermPanes()
-  const usage = usePaneUsage(activeTerminalPaneId())
-  // Re-evaluate old readings and passed resets once a minute.
+  const paneId = activeTerminalPaneId()
+  const usage = usePaneUsage(paneId)
+  const hooks = useAgentHooks()
+  // Re-evaluate old readings, passed resets and the overdue-report hint twice a minute.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 60_000)
+    const id = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(id)
   }, [])
-  const limits = limitsText(usage, now / 1000)
-  if (!usage || !limits) return null
+  if (!usage) return null
+  const summary = statusbarUsage(usage, now / 1000)
+  const offer = needsStatuslineInstall(usage, { claude: hooks.installed, gemini: hooks.geminiInstalled }, now)
+  if (!summary && !offer) return null
   const label = USAGE_PROVIDER_LABEL[usage.provider]
   const seen = usage.limitsAt ? new Date(usage.limitsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
-  const title = `${label} usage limits${seen ? `, read at ${seen}` : ''}${limits.stale ? '. This reading is old or a window has reset since; it updates when the agent next reports.' : ''}`
+  const title = [
+    `${label} usage in the focused pane${seen ? `, limits read at ${seen}` : ''}.`,
+    summary?.stale ? 'The limits reading is old or a window has reset since; it updates when the agent next reports.' : null,
+    summary && !summary.hasLimits && usage.provider === 'codex' ? 'Codex limits appear after its first reply in this session.' : null,
+    summary && !summary.hasLimits && usage.provider !== 'codex' ? `${label} reports limits through its status line${offer ? '; this pane has not sent one.' : ' after its next reply.'}` : null,
+  ].filter(Boolean).join(' ')
+  const provider = usage.provider === 'gemini' ? 'gemini' : 'claude'
   return (
     <>
-      <span data-testid="statusline-limits" data-stale={limits.stale ? 'true' : undefined} title={title}
-        style={{ color: 'var(--bs-fg)', opacity: limits.stale ? 0.6 : 1 }}>
-        <span style={{ color: 'var(--bs-fg-muted)' }}>{label} </span>{limits.text}{limits.stale ? ' (old)' : ''}
+      <span data-testid="statusline-limits" data-provider={usage.provider} data-stale={summary?.stale ? 'true' : undefined} title={title}
+        style={{ color: 'var(--bs-fg)', opacity: summary?.stale ? 0.6 : 1 }}>
+        <span style={{ color: 'var(--bs-fg-muted)' }}>{label} </span>{summary?.text ?? 'usage not reported'}{summary?.stale ? ' (old)' : ''}
       </span>
+      {offer && <button type="button" data-testid="statusline-install" onClick={() => void setAgentHooksInstalled(true, provider)}
+        title={`${label} limits need the Beads status line. This adds it to your own ${label === 'Claude' ? '~/.claude' : '~/.gemini/antigravity-cli'}/settings.json (a backup is kept; Settings → Notifications removes it again).`}
+        style={{ marginLeft: 6, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--bs-blue)', textDecoration: 'underline dotted', font: 'inherit' }}>
+        {label} limits need the Beads status line · Install
+      </button>}
       <span style={{ width: 1, alignSelf: 'stretch', background: 'var(--bs-border)', margin: '0 8px' }} />
     </>
   )

@@ -35,6 +35,7 @@ import { dispatchSemanticCommand, getRecipeRuntimeContext, setRecipeRuntimeConte
 import { requestDestructiveAction } from './state/destructiveActions'
 import { DestructiveActionGuard } from './components/DestructiveActionGuard'
 import { persistDurableUserConfigKey } from './lib/durableUserConfig'
+import { installCopyOnSelect } from './lib/copyOnSelect'
 import { checkForUpdatesOnLaunch, useAppUpdate } from './state/appUpdate'
 
 // Code-mkv — per-project terminal strip height. Falls back to the legacy global
@@ -90,6 +91,8 @@ export default function App() {
   // user left, instead of assuming the board was focused and the strip was
   // expanded.
   const terminalFocusRestore = useRef<{ collapsed: boolean; focused: typeof vim.focused } | null>(null)
+  // Copy on select outside terminals too (History, transcripts, Pinned).
+  useEffect(() => installCopyOnSelect(), [])
   useEffect(() => {
     // Remove the legacy persisted value as part of the migration.
     try {

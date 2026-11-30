@@ -13,6 +13,7 @@ import type { ArtifactRevision } from '../components/designer/artifacts'
 import { peekBdIssues } from './bdCache'
 import { pushNoticeToast } from './invokeErrorBoundary'
 import { openInEditor } from './openInEditor'
+import { remindAtReset, waitUntil } from './resetReminder'
 import { activeWorkspace, paneWorkspace } from './paneWorkspace'
 import { buildHandoffMarkdown, HandoffLedger, HandoffTrigger, type HandoffFacts, type HandoffReason } from './handoff'
 
@@ -57,7 +58,16 @@ export async function saveHandoff(paneId: string, reason: HandoffReason): Promis
   try {
     const path = await invoke<string>('handoff_write', { workspace: workspace.path, provider: usage.provider, sessionId: usage.sessionId, markdown, vault: obsidianVaultPath() })
     addShelfItem(workspace.id, { kind: 'file', value: path, label: `Handoff ${fileName(path).replace(/\.md$/, '')}`, source: 'Handoff' })
-    pushNoticeToast(`Handoff saved: ${fileName(path)}`, { label: 'Open in Pinned', run: () => openDesignerView('shelf') })
+    const resetsAt = usage.fiveHour?.resetsAt ?? null
+    // At the 5-hour limit, offer a reminder at reset instead (the note is in Pinned either way).
+    if (reason === 'five-hour' && resetsAt && waitUntil(resetsAt) !== null) {
+      pushNoticeToast(`Handoff saved: ${fileName(path)}. The 5-hour window resets at ${new Date(resetsAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`, {
+        label: 'Remind me at reset',
+        run: () => { remindAtReset(paneId, usage.provider, resetsAt) },
+      })
+    } else {
+      pushNoticeToast(`Handoff saved: ${fileName(path)}`, { label: 'Open in Pinned', run: () => openDesignerView('shelf') })
+    }
     return true
   } catch (error) {
     pushNoticeToast(`Could not save the handoff: ${String(error)}`)

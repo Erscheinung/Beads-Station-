@@ -8,9 +8,15 @@ mod bd;
 mod clipboard;
 mod app_lifecycle;
 mod agent_hooks;
+mod agent_config;
+mod transcript_search;
+mod worktree;
+mod snapshot;
+mod command_probe;
 mod artifacts;
 mod binresolve;
 mod browser;
+mod browser_view;
 mod claude;
 mod codex;
 mod conductor;
@@ -278,10 +284,27 @@ pub fn run() {
             browser::browser_open_window,
             browser::browser_refuses_framing,
             browser::browser_probe,
+            agent_config::agent_config_list,
+            transcript_search::transcripts_search,
+            worktree::worktree_list,
+            worktree::worktree_create,
+            snapshot::snapshot_take,
+            snapshot::snapshot_list,
+            snapshot::snapshot_changes,
+            snapshot::snapshot_erase,
+            snapshot::snapshot_fold,
+            agent_config::agent_config_read,
+            browser_view::browser_view_open,
+            browser_view::browser_view_bounds,
+            browser_view::browser_view_visible,
+            browser_view::browser_view_reload,
+            browser_view::browser_view_history,
+            browser_view::browser_view_close,
             projects::projects_git_clone,
             crash_guard::app_last_crash,
             agent_hooks::agent_hooks_status,
             agent_hooks::agent_hooks_set_installed,
+            command_probe::command_probe,
             artifacts::artifact_capture,
             artifacts::artifact_preview,
             artifacts::artifact_review,

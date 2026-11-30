@@ -10,8 +10,7 @@ import { abbreviatePath } from './abbreviatePath'
 import { shellQuote } from './shellQuote'
 import { pushNoticeToast } from './invokeErrorBoundary'
 import { requestDestructiveAction } from '../state/destructiveActions'
-import { agentLaunchCommand } from '../state/sessionPreferences'
-import { agentResumeCommand, agentStartCommand, isAgentSessionId } from '../state/agentHooks'
+import { agentResumeCommand, agentStartCommand, geminiStartCommand, isAgentSessionId } from '../state/agentHooks'
 import { openSplitInFolder } from '../state/termPanes'
 import { setSkin } from '../state/skin'
 
@@ -26,6 +25,9 @@ export interface ExternalAgent {
 }
 
 const CLI_LABEL = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' } as const
+
+/** macOS delivers only file URLs to a page, so say what really works. */
+export const DRAG_IN_HINT = "Drag the folder icon from a terminal's title bar, or pick a running session here."
 
 export const OUTSIDE_WINDOW_HINT = 'The outside window stays open as an idle shell; close it yourself.'
 
@@ -55,8 +57,8 @@ export interface AdoptPlan {
 }
 
 function geminiResume(id: string | null): string {
-  const base = agentLaunchCommand('gemini')
-  return isAgentSessionId(id) ? `${base} --resume ${id}` : base
+  // No conversation to resume: the plain start line, with Enter left to the user.
+  return isAgentSessionId(id) ? agentResumeCommand('gemini', id) : geminiStartCommand()
 }
 
 /** What adopting this agent runs in the new split. Never submits an agent prompt. */
@@ -99,7 +101,7 @@ async function stopOutside(pid: number): Promise<boolean> {
 }
 
 /** Ask once, then act. The confirm is never skipped: it stops another app's process. */
-export function adoptExternalAgent(agent: ExternalAgent): void {
+export function adoptExternalAgent(agent: ExternalAgent, besidePaneId?: string): void {
   const plan = adoptPlan(agent)
   const { title, detail } = adoptConfirmation(agent)
   requestDestructiveAction({
@@ -113,7 +115,7 @@ export function adoptExternalAgent(agent: ExternalAgent): void {
         return
       }
       setSkin('terminal')
-      openSplitInFolder(plan.cwd ?? '', plan.command, plan.submit)
+      openSplitInFolder(plan.cwd ?? '', plan.command, plan.submit, besidePaneId)
       if (plan.kind === 'start') pushNoticeToast(`Could not identify the ${CLI_LABEL[agent.cli]} conversation. Started in the folder; press Enter to start a new one.`)
     },
   })
@@ -137,11 +139,11 @@ export function openExternalPicker(folder: string | null = null): void {
  * on a pane). An outside agent running in exactly that folder is offered; with
  * none, a split simply opens there.
  */
-export async function bringInFolder(folder: string): Promise<void> {
+export async function bringInFolder(folder: string, besidePaneId?: string): Promise<void> {
   let matches: ExternalAgent[] = []
   try { matches = agentsInFolder(await listExternalAgents(), folder) } catch { /* open the folder anyway */ }
-  if (matches.length === 1) { adoptExternalAgent(matches[0]); return }
+  if (matches.length === 1) { adoptExternalAgent(matches[0], besidePaneId); return }
   if (matches.length > 1) { openExternalPicker(folder); return }
   setSkin('terminal')
-  openSplitInFolder(folder)
+  openSplitInFolder(folder, undefined, true, besidePaneId)
 }

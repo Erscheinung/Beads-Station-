@@ -36,7 +36,7 @@ test('a Claude status line report shows the pane chip and the limits in the stat
   expect(usageCall.args).toMatchObject({ provider: 'claude', sessionId: ID })
 
   const limits = page.getByTestId('statusline-limits')
-  await expect(limits).toContainText(/Claude 5h 81% · wk 69% · resets \d\d:\d\d/)
+  await expect(limits).toContainText(/Claude ctx 42% · 5h 81% · wk 69% · resets \d\d:\d\d/)
   await expect(limits).not.toHaveAttribute('data-stale', 'true')
 })
 
@@ -46,10 +46,42 @@ test('a Codex session found in the foreground shows its context and limits', asy
   }, '01a12f2b-69d8-7ea0-a23b-0fd1d81cac0e')
   // The poll runs every 3 s while the pane is on screen.
   await expect(page.getByTestId('session-usage')).toHaveText('Codex · ctx 20% · 96k', { timeout: 15_000 })
-  await expect(page.getByTestId('statusline-limits')).toContainText(/Codex 5h 81% · wk 69%/)
+  await expect(page.getByTestId('statusline-limits')).toContainText(/Codex ctx 20% · 5h 81% · wk 69%/)
 
   // The agent quits: after two polls without it, the chip goes away.
   await page.evaluate(() => { (window as any).__bsMockOverride = { ...(window as any).__bsMockOverride, pty_foreground: { cli: null, sessionId: null } } })
   await expect(page.getByTestId('session-usage')).toHaveCount(0, { timeout: 15_000 })
   await expect(page.getByTestId('statusline-limits')).toHaveCount(0)
+})
+
+const AGY = {
+  session_id: 'eb7a61fa-6f92-4890-a942-c9145407252c',
+  used_percentage: 17.4, context_window_size: 1048576,
+  'gemini-5h': { remaining_fraction: 0.5, reset_time: new Date(Date.now() + 3 * 3600_000).toISOString() },
+  'gemini-weekly': { remaining_fraction: 0.67, reset_time: new Date(Date.now() + 3 * 86_400_000).toISOString() },
+}
+
+test('the status bar follows the focused split: each pane keeps its own provider and limits', async ({ page }) => {
+  await page.getByRole('button', { name: 'Split right', exact: true }).click()
+  await expect(page.locator('[data-terminal-pane]')).toHaveCount(2)
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(2)
+  const resets = Math.floor(Date.now() / 1000) + 2 * 3600
+  // Left pane: Claude. Right pane (focused after the split): Antigravity.
+  await output(page, 0, `\u001b]7770;usage;claude;${JSON.stringify({ session_id: ID, used_percentage: 42, five_hour: { used_percentage: 81, resets_at: resets }, seven_day: { used_percentage: 69, resets_at: resets + 86400 } })}\u0007`)
+  await output(page, 1, `\u001b]7770;usage;gemini;${JSON.stringify(AGY)}\u0007`)
+
+  const bar = page.getByTestId('statusline-limits')
+  const paneIds = await page.locator('[data-terminal-pane]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-terminal-pane')))
+  const activePaneId = () => page.locator('[data-terminal-pane]').evaluateAll(nodes => (nodes.find(node => (node.parentElement as HTMLElement | null)?.style.boxShadow))?.getAttribute('data-terminal-pane') ?? null)
+  expect(await activePaneId()).toBe(paneIds[1])
+  await expect(bar).toContainText(/Gemini ctx 17% · 5h 50% · wk 33% · resets \d\d:\d\d/)
+  await expect(bar).toHaveAttribute('data-provider', 'gemini')
+
+  await page.keyboard.press('Meta+Shift+ArrowLeft')
+  await expect.poll(activePaneId).toBe(paneIds[0])
+  await expect(bar).toContainText(/Claude ctx 42% · 5h 81% · wk 69%/)
+  await expect(bar).toHaveAttribute('data-provider', 'claude')
+
+  await page.keyboard.press('Meta+Shift+ArrowRight')
+  await expect(bar).toContainText(/Gemini ctx 17%/)
 })

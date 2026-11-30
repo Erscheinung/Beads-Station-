@@ -16,6 +16,7 @@ import { runFindCommand } from '../state/find'
 import { toggleNotificationPanel } from '../state/notificationPanel'
 import { openPromptJournal, saveHandoffNow } from '../lib/handoffRunner'
 import { stepTerminalFontSize } from '../state/terminalAppearance'
+import { toggleFocusedTranscript } from '../state/paneTranscript'
 import { spawnBrowser, newTab, unsplitToTabs, toggleZoom, resizePane, cycleTab, switchTab, moveActiveTab, typeIntoActiveShell, joinTabs, restoreSplit } from '../state/termPanes'
 import { startLauncher } from './TopBar'
 import { openDesignerView, type DesignerView } from '../state/designerNav'
@@ -27,8 +28,12 @@ import { setFocused } from '../state/vim'
 import { dispatchSemanticCommand } from '../state/recipeIntegration'
 import { clearAllPaneNotifications, jumpToLatestPaneNotification } from '../state/paneNotifications'
 import { checkForUpdates } from '../state/appUpdate'
-import { adoptExternalAgent, agentsInFolder, EXTERNAL_PICKER_EVENT, externalAgentLabel, listExternalAgents, openExternalPicker, OUTSIDE_WINDOW_HINT, type ExternalAgent } from '../lib/externalAgents'
+import { adoptExternalAgent, agentsInFolder, EXTERNAL_PICKER_EVENT, externalAgentLabel, listExternalAgents, openExternalPicker, DRAG_IN_HINT, OUTSIDE_WINDOW_HINT, type ExternalAgent } from '../lib/externalAgents'
 import './CommandPalette.css'
+import { stepInterfaceScale } from '../state/uiCustomization'
+import { AgentConfigExplorer, openAgentConfig } from './AgentConfigExplorer'
+import { SessionSearch, openSessionSearch } from './SessionSearch'
+import { pinSelectionNow } from '../lib/pinSelection'
 
 // Phase 9 (Code-ky4.9) — cmdk command palette. Opens on Cmd/Ctrl+K or leader-k
 // (see useVimNav). Six commands: switch project, new issue, claim ready, grep
@@ -216,6 +221,7 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
       case 'splitV': dispatchSemanticCommand('terminal.split', { direction: 'down' }, { kind: 'active-terminal' }); break
       case 'unsplit': setSkin('terminal'); unsplitToTabs(); break
       case 'restoreSplit': setSkin('terminal'); if (restoreSplit()) { setFocused('terminal'); typeIntoActiveShell() } break
+      case 'toggleTranscript': setSkin('terminal'); toggleFocusedTranscript(); break
       case 'joinTabs': setSkin('terminal'); joinTabs(); setFocused('terminal'); typeIntoActiveShell(); break
       case 'launchClaude': startLauncher('claude'); break
       case 'launchCodex': startLauncher('codex'); break
@@ -240,11 +246,19 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
       case 'terminalFontLarger': stepTerminalFontSize(1); break
       case 'terminalFontSmaller': stepTerminalFontSize(-1); break
       case 'terminalFontReset': stepTerminalFontSize(null); break
+      case 'agentConfigClaude': openAgentConfig('claude'); break
+      case 'agentConfigCodex': openAgentConfig('codex'); break
+      case 'agentConfigGemini': openAgentConfig('gemini'); break
+      case 'uiZoomIn': stepInterfaceScale(1); break
+      case 'uiZoomOut': stepInterfaceScale(-1); break
+      case 'uiZoomReset': stepInterfaceScale(null); break
       case 'saveHandoff': saveHandoffNow(); break
+      case 'pinSelection': pinSelectionNow(); break
       case 'openPromptJournal': void openPromptJournal(); break
       case 'notificationJump': jumpToLatestPaneNotification(); break
       case 'notificationPanel': toggleNotificationPanel(); break
       case 'findInPane': runFindCommand('pane'); break
+      case 'searchAllSessions': openSessionSearch(); break
       case 'findInWorkspace': runFindCommand('workspace'); break
       case 'notificationsClear': clearAllPaneNotifications(); break
       case 'checkForUpdates': openSettings(); window.dispatchEvent(new Event('settings:show-about')); void checkForUpdates(); break
@@ -266,6 +280,8 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
     <>
     <SettingsPanel />
     <ShortcutSheet />
+    <AgentConfigExplorer />
+    <SessionSearch />
     <Command.Dialog
       open={open}
       onOpenChange={onOpenChange}
@@ -356,6 +372,7 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
                   </Command.Item>
                 ))}
                 {outside.agents !== null && <Command.Item disabled>{OUTSIDE_WINDOW_HINT}</Command.Item>}
+                {outside.agents !== null && <Command.Item disabled>{DRAG_IN_HINT}</Command.Item>}
               </Command.Group>
             )}
 

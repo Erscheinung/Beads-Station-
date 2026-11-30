@@ -7,6 +7,15 @@ import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 export const LAST_SEEN_VERSION_KEY = 'beads-station.last-seen-version'
 
 export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
+  '0.2.3': [
+    'Usage in the bottom status bar for Claude, Codex and Antigravity, for whichever split has focus. The Gemini launcher checks its command and offers agy.',
+    'Drag a folder, or a terminal title-bar folder icon, onto a pane: Paste path or Open terminal here. Fewer false "finished working" rings and a split reflow fix.',
+    'Browser panes use a native web view: sites that refuse framing now load and sign-ins persist. An iframe fallback is in Settings.',
+    'Right-click a launcher to explore the agent configuration. Tidier top bar, and whole-window zoom with Cmd Shift = / - / 0.',
+    'Copy on select everywhere. Pinned survives restarts, can be reordered, pins selected text and types an item into an agent. Cmd Shift Y searches all sessions; a git worktree per ticket.',
+    'Designer: History reads as a conversation, an optional Paper look, a more useful left column, a foldable right rail and a reminder when a limit resets.',
+    'Per-prompt snapshots with erase and fold in the Designer Session, kept in a shadow git store that never touches your repository. A transcript can sit beside a live agent pane.',
+  ],
   '0.2.2': [
     'A live usage chip and status-bar limits for Claude, Codex and Gemini. For a hand-typed claude, press Add in Settings → Sessions again to enable the status line.',
     'At 95% of a context window the app saves an offline handoff note (opens in Pinned) and keeps a prompt journal. Nothing is sent to a model.',

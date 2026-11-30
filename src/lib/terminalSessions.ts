@@ -19,6 +19,8 @@ import { shellQuote } from './shellQuote'
 import { fileUrlToPath } from './abbreviatePath'
 import { shouldJournalPrompts, shouldKeepTerminalsRunning, subscribeSessionPreferences } from '../state/sessionPreferences'
 import { isAgentSessionId } from '../state/agentHooks'
+import { QuietWorkTracker, QUIET_MS } from './quietWork'
+import { ResizeSettler } from './resizeSettle'
 import { PromptInputAccumulator, journalPrompt } from './promptJournal'
 import { applyStatuslineUsage, clearPaneUsage, notePaneAgent, parseUsageReport, refreshPaneUsage, type UsageProvider } from '../state/paneUsage'
 
@@ -78,18 +80,12 @@ export function terminalFontStack(family: string): string {
 // one, which leaves repeated text in scrollback. Send only the settled size.
 const NATIVE_RESIZE_SETTLE_MS = 90
 
-// "Quiet after work": output that ran for at least BUSY_MIN_MS with no gap
-// longer than BUSY_GAP_MS, followed by QUIET_MS of silence.
-const BUSY_GAP_MS = 1500
-const BUSY_MIN_MS = 4000
-const QUIET_MS = 3000
+// "Quiet after work" lives in quietWork.ts.
 // Flow control: acknowledge parsed output in batches, and promptly when it stops.
 const ACK_BATCH_BYTES = 256 * 1024
 const ACK_IDLE_MS = 50
 // Saved screens rewrite the whole workspace store, so keep them occasional.
 const SCREEN_CHECKPOINT_MS = 5000
-// Output this soon after a keystroke is echo, not work.
-const ECHO_WINDOW_MS = 300
 // How often a visible pane checks which agent CLI (and session) it is running.
 const FOREGROUND_POLL_MS = 3000
 
@@ -246,7 +242,12 @@ export class TerminalSession {
   id: number | null = null
   phase: Phase = 'starting'
   error: string | null = null
-  private nativeSize = ''
+  // Sends the settled size to the PTY once layout stops changing.
+  private readonly settler = new ResizeSettler(
+    NATIVE_RESIZE_SETTLE_MS,
+    () => this.measureForNative(),
+    size => this.sendNativeSize(size.cols, size.rows),
+  )
   private closed = false
   private releases: Array<() => void> = []
   private listeners = new Set<() => void>()
@@ -276,11 +277,8 @@ export class TerminalSession {
   private clearingScrollback = false
   private wheelRemainder = 0
   private screenTimer: ReturnType<typeof setTimeout> | null = null
-  private nativeResizeTimer: ReturnType<typeof setTimeout> | null = null
   private quietTimer: ReturnType<typeof setTimeout> | null = null
-  private busySince = 0
-  private lastOutputAt = 0
-  private lastInputAt = 0
+  private readonly quiet = new QuietWorkTracker()
   private startupCommand: string | null = null
   private startupSubmit = true
   private sawOutput = false
@@ -295,8 +293,6 @@ export class TerminalSession {
   // Polls in a row that found no agent; one miss is not enough to drop live usage.
   private agentMisses = 0
   private lastUsageReportAt = -Infinity
-  // A program that sends its own notifications does not need the quiet-after-work guess.
-  private selfReporting = false
   private replaying = false
   private unacknowledged = 0
   private ackTimer: ReturnType<typeof setTimeout> | null = null
@@ -343,6 +339,7 @@ export class TerminalSession {
         const buffer = this.terminal.buffer.active
         if (buffer.type === 'alternate' || buffer.viewportY >= buffer.baseY) this.followLiveOutput()
       }
+      if (!isTerminalReport(data)) this.quiet.noteUserInput(performance.now())
       this.journalInput(data, cwd)
       this.send(data)
     })
@@ -412,20 +409,24 @@ export class TerminalSession {
 
   /** Keep what the user submits to an agent. A plain shell is never journaled. */
   private journalInput(data: string, cwd: string) {
-    if (!this.agentCli || !shouldJournalPrompts()) { this.promptInput.reset(); return }
+    // The Designer session snapshots the files before each prompt (Code-d2o.8), journal or not.
+    const designer = this.paneId.startsWith('designer:')
+    const journal = shouldJournalPrompts()
+    if (!this.agentCli || (!journal && !designer)) { this.promptInput.reset(); return }
     if (isTerminalReport(data)) return
     const text = this.promptInput.feed(data)
     if (!text) return
     const provider = this.agentCli
     // The workspace folder names the journal; loaded on demand so this module stays free of the workspace store.
-    void import('./paneWorkspace')
+    const workspace = import('./paneWorkspace')
       .then(module => module.paneWorkspace(this.paneId)?.path ?? cwd)
       .catch(() => cwd)
-      .then(workspace => journalPrompt(workspace, provider, text))
+    if (journal) void workspace.then(path => journalPrompt(path, provider, text))
+    if (designer) void workspace.then(path => import('../components/designer/snapshots').then(module => module.snapshotBeforePrompt(path, text))).catch(() => {})
   }
 
   private send(data: string) {
-    this.lastInputAt = performance.now()
+    this.quiet.noteSent(performance.now())
     this.input = this.input.then(() => {
       if (!this.closed && this.id !== null) return invoke('pty_write', { id: this.id, data })
     }).catch(error => this.fail(error))
@@ -466,7 +467,7 @@ export class TerminalSession {
         const text = oscNotificationText(ident, data)
         if (text === null) return false
         if (this.replaying) return true
-        this.selfReporting = true
+        this.quiet.selfReporting = true
         notifyPane(this.paneId, 'osc', text)
         return true
       })
@@ -477,6 +478,8 @@ export class TerminalSession {
     const session = this.terminal.parser.registerOscHandler(7770, data => {
       const [kind, cli, id] = data.split(';')
       if (kind === 'session' && cli === 'claude' && isAgentSessionId(id)) {
+        // Claude's hook is installed: its exact signals replace the quiet guess.
+        if (!this.replaying) this.quiet.selfReporting = true
         setPaneAgentSession(this.paneId, 'claude', id)
         notePaneAgent(this.paneId, 'claude', id)
         refreshPaneUsage(this.paneId, null, true)
@@ -486,10 +489,11 @@ export class TerminalSession {
         const report = parseUsageReport(data)
         if (!report) return true
         this.lastUsageReportAt = performance.now()
-        this.agentCli = 'claude'
+        this.agentCli = report.provider
         this.agentMisses = 0
         applyStatuslineUsage(this.paneId, report)
-        if (report.sessionId) setPaneAgentSession(this.paneId, 'claude', report.sessionId)
+        // Antigravity's conversations are not restorable panes yet; only its usage is followed.
+        if (report.sessionId && report.provider === 'claude') setPaneAgentSession(this.paneId, 'claude', report.sessionId)
         refreshPaneUsage(this.paneId)
       }
       return true
@@ -499,24 +503,19 @@ export class TerminalSession {
 
   /** Track sustained output so a background pane can report when it goes quiet. */
   private noteOutput() {
-    const now = performance.now()
-    if (now - this.lastInputAt < ECHO_WINDOW_MS) return
-    if (now - this.lastOutputAt > BUSY_GAP_MS) this.busySince = now
-    this.lastOutputAt = now
+    if (!this.quiet.noteOutput(performance.now())) return
     if (this.quietTimer === null) this.quietTimer = setTimeout(() => this.checkQuiet(), QUIET_MS)
   }
 
   private checkQuiet() {
     this.quietTimer = null
     if (this.closed) return
-    const silence = performance.now() - this.lastOutputAt
+    const silence = this.quiet.silence(performance.now())
     if (silence < QUIET_MS) {
       this.quietTimer = setTimeout(() => this.checkQuiet(), QUIET_MS - silence)
       return
     }
-    const worked = this.lastOutputAt - this.busySince
-    this.busySince = 0
-    if (worked >= BUSY_MIN_MS && this.phase === 'running' && !this.selfReporting) notifyPane(this.paneId, 'quiet')
+    if (this.quiet.finish(this.phase === 'running')) notifyPane(this.paneId, 'quiet')
   }
 
   private trackUserScrollIntent() {
@@ -767,7 +766,7 @@ export class TerminalSession {
           this.agentCli = cli
           this.codexSessionKnown = false
           // A different program now owns the pane; what the last one reported no longer applies.
-          this.selfReporting = false
+          this.quiet.selfReporting = false
           // Ask for the session right away rather than on the next poll.
           if (cli) setTimeout(() => this.observeForeground(), 0)
         }
@@ -861,7 +860,7 @@ export class TerminalSession {
       })
       if (this.closed) { exit(); return }
       this.releases.push(exit)
-      this.nativeSize = `${this.terminal.cols}:${this.terminal.rows}`
+      this.settler.markSent({ cols: this.terminal.cols, rows: this.terminal.rows })
       const id = await invoke<number>('pty_spawn', { cwd, eventKey, cols: this.terminal.cols, rows: this.terminal.rows, persistKey: paneHostKey(this.paneId), cmdColor: resolveCmdColor() })
       if (this.closed) { await invoke('pty_kill', { id }); return }
       this.id = id
@@ -872,7 +871,7 @@ export class TerminalSession {
       this.resize()
       // Layout may have changed while spawn was pending; apply it now rather
       // than after the settle delay, so the first prompt wraps correctly.
-      this.syncNativeSize()
+      this.settler.flush()
       this.notify()
     } catch (error) {
       this.releases.splice(0).forEach(release => release())
@@ -996,22 +995,26 @@ export class TerminalSession {
     if (this.closed || !host || host !== this.attachedHost || this.element.parentElement !== host || !host.isConnected) return
     const bounds = host.getBoundingClientRect()
     if (bounds.width <= 1 || bounds.height <= 1) return
+    const before = `${this.terminal.cols}:${this.terminal.rows}`
     try { this.fit.fit() } catch { return }
+    // The program redraws after a resize; that output is not work (quiet guess).
+    if (before !== `${this.terminal.cols}:${this.terminal.rows}`) this.quiet.noteResize(performance.now())
     this.restoreViewport()
-    this.scheduleNativeResize()
+    this.settler.request()
   }
-  private scheduleNativeResize() {
-    if (this.nativeResizeTimer !== null) clearTimeout(this.nativeResizeTimer)
-    this.nativeResizeTimer = setTimeout(() => {
-      this.nativeResizeTimer = null
-      this.syncNativeSize()
-    }, NATIVE_RESIZE_SETTLE_MS)
+  /** Refit at settle time so the PTY gets the size xterm ended on; null while hidden. */
+  private measureForNative() {
+    const host = this.attachedHost
+    if (this.closed || !host || this.element.parentElement !== host || !host.isConnected) return null
+    const bounds = host.getBoundingClientRect()
+    if (bounds.width <= 1 || bounds.height <= 1) return null
+    try { this.fit.fit() } catch { return null }
+    return { cols: this.terminal.cols, rows: this.terminal.rows }
   }
-  private syncNativeSize() {
-    const size = `${this.terminal.cols}:${this.terminal.rows}`
-    if (this.closed || this.id === null || this.phase !== 'running' || this.nativeSize === size) return
-    this.nativeSize = size
-    void invoke('pty_resize', { id: this.id, cols: this.terminal.cols, rows: this.terminal.rows }).catch(error => this.fail(error))
+  private sendNativeSize(cols: number, rows: number): boolean {
+    if (this.closed || this.id === null || this.phase !== 'running') return false
+    void invoke('pty_resize', { id: this.id, cols, rows }).catch(error => this.fail(error))
+    return true
   }
   // ---------- Find (Cmd+F) ----------
   private searchAddon: SearchAddon | null = null
@@ -1129,7 +1132,7 @@ export class TerminalSession {
     if (this.repaintFrame !== null) cancelAnimationFrame(this.repaintFrame)
     if (this.screenTimer !== null) clearTimeout(this.screenTimer)
     if (this.ackTimer !== null) clearTimeout(this.ackTimer)
-    if (this.nativeResizeTimer !== null) clearTimeout(this.nativeResizeTimer)
+    this.settler.dispose()
     if (this.quietTimer !== null) clearTimeout(this.quietTimer)
     if (this.foregroundTimer !== null) clearInterval(this.foregroundTimer)
     clearPaneUsage(this.paneId)
@@ -1200,6 +1203,11 @@ export function runInTerminalSession(paneId: string, command: string, submit = t
 /** The live session of a pane, if it has been created. Never creates one. */
 export function findTerminalSession(paneId: string): TerminalSession | undefined {
   return sessions.get(paneId)
+}
+/** The text selected in a pane's terminal, or '' (Pin terminal selection). */
+export function terminalSelection(paneId: string): string {
+  const session = sessions.get(paneId)
+  return session && session.terminal.hasSelection() ? session.terminal.getSelection() : ''
 }
 export function hasTerminalSession(paneId: string) {
   return sessions.has(paneId)

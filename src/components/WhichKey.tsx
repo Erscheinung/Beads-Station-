@@ -1,5 +1,6 @@
 import { useVim } from '../state/vim'
 import { LEADER_SHORTCUTS } from '../state/commands'
+import { LEADER_GO } from '../state/leaderGo'
 
 /**
  * Centered modal cheatsheet shown while the leader key is held. Subscribes
@@ -7,10 +8,10 @@ import { LEADER_SHORTCUTS } from '../state/commands'
  * presentational — no key handling lives here; useVimNav owns the keymap.
  */
 export function WhichKey() {
-  const { leaderActive, focused } = useVim()
+  const { leaderActive, leaderLayer, focused } = useVim()
   if (!leaderActive) return null
   const context = focused === 'terminal' ? 'terminal' : 'global'
-  const hints = LEADER_SHORTCUTS[context]
+  const hints = leaderLayer === 'g' ? LEADER_GO.map(({ key, label }) => ({ key, label })) : LEADER_SHORTCUTS[context]
 
   return (
     <div
@@ -40,7 +41,7 @@ export function WhichKey() {
           marginBottom: 12,
         }}
       >
-        LEADER
+        {leaderLayer === 'g' ? 'LEADER › GO TO' : 'LEADER'}
       </div>
       <div
         style={{

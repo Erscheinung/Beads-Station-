@@ -220,3 +220,60 @@ describe('useVimNav — Phase 9 palette open', () => {
     window.removeEventListener('bs:command', onCommand)
   })
 })
+
+// ---------------------------------------------------------------------------
+// Code-d2o.5 — Space g <key> goes to a view; Escape cancels; g in a field types g.
+// ---------------------------------------------------------------------------
+describe('useVimNav — Space g view layer', () => {
+  beforeEach(async () => {
+    setLeaderActive(false)
+    setFocused('board')
+    const { setSkin } = await import('../state/skin')
+    setSkin('terminal')
+  })
+  afterEach(() => { setLeaderActive(false); setFocused('board') })
+
+  it('Space g h opens History and Space g t comes back to the Terminal', async () => {
+    const { getSkin } = await import('../state/skin')
+    const { getDesignerView } = await import('../state/designerNav')
+    render(<Harness />)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    press(' ')
+    press('g')
+    expect(vimMirror().leaderActive).toBe(true)
+    expect((window as unknown as { __bsVim: { leaderLayer: string } }).__bsVim.leaderLayer).toBe('g')
+    press('h')
+    expect(getSkin()).toBe('designer')
+    expect(getDesignerView()).toBe('history')
+    expect(vimMirror().leaderActive).toBe(false)
+    press(' ')
+    press('g')
+    press('t')
+    expect(getSkin()).toBe('terminal')
+  })
+
+  it('Escape in the g layer cancels without moving', async () => {
+    const { getSkin } = await import('../state/skin')
+    render(<Harness />)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    press(' ')
+    press('g')
+    press('Escape')
+    expect(vimMirror().leaderActive).toBe(false)
+    expect(getSkin()).toBe('terminal')
+    // The next leader starts from the root table again.
+    press(' ')
+    expect((window as unknown as { __bsVim: { leaderLayer: string } }).__bsVim.leaderLayer).toBe('root')
+    press('Escape')
+  })
+
+  it('typing g in a field types g', () => {
+    const { getByTestId } = render(<Harness />)
+    const input = getByTestId('chat-input') as HTMLInputElement
+    input.focus()
+    const event = new KeyboardEvent('keydown', { key: 'g', bubbles: true, cancelable: true })
+    input.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+    expect(vimMirror().leaderActive).toBe(false)
+  })
+})

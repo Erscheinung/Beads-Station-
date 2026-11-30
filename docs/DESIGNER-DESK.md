@@ -105,3 +105,7 @@ resume chat view (`ClaudeChat`) is unchanged.
 6. Usage card (History, bottom left): Codex windows and the 7-day bars look right next to your real usage; a window that already reset reads "reset since last reading".
 7. A ticket you ran through "Open in a live session" lists that session under "Sessions on this ticket".
 8. Opening History or Shelf starts no process (Activity Monitor: no new `claude`/`codex`).
+
+## 0.2.3: the side columns (Code-d2o.7)
+
+Decision: keep the left column and make it earn its width (option 2 of `docs/roadmap-0.2/prompts/08-designer-left-column.md`). It lists workspaces with an orange dot when a pane there is waiting for you, the agents' usage limits (newest reading per provider, from the same source as the status bar), and the ticket the Session view is working on. The tier card went: the tier toggle is already in the top bar. The right column (gates, sensors, conductor, agents) folds into a 28 px rail with one click and remembers that choice. History now reads as a conversation (sans prose at a measured line length, your prompts as cards), and Settings → Appearance → Designer look → Paper gives the whole Designer quiet paper and graphite ink at no runtime cost.

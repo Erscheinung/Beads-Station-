@@ -704,4 +704,19 @@ describe('bringing a folder in from outside', () => {
     panes.openSplitInFolder('/work/baz')
     expect(panes.takePaneStartup(panes.activeTerminalPaneId())).toBeNull()
   })
+  it('opens beside the pane it was dropped on, not the active one (Code-d2o.2)', async () => {
+    const panes = await import('./termPanes')
+    panes.splitActive('v')
+    const [first, second] = panes.leavesOf(panes.activeTabRoot()).map(leaf => leaf.paneId)
+    expect(panes.activeTerminalPaneId()).not.toBe(first)
+    panes.openSplitInFolder('/work/drop', undefined, true, first)
+    const root = panes.activeTabRoot()
+    // The new leaf sits next to `first`, so `second` stays a sibling of the old pair, not of the new shell.
+    const parentOf = (node: any, id: string): any => node.kind === 'leaf' ? null
+      : (node.a.paneId === id || node.b.paneId === id) ? node : parentOf(node.a, id) ?? parentOf(node.b, id)
+    const parent = parentOf(root, first)
+    const newPane = panes.activeTerminalPaneId()
+    expect([parent.a.paneId, parent.b.paneId].sort()).toEqual([first, newPane].sort())
+    expect(panes.leavesOf(root).map(leaf => leaf.paneId)).toContain(second)
+  })
 })

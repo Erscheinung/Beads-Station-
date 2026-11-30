@@ -2,7 +2,7 @@
 // answers a cheap stamp (modified time and size); the conversation is parsed
 // again only when the stamp changed. Reading starts nothing and costs no tokens.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { readTranscript, relativeTime, type Transcript, type TranscriptProvider, type TranscriptTurn } from './transcripts'
 
@@ -97,4 +97,36 @@ export function useNow(intervalMs = 5_000): number {
     return () => clearInterval(timer)
   }, [intervalMs])
   return now
+}
+
+/**
+ * Keeps a scroller at its end while the reader is there, counts turns that
+ * arrive while it is scrolled up, and gives the way back down.
+ */
+export function useStickToEnd(scroller: RefObject<HTMLElement | null>, turnCount: number, resetKey: string, paused = false) {
+  const stick = useRef(true)
+  const previous = useRef<number | null>(null)
+  const [behind, setBehind] = useState(0)
+  // Declared first so a new session resets before its first turn count is taken.
+  useLayoutEffect(() => { stick.current = true; previous.current = null; setBehind(0) }, [resetKey])
+  useLayoutEffect(() => {
+    const before = previous.current, atEnd = stick.current
+    previous.current = turnCount
+    setBehind(current => pendingNewTurns(before, turnCount, atEnd, current))
+    const element = scroller.current
+    if (element && atEnd && !paused) element.scrollTop = element.scrollHeight
+  }, [turnCount, paused, scroller])
+  const onScroll = () => {
+    const element = scroller.current
+    if (!element) return
+    stick.current = nearEnd(element)
+    if (stick.current) setBehind(current => current === 0 ? current : 0)
+  }
+  const jumpToEnd = () => {
+    const element = scroller.current
+    stick.current = true
+    setBehind(0)
+    if (element) element.scrollTo({ top: element.scrollHeight })
+  }
+  return { behind, onScroll, jumpToEnd }
 }

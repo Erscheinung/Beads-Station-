@@ -7,7 +7,7 @@
 // wrapper is promoted to position:absolute/inset:0 over the region while
 // siblings are visually hidden. Nothing unmounts.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import './TerminalPanes.css'
 import { invoke } from '@tauri-apps/api/core'
 import { Terminal } from './Terminal'
@@ -41,6 +41,8 @@ import { startPointerDrag, startPointerReorder } from '../lib/pointerDrag'
 import { PaneBoundary } from './PaneBoundary'
 import { SessionUsageChip } from './SessionUsageChip'
 import { RestoredPane } from './RestoredPane'
+import { PaneTranscript } from './PaneTranscript'
+import { transcriptTarget, useTranscriptPane, toggleTranscript, setTranscriptRatio, setTranscriptOpen, MIN_TRANSCRIPT_RATIO, MAX_TRANSCRIPT_RATIO } from '../state/paneTranscript'
 import { RestoredChatPane } from './RestoredChatPane'
 
 function onSpawn(paneId: string, ptyId: number) {
@@ -95,14 +97,22 @@ function PaneLeaf({
   // RV3-B — a file-nav leaf hosts a read-only FileTree.
   if (leaf.fileNav) return <FileNavPaneLeaf leaf={leaf} ctx={ctx} />
   if (leaf.browser) return <BrowserPaneLeaf leaf={leaf} ctx={ctx} />
+  return <ShellPaneLeaf leaf={leaf} ctx={ctx} />
+}
 
+// Separate so its hooks run for every shell pane and never depend on the early returns above.
+function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
   const paneId = leaf.paneId
   const isActive = paneId === ctx.activePaneId
   const isZoomed = ctx.zoomed === paneId
   const hiddenByZoom = ctx.zoomed !== null && !isZoomed
   const notification = ctx.notifications.get(paneId)
+  const target = transcriptTarget(leaf)
+  const transcript = useTranscriptPane(paneId)
+  const rowRef = useRef<HTMLDivElement>(null)
   return (
     <div
+      ref={rowRef}
       onMouseDown={() => {
         focusPane(paneId)
         setFocused('terminal')
@@ -117,26 +127,52 @@ function PaneLeaf({
         position: isZoomed ? 'absolute' : 'relative',
         inset: isZoomed ? 0 : undefined,
         zIndex: isZoomed ? 5 : undefined,
+        display: 'flex',
         background: 'var(--bs-bg)',
         // A zoomed pane covers the whole region; siblings stay mounted but
         // hidden so their shells (and running processes) keep going.
         visibility: hiddenByZoom ? 'hidden' : 'visible',
+      }}
+    >
+      {/* The terminal itself: the pane's focus ring sits on its direct host. */}
+      <div style={{
+        flex: '1 1 0', minWidth: 0, minHeight: 0, position: 'relative',
         // Focus ring mirrors the sidebar's inset blue rule when this pane is
         // the active pane AND the terminal region holds vim focus.
         boxShadow: isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : undefined,
-      }}
-    >
-      {notification && <PaneNotificationChip notification={notification} />}
-      {!leaf.restored && <SessionUsageChip paneId={paneId} />}
-      {leaf.restored ? <RestoredPane leaf={leaf} focused={isActive && ctx.termFocused} /> : <Terminal
-        paneId={paneId}
-        cwd={leaf.cwd}
-        onSpawn={onSpawn}
-        onScreen={onScreen}
-        focused={isActive && ctx.termFocused}
-        insert={isActive && ctx.termFocused && ctx.insert}
-        viewEpoch={ctx.viewEpoch}
-      />}
+      }}>
+          {notification && <PaneNotificationChip notification={notification} />}
+          {!leaf.restored && <SessionUsageChip paneId={paneId} />}
+          {target && <button className="bs-pane-transcript-toggle" aria-pressed={transcript.open} title="Read this session's transcript beside the pane. Read-only."
+            onMouseDown={event => event.stopPropagation()} onClick={() => toggleTranscript(paneId)}>Transcript</button>}
+          {leaf.restored ? <RestoredPane leaf={leaf} focused={isActive && ctx.termFocused} /> : <Terminal
+            paneId={paneId}
+            cwd={leaf.cwd}
+            onSpawn={onSpawn}
+            onScreen={onScreen}
+            focused={isActive && ctx.termFocused}
+            insert={isActive && ctx.termFocused && ctx.insert}
+            viewEpoch={ctx.viewEpoch}
+          />}
+      </div>
+      {target && transcript.open && <>
+          <div className="bs-pane-transcript-seam" role="separator" aria-orientation="vertical" aria-label="Resize transcript" tabIndex={0}
+            onMouseDown={event => event.stopPropagation()}
+            onPointerDown={event => {
+              event.preventDefault()
+              const total = rowRef.current?.getBoundingClientRect() ?? null
+              if (!total || total.width <= 0) return
+              startPointerDrag({ cursor: 'col-resize', onMove: move => setTranscriptRatio(paneId, (total.right - move.clientX) / total.width) })
+            }}
+            onKeyDown={event => {
+              if (event.key === 'ArrowLeft') { event.preventDefault(); setTranscriptRatio(paneId, transcript.ratio + 0.05) }
+              if (event.key === 'ArrowRight') { event.preventDefault(); setTranscriptRatio(paneId, transcript.ratio - 0.05) }
+              if (event.key === 'Escape') setTranscriptOpen(paneId, false)
+            }} />
+          <div style={{ flex: `0 0 ${Math.round(Math.min(MAX_TRANSCRIPT_RATIO, Math.max(MIN_TRANSCRIPT_RATIO, transcript.ratio)) * 100)}%`, minWidth: 0, minHeight: 0 }}>
+            <PaneTranscript paneId={paneId} cwd={leaf.cwd} cli={target.cli} sessionId={target.sessionId} />
+          </div>
+      </>}
     </div>
   )
 }

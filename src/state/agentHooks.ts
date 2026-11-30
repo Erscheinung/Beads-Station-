@@ -9,6 +9,7 @@ import { useSyncExternalStore } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { shellQuote } from '../lib/shellQuote'
 import { agentLaunchCommand } from './sessionPreferences'
+import { isAgyCommand } from './commandProbe'
 
 export type AgentCli = 'claude' | 'codex'
 export const AGENT_CLI_LABEL: Record<AgentCli, string> = { claude: 'Claude', codex: 'Codex' }
@@ -18,18 +19,28 @@ export interface AgentHooksState {
   installed: boolean
   /** Settings file passed to sessions the app starts; null until the backend has answered. */
   sessionSettings: string | null
+  /** The status line wrapper is in the user's own Antigravity settings. */
+  geminiInstalled: boolean
+  /** Settings file passed to Antigravity (`agy --settings`) sessions the app starts. */
+  geminiSessionSettings: string | null
   error: string | null
 }
 
-let state: AgentHooksState = { installed: false, sessionSettings: null, error: null }
+let state: AgentHooksState = { installed: false, sessionSettings: null, geminiInstalled: false, geminiSessionSettings: null, error: null }
 const listeners = new Set<() => void>()
 function set(next: Partial<AgentHooksState>) {
   state = { ...state, ...next }
   listeners.forEach(listener => listener())
 }
 
-function apply(status: { installed?: boolean; sessionSettings?: string } | null) {
-  set({ installed: status?.installed === true, sessionSettings: typeof status?.sessionSettings === 'string' ? status.sessionSettings : null, error: null })
+function apply(status: { installed?: boolean; sessionSettings?: string; geminiInstalled?: boolean; geminiSessionSettings?: string } | null) {
+  set({
+    installed: status?.installed === true,
+    sessionSettings: typeof status?.sessionSettings === 'string' ? status.sessionSettings : null,
+    geminiInstalled: status?.geminiInstalled === true,
+    geminiSessionSettings: typeof status?.geminiSessionSettings === 'string' ? status.geminiSessionSettings : null,
+    error: null,
+  })
 }
 
 let loading: Promise<void> | null = null
@@ -41,9 +52,10 @@ export function loadAgentHooks(): Promise<void> {
   return loading
 }
 
-export async function setAgentHooksInstalled(installed: boolean): Promise<void> {
+/** Add or remove the Beads status line / hooks in the user's own settings: Claude's, or Antigravity's with `provider: 'gemini'`. Only from a click. */
+export async function setAgentHooksInstalled(installed: boolean, provider: 'claude' | 'gemini' = 'claude'): Promise<void> {
   try {
-    apply(await invoke('agent_hooks_set_installed', { installed }))
+    apply(await invoke('agent_hooks_set_installed', provider === 'gemini' ? { installed, provider } : { installed }))
   } catch (error) {
     set({ error: String(error) })
   }
@@ -68,6 +80,18 @@ function claudeBase(sessionSettings: string | null): string {
   return sessionSettings ? `${claude} --settings ${shellQuote(sessionSettings)}` : claude
 }
 
+// Antigravity (`agy`) takes the same `--settings` flag; another "Gemini"
+// command (the Gemini CLI) does not, so it is only added when the command is agy.
+function geminiBase(sessionSettings: string | null): string {
+  const gemini = agentLaunchCommand('gemini')
+  return sessionSettings && isAgyCommand(gemini) ? `${gemini} --settings ${shellQuote(sessionSettings)}` : gemini
+}
+
+/** The Gemini launcher's command line, with the app's status line when it is Antigravity. */
+export function geminiStartCommand(sessionSettings = state.geminiSessionSettings): string {
+  return geminiBase(sessionSettings)
+}
+
 /** Command line that starts an agent CLI in a pane, optionally on a first prompt. */
 export function agentStartCommand(cli: AgentCli, prompt: string | null = null, sessionSettings = state.sessionSettings): string {
   const base = cli === 'claude' ? claudeBase(sessionSettings) : `${agentLaunchCommand('codex')} ${CODEX_SIGNALS}`
@@ -79,11 +103,17 @@ export function agentStartCommand(cli: AgentCli, prompt: string | null = null, s
  * is known, otherwise the latest one for the folder. With `prompt`, the message
  * the user wrote on the restored pane is sent as the first thing after reopening.
  * What reopening alone costs has not been measured; do not claim it is free.
+ * Gemini: `agy --conversation <id>` (or `-c`, the latest) for Antigravity, `--resume` for the Gemini CLI.
  */
-export function agentResumeCommand(cli: AgentCli, sessionId?: string | null, sessionSettings = state.sessionSettings, prompt: string | null = null): string {
+export function agentResumeCommand(cli: AgentCli | 'gemini', sessionId?: string | null, sessionSettings = state.sessionSettings, prompt: string | null = null): string {
   const exact = isAgentSessionId(sessionId) ? sessionId : null
   const message = prompt?.trim() ? ` ${shellQuote(prompt.trim())}` : ''
   if (cli === 'claude') return `${claudeBase(sessionSettings)} ${exact ? `--resume ${exact}` : '--continue'}${message}`
+  if (cli === 'gemini') {
+    const agy = isAgyCommand(agentLaunchCommand('gemini'))
+    const flags = agy ? (exact ? `--conversation ${exact}` : '-c') : (exact ? `--resume ${exact}` : '--resume')
+    return `${geminiBase(agy ? state.geminiSessionSettings : null)} ${flags}${message}`
+  }
   return `${agentLaunchCommand('codex')} resume ${exact ?? '--last'} ${CODEX_SIGNALS}${message}`
 }
 

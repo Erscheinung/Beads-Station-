@@ -151,7 +151,7 @@ describe('SettingsPanel interface customization', () => {
     fireEvent.change(density, { target: { value: 'compact' } })
     expect(density).toHaveValue('compact')
     expect(document.documentElement.dataset.bsDensity).toBe('compact')
-    expect(JSON.parse(localStorage.getItem('beads-station.ui-customization.v1')!)).toEqual({ interfaceScale: 115, density: 'compact' })
+    expect(JSON.parse(localStorage.getItem('beads-station.ui-customization.v1')!)).toEqual({ interfaceScale: 115, density: 'compact', designerLook: 'standard' })
   })
 
   it('restores both interface defaults with one clear action', () => {

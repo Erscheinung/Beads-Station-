@@ -4,7 +4,7 @@ import { act, renderHook } from '@testing-library/react'
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 
-import { FOLLOW_POLL_MS, isRunningSession, lastTurnLabel, pendingNewTurns, useSessionFollow } from './follow'
+import { FOLLOW_POLL_MS, isRunningSession, lastTurnLabel, pendingNewTurns, useSessionFollow, useStickToEnd } from './follow'
 
 const turn = (at: string | null) => ({ role: 'user' as const, at, blocks: [], files: [], thinking: 0 })
 
@@ -68,5 +68,32 @@ describe('useSessionFollow', () => {
     renderHook(() => useSessionFollow({ cwd: '/w', provider: 'claude', sessionId: null }))
     await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_POLL_MS * 2) })
     expect(mocks.invoke).not.toHaveBeenCalled()
+  })
+})
+
+describe('useStickToEnd', () => {
+  const scroller = (top: number, height = 1000, client = 400) => {
+    const element = document.createElement('div')
+    Object.defineProperty(element, 'scrollHeight', { value: height, configurable: true })
+    Object.defineProperty(element, 'clientHeight', { value: client, configurable: true })
+    element.scrollTop = top
+    element.scrollTo = ((options: ScrollToOptions) => { element.scrollTop = options.top ?? 0 }) as typeof element.scrollTo
+    return element
+  }
+
+  it('follows new turns at the end, and counts them when scrolled up until the way down is taken', () => {
+    const element = scroller(0)
+    const ref = { current: element }
+    const { result, rerender } = renderHook(({ count }) => useStickToEnd(ref, count, 's'), { initialProps: { count: 2 } })
+    expect(element.scrollTop).toBe(1000)
+    act(() => { element.scrollTop = 100; result.current.onScroll() })
+    rerender({ count: 5 })
+    expect(result.current.behind).toBe(3)
+    expect(element.scrollTop).toBe(100)
+    act(() => result.current.jumpToEnd())
+    expect(result.current.behind).toBe(0)
+    expect(element.scrollTop).toBe(1000)
+    rerender({ count: 6 })
+    expect(result.current.behind).toBe(0)
   })
 })

@@ -128,7 +128,15 @@
 .bs-topbar__sep { width: 1px; height: 16px; background: var(--bs-border); margin: 0 5px; flex-shrink: 0; }
 .bs-topbar__context { display: flex; align-items: center; gap: 4px; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--bs-border); flex-shrink: 0; }
 .bs-topbar__spacer { flex: 1; min-width: 4px; }
-.bs-topbar__launchers { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.bs-topbar__launchers { display: flex; align-items: center; gap: 2px; flex-shrink: 0; position: relative; }
+.bs-launcher-problem { position: absolute; top: 100%; right: 0; z-index: 30; width: 320px; margin-top: 6px; padding: 10px 12px; background: var(--bs-bg-elev); border: 1px solid var(--bs-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 12px; color: var(--bs-fg); }
+.bs-launcher-problem p { margin: 0 0 6px; }
+.bs-launcher-problem ul { margin: 0 0 8px; padding: 0; list-style: none; }
+.bs-launcher-problem li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+.bs-launcher-problem li small { color: var(--bs-fg-muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-launcher-problem li code { flex-shrink: 0; }
+.bs-launcher-problem li button { margin-left: auto; flex-shrink: 0; }
+.bs-launcher-problem__actions { display: flex; gap: 6px; justify-content: flex-end; }
 .bs-toolbar .bs-topbar__launcher { display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
 .bs-toolbar .bs-topbar__launcher:disabled { opacity: .5; cursor: default; }
 .bs-topbar__glyph { flex-shrink: 0; }
@@ -139,7 +147,39 @@
 .bs-toolbar .bs-topbar__icon:hover { background: var(--bs-bg); border-color: var(--bs-border); }
 .bs-topbar .codicon { font-size: 14px; }
 .bs-topbar__context select { max-width: 130px; }
-@media (max-width: 1180px) { .bs-topbar__launcher-name, .bs-topbar__icon kbd { display: none; } }
+/* Top bar, 0.2.3 tidy-up (Code-d2o.4): the views read as one segmented control,
+   the launchers as one group, and the right edge is icons only. Names come back
+   on wide windows; tooltips always carry them. */
+.bs-topbar__places { background: color-mix(in srgb, var(--bs-bg) 55%, transparent); border: 1px solid var(--bs-border); border-radius: 8px; padding: 2px; }
+.bs-toolbar .bs-topbar__places .bs-topbar__place { padding: 3px 8px; border-radius: 6px; }
+.bs-toolbar .bs-topbar__places .bs-topbar__place[aria-pressed="true"] { background: var(--bs-bg-elev); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.bs-topbar__places .bs-topbar__sep { margin: 0 3px; }
+.bs-topbar__launchers { border: 1px solid var(--bs-border); border-radius: 8px; padding: 2px; gap: 0; }
+.bs-toolbar .bs-topbar__launcher { border-color: transparent; background: transparent; padding: 3px 7px; }
+.bs-toolbar .bs-topbar__launcher:hover { background: var(--bs-bg); }
+.bs-toolbar .bs-topbar__launcher + .bs-topbar__launcher { margin-left: 1px; }
+.bs-topbar__icon kbd { display: none; }
+@media (max-width: 1500px) { .bs-topbar__launcher-name { display: none; } }
+.bs-launcher-menu { position: fixed; z-index: 9999; min-width: 220px; padding: 4px; background: var(--bs-bg-elev); border: 1px solid var(--bs-border); border-radius: 8px; box-shadow: var(--bs-shadow-modal, 0 8px 24px rgba(0,0,0,.35)); display: flex; flex-direction: column; }
+.bs-launcher-menu button { text-align: left; background: transparent; border: 0; border-radius: 5px; padding: 6px 10px; font-size: 12px; color: var(--bs-fg); cursor: pointer; }
+.bs-launcher-menu button:hover, .bs-launcher-menu button:focus-visible { background: var(--bs-bg); outline: none; }
+/* Agent configuration explorer */
+.bs-agentconfig { width: min(1100px, 94vw); height: min(760px, 86vh); display: flex; flex-direction: column; padding: 12px 14px; }
+.bs-agentconfig header { align-items: center; }
+.bs-agentconfig__spacer { flex: 1; }
+.bs-agentconfig__tabs { display: flex; gap: 2px; border: 1px solid var(--bs-border); border-radius: 7px; padding: 2px; }
+.bs-agentconfig__tabs button { background: transparent; border: 0; border-radius: 5px; padding: 3px 10px; font-size: 12px; color: var(--bs-fg-muted); cursor: pointer; }
+.bs-agentconfig__tabs button[aria-selected="true"] { background: var(--bs-bg); color: var(--bs-fg); font-weight: 600; }
+.bs-agentconfig__body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px 1fr; gap: 12px; }
+.bs-agentconfig__tree { overflow: auto; border-right: 1px solid var(--bs-border); padding-right: 8px; }
+.bs-agentconfig__tree h4 { margin: 8px 0 4px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-fg-muted); }
+.bs-agentconfig__tree h5 { margin: 6px 0 2px; font-size: 11px; font-weight: 600; color: var(--bs-fg-muted); }
+.bs-agentconfig__tree button { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 5px; padding: 3px 8px; font-size: 12px; color: var(--bs-fg); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-agentconfig__tree button[aria-current="true"] { background: var(--bs-bg); box-shadow: inset 2px 0 0 var(--bs-orange); }
+.bs-agentconfig__view { min-width: 0; display: flex; flex-direction: column; }
+.bs-agentconfig__filebar { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--bs-border); font-size: 12px; }
+.bs-agentconfig__view pre { flex: 1; margin: 8px 0 0; overflow: auto; font-family: var(--bs-font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.bs-agentconfig__muted { color: var(--bs-fg-muted); font-size: 12px; }
 @media (max-width: 900px) { .bs-topbar__place--group, .bs-topbar__place .codicon { display: none; } }
 
 /* Keyboard cheat sheet. */
@@ -152,3 +192,15 @@
 .bs-shortcuts h4 { margin: 0 0 6px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-fg-muted); }
 .bs-shortcuts__row { display: flex; gap: 10px; align-items: baseline; font-size: 12px; padding: 2px 0; }
 .bs-shortcuts__row kbd { min-width: 78px; color: var(--bs-cyan, var(--bs-blue)); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; white-space: nowrap; }
+
+/* Search all sessions (Code-d2o.6) */
+.bs-sessionsearch { width: min(860px, 94vw); max-height: 82vh; display: flex; flex-direction: column; gap: 8px; }
+.bs-sessionsearch__bar { display: flex; gap: 8px; }
+.bs-sessionsearch__bar input { flex: 1; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--bs-border); background: var(--bs-bg); color: var(--bs-fg); font: inherit; font-size: 13px; }
+.bs-sessionsearch__hits { list-style: none; margin: 0; padding: 0; overflow: auto; }
+.bs-sessionsearch__hits button { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--bs-border); padding: 8px 6px; color: var(--bs-fg); cursor: pointer; font: inherit; }
+.bs-sessionsearch__hits button:hover, .bs-sessionsearch__hits button:focus-visible { background: var(--bs-bg); outline: none; }
+.bs-sessionsearch__meta { font-size: 11px; color: var(--bs-fg-muted); }
+.bs-sessionsearch__hits strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-sessionsearch__snippet { font-size: 12px; color: var(--bs-fg-muted); }
+.bs-sessionsearch__snippet mark { background: color-mix(in srgb, var(--bs-orange) 35%, transparent); color: var(--bs-fg); border-radius: 2px; }

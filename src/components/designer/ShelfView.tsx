@@ -9,7 +9,8 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { readFile } from '../../lib/fsBridge'
 import { hasTerminalSession, pasteIntoTerminalSession } from '../../lib/terminalSessions'
 import { activePaneId } from '../../state/termPanes'
-import { addShelfItem, classifyInput, composePayload, dropItems, openAction, removeShelfItem, useShelf, type ShelfItem } from './shelf'
+import { addShelfItem, classifyInput, composePayload, dropItems, moveShelfItem, openAction, removeShelfItem, useShelf, type ShelfItem } from './shelf'
+import { startPointerReorder } from '../../lib/pointerDrag'
 import { VaultSection } from './VaultSection'
 import { watchFileDrop } from '../../lib/fileDrop'
 import { openInEditor } from '../../lib/openInEditor'
@@ -94,6 +95,14 @@ export function ShelfView({ project }: { project: { id: string; name: string; pa
       ? `Typed ${chosen.length} item${chosen.length === 1 ? '' : 's'} into the ${target.label.toLowerCase()}. Nothing was submitted.`
       : `The ${target.label.toLowerCase()} is not running.`)
   }
+  const sendOne = async (item: ShelfItem) => {
+    if (!target) return
+    const text = await composePayload([item], async path => {
+      const file = await readFile(path, 64 * 1024)
+      return { content: file.content, truncated: file.truncated, binary: file.binary }
+    })
+    setMessage(pasteIntoTerminalSession(target.id, text) ? `Typed “${item.label}” into the ${target.label.toLowerCase()}. Nothing was submitted.` : `The ${target.label.toLowerCase()} is not running.`)
+  }
   const copy = async () => {
     try { await navigator.clipboard.writeText(await payload()); setMessage('Copied.') } catch { setMessage('Could not copy.') }
   }
@@ -121,11 +130,15 @@ export function ShelfView({ project }: { project: { id: string; name: string; pa
       </div>
       : <>
         <ul style={styles.items}>
-          {items.map(item => <li key={item.id} style={styles.item} onDoubleClick={() => void open(item)} title={openAction(item) === 'none' ? undefined : 'Double-click to open'}>
+          {items.map(item => <li key={item.id} data-pin-id={item.id} style={styles.item} onDoubleClick={() => void open(item)} title={openAction(item) === 'none' ? undefined : 'Double-click to open'}>
+            <span style={styles.grip} aria-label={`Drag to reorder ${item.label}`} title="Drag to reorder"
+              onPointerDown={event => startPointerReorder(event, item.id, 'data-pin-id', (from, to) => moveShelfItem(project.id, from, to))}>⋮⋮</span>
             <input type="checkbox" checked={!skipped.has(item.id)} onChange={() => toggle(item.id)} aria-label={`Include ${item.label}`} />
             <span style={styles.kind}>{KIND_LABEL[item.kind]}</span>
             <span style={styles.label} title={abbreviatePathsIn(item.value)}>{item.label}</span>
             <span style={styles.meta}>{item.source ? `${item.source} · ` : ''}{relativeTime(item.addedAt)}</span>
+            <button style={dim(styles.link, !target)} disabled={!target} onClick={() => void sendOne(item)} aria-label={`Type ${item.label} into agent`}
+              title={target ? `Type this into the ${target.label.toLowerCase()} without pressing Enter` : 'No running session to type into'}>Type into agent</button>
             <button style={styles.link} onClick={() => removeShelfItem(project.id, item.id)} aria-label={`Remove ${item.label}`}>Remove</button>
           </li>)}
         </ul>
@@ -140,7 +153,7 @@ export function ShelfView({ project }: { project: { id: string; name: string; pa
           <button style={dim(styles.quiet, chosen.length === 0)} disabled={chosen.length === 0} onClick={() => void copy()}>Copy</button>
           {!target && <button style={styles.quiet} onClick={() => openDesignerView('session')}>Start a session</button>}
         </div>
-        <p style={styles.meta}>Ticked items are used. {target ? '' : 'There is no running agent to type into yet: start a Session here, or an agent in the Terminal.'}</p>
+        <p style={styles.meta}>Pins are kept for this workspace on this Mac and survive restarts. Drag ⋮⋮ to reorder. Ticked items are used. {target ? '' : 'There is no running agent to type into yet: start a Session here, or an agent in the Terminal.'}</p>
       </>}
     {message && <p role="status" style={styles.meta}>{message}</p>}
     {vault && <VaultSection vault={vault} onPin={path => { addShelfItem(project.id, { kind: 'markdown', value: path }); setMessage('Pinned this note.') }} />}
@@ -157,7 +170,8 @@ const styles: Record<string, React.CSSProperties> = {
   add: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' },
   textarea: { width: '100%', minHeight: 72, padding: 8, borderRadius: 8, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)', font: 'inherit', resize: 'vertical', boxSizing: 'border-box' },
   items: { listStyle: 'none', margin: 0, padding: 0, borderTop: '1px solid var(--bs-border)' },
-  item: { display: 'grid', gridTemplateColumns: 'auto 56px minmax(0, 1fr) auto auto', gap: 10, alignItems: 'baseline', padding: '8px 4px', borderBottom: '1px solid var(--bs-border)' },
+  grip: { cursor: 'grab', color: 'var(--bs-fg-faint)', userSelect: 'none', fontSize: 12, letterSpacing: -2, touchAction: 'none' },
+  item: { display: 'grid', gridTemplateColumns: 'auto auto 56px minmax(0, 1fr) auto auto auto', gap: 10, alignItems: 'baseline', padding: '8px 4px', borderBottom: '1px solid var(--bs-border)' },
   kind: { fontSize: 11, fontWeight: 600, color: 'var(--bs-fg-muted)', textTransform: 'uppercase' },
   label: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13 },
   actions: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' },

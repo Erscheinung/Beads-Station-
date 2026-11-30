@@ -4,10 +4,12 @@
 // markdown note) and sent into whichever session is running, whatever agent it
 // is. Sending only types the text into a terminal; it never presses Enter, so
 // nothing reaches a model until the user submits it. Items are kept per
-// workspace in the browser store: a convenience, not the system of record.
+// workspace in the browser store and copied to the app's durable config, so
+// they survive restarts and updates (Code-d2o.5).
 
 import { useSyncExternalStore } from 'react'
 import { fileUrlToPath } from '../../lib/abbreviatePath'
+import { persistDurableUserConfigKey } from '../../lib/durableUserConfig'
 
 export type ShelfKind = 'note' | 'file' | 'markdown' | 'folder' | 'link'
 const KINDS: ShelfKind[] = ['note', 'file', 'markdown', 'folder', 'link']
@@ -141,6 +143,7 @@ function read(workspaceId: string): ShelfItem[] {
 function write(workspaceId: string, items: ShelfItem[]) {
   lists.set(workspaceId, items)
   try { localStorage.setItem(KEY_PREFIX + workspaceId, JSON.stringify(items)) } catch { /* in-memory only */ }
+  persistDurableUserConfigKey(KEY_PREFIX + workspaceId)
   listeners.get(workspaceId)?.forEach(listener => listener())
 }
 
@@ -164,6 +167,18 @@ export function removeShelfItem(workspaceId: string, id: string) {
   write(workspaceId, read(workspaceId).filter(item => item.id !== id))
 }
 
+/** Move one item to where another one is (drag to reorder). The order is saved with the items. */
+export function moveShelfItem(workspaceId: string, id: string, beforeId: string) {
+  const items = read(workspaceId)
+  const from = items.findIndex(item => item.id === id)
+  const to = items.findIndex(item => item.id === beforeId)
+  if (from < 0 || to < 0 || from === to) return
+  const next = [...items]
+  const [moved] = next.splice(from, 1)
+  next.splice(to, 0, moved)
+  write(workspaceId, next)
+}
+
 export function clearShelf(workspaceId: string) {
   write(workspaceId, [])
 }
@@ -184,4 +199,15 @@ export function useShelf(workspaceId: string): ShelfItem[] {
 export function __resetShelfForTest() {
   lists.clear()
   listeners.clear()
+}
+
+/**
+ * Pin text the user selected (a terminal selection or a page selection) as a
+ * note. Returns the item, or null when there is nothing selected. Pure apart
+ * from the store, so the palette command stays a one-liner.
+ */
+export function pinSelectedText(workspaceId: string, text: string, source: string): ShelfItem | null {
+  const trimmed = text.replace(/\s+$/g, '')
+  if (!trimmed.trim()) return null
+  return addShelfItem(workspaceId, { kind: 'note', value: trimmed, source })
 }
