@@ -3,110 +3,102 @@
 A local macOS workspace for terminals, Neovim/LazyVim, tickets, and coding agents, built with Tauri 2, Rust, React, and xterm. The conductor and designer workspace are evolving toward a shared request → implementation → review workflow.
 
 
-> **Early preview — v0.2.3.** The Developer workspace is usable for local evaluation. The new Designer Desk features are covered by automated browser tests only; none has been confirmed by hand in the packaged app yet. The complete provider-to-approval workflow also remains unverified there.
+> **Early preview — v0.2.4.** The Developer workspace is usable for local evaluation on macOS (with CI builds for Windows and Linux AppImage). The Designer Desk and v0.2.4 additions are covered by automated unit, Rust, and Chromium browser tests; packaged-app checks are listed in `docs/roadmap-0.2/prompts/HANDS-ON-0.2.4.md`.
 
 ## Preview
 
-The screenshots below were taken from the v0.2.3 frontend running in the Chromium test harness with mock data and a made-up sample project. They are not screenshots of the packaged app.
+The screenshots below were taken from the v0.2.4 frontend running in the Chromium test harness with mock data and a made-up sample project. They are not screenshots of the packaged app.
 
 ### Designer — Requests
 
 Your tickets as a board, with a focus lens that hides what needs no attention, epic groups, and a compact mode.
 
-![Designer requests board with the focus lens](docs/images/releases/v0.2.3/designer-requests.png)
+![Designer requests board with the focus lens](docs/images/releases/v0.2.4/designer-requests.png)
 
 ### Designer — Session
 
 The real Claude Code or Codex CLI on the left and the files it changed on the right. Nothing starts until you click.
 
-![Designer Session before a start, with the changed files list](docs/images/releases/v0.2.3/designer-session.png)
+![Designer Session before a start, with the changed files list](docs/images/releases/v0.2.4/designer-session.png)
 
 ### Designer — History
 
-Every Claude Code and Codex session that ran in the folder, read as a formatted conversation with collapsed tool calls. The usage card sits at the bottom of the left column.
+Every Claude Code, Codex, and Antigravity session that ran in the folder, read as a formatted conversation with collapsed tool calls. The usage card sits at the bottom of the left column.
 
-![Designer History with a session open and the usage card](docs/images/releases/v0.2.3/designer-history.png)
+![Designer History with a session open and the usage card](docs/images/releases/v0.2.4/designer-history.png)
 
 ### Designer — Pinned
 
 Text, file paths, folders, links and notes you reuse in prompts, typed into a running agent on demand.
 
-![Designer Pinned with a note, a markdown path and a file path](docs/images/releases/v0.2.3/designer-shelf.png)
+![Designer Pinned with a note, a markdown path and a file path](docs/images/releases/v0.2.4/designer-shelf.png)
 
 ### Designer — Agents and Timeline
 
 Agents lists running sessions with their subagents and the local conductor. Timeline lists closed tickets and agent sessions, newest first.
 
-![Designer Agents view](docs/images/releases/v0.2.3/designer-agents.png)
+![Designer Agents view](docs/images/releases/v0.2.4/designer-agents.png)
 
-![Designer Timeline view](docs/images/releases/v0.2.3/designer-timeline.png)
+![Designer Timeline view](docs/images/releases/v0.2.4/designer-timeline.png)
 
 ### Designer — ticket and bead map
 
 A ticket lists the sessions whose opening prompt names it.
 
-![A ticket page with Sessions on this ticket](docs/images/releases/v0.2.3/designer-ticket-sessions.png)
+![A ticket page with Sessions on this ticket](docs/images/releases/v0.2.4/designer-ticket-sessions.png)
 
 Each epic is a lane, arrows mean "must finish first", and selecting a bead lights up what it waits for and what it holds up.
 
-![Designer bead map with a bead selected](docs/images/releases/v0.2.3/designer-bead-map.png)
+![Designer bead map with a bead selected](docs/images/releases/v0.2.4/designer-bead-map.png)
 
 ### Terminal workspace
 
-The shared top bar carries Terminal, every Designer view and the Claude, Codex and Gemini launchers.
+The shared top bar carries Terminal, every Designer view and the Claude, Codex and Gemini launchers, paired with the streamlined ghost-icon pane toolbar.
 
-![Split terminals](docs/images/releases/v0.2.3/terminal-splits.png)
+![Split terminals](docs/images/releases/v0.2.4/terminal-splits.png)
 
 After Unsplit to tabs, Restore split brings the layout back:
 
-![Restore split button after Unsplit](docs/images/releases/v0.2.3/terminal-restore-split.png)
+![Restore split button after Unsplit](docs/images/releases/v0.2.4/terminal-restore-split.png)
 
 ### About
 
-![Beads Station v0.2.3 About](docs/images/releases/v0.2.3/about.png)
+![Beads Station v0.2.4 About](docs/images/releases/v0.2.4/about.png)
 
 ### Developer workspace — Fahrenheit theme
 
-![Developer workspace using the Fahrenheit theme](docs/images/releases/v0.2.3/developer-fahrenheit.png)
+![Developer workspace using the Fahrenheit theme](docs/images/releases/v0.2.4/developer-fahrenheit.png)
 
-![Workspace picker over the Fahrenheit theme](docs/images/releases/v0.2.3/workspace-picker-fahrenheit.png)
+![Workspace picker over the Fahrenheit theme](docs/images/releases/v0.2.4/workspace-picker-fahrenheit.png)
 
 The v0.1.0 screenshots of this theme are kept in `docs/images/releases/v0.1.0/`.
 
-## Install the v0.2.3 preview
+## Install the v0.2.4 preview
 
-The current release is an ad-hoc-signed, unnotarized Apple Silicon macOS DMG; it is not signed with an Apple Developer ID. Download `Beads.Station_0.2.3_aarch64.dmg` from the Releases page, open it, and drag **Beads Station** to **Applications**. If Gatekeeper blocks the first launch, right-click the app and choose **Open**, or allow it once in **System Settings → Privacy & Security**.
+- **macOS (Apple Silicon):** Download `Beads.Station_0.2.4_aarch64.dmg` from the Releases page (ad-hoc signed, not notarized), open it, and drag **Beads Station** to **Applications**. If Gatekeeper blocks the first launch, right-click the app and choose **Open**, or allow it once in **System Settings → Privacy & Security**.
+- **Linux (x86_64 — Arch, Ubuntu, Fedora, Debian):** Download `Beads.Station_0.2.4_amd64.AppImage` (or `.deb`), run `chmod +x Beads.Station_0.2.4_amd64.AppImage`, and launch it directly.
+- **Windows (x86_64):** Download and run the NSIS `.exe` installer from the Releases page.
 
-Install `bd` to use ticket surfaces. `codex`, `claude`, and `nvim` are optional and are launched only when you explicitly use them. Authentication stays in each CLI's own login flow. See the [v0.2.3 release notes](docs/releases/v0.2.3.md) for the feature list, known limitations and test checklist.
+Install `bd` to use ticket surfaces. `codex`, `claude`, `agy`/`gemini`, and `nvim` are optional and are launched only when you explicitly use them (or opt into auto-resume/auto-continue in Settings → Sessions). Authentication stays in each CLI's own login flow. See the [v0.2.4 release notes](docs/releases/v0.2.4.md) for the full feature list, known limitations, and test checklist.
 
-## What is new in v0.2.3
+## What is new in v0.2.4
 
-- **Usage in the status bar** for Claude, Codex and Antigravity (Gemini), for whichever split has focus; the Gemini launcher checks its command and offers `agy`.
-- **Folder drags:** drop a folder, or a terminal's title-bar folder icon, on a pane for "Paste path" or "Open terminal here". Fewer false "finished working" rings and a split reflow fix.
-- **Browser panes use a native web view**, so sites that refuse framing load and sign-ins persist (iframe fallback in Settings).
-- **Agent configuration explorer**, a tidier top bar, whole-window zoom, copy on select everywhere, and a durable, reorderable **Pinned**.
-- **Search all sessions** (Cmd+Shift+Y) and a **git worktree per ticket**.
-- **Designer:** History reads as a conversation, an optional Paper look, a more useful left column, a foldable right rail, and per-prompt **snapshots** with erase and fold in the Session (kept in a shadow git store, never in your repository).
-- A **transcript beside a live agent pane**.
+- **Headless child agent watcher (split + floating overlay):** Automatically watches headless `codex exec`, `claude -p / --output-format stream-json`, and `agy -p` children in a formatted live split beside the parent pane, with one-click Float / Hide to bring up a floating overlay or workspace pill with Claude / Codex / Gemini provider icons anytime.
+- **Full-color restored terminal screens:** Saved screens after restarts and upgrades preserve original ANSI 16/256/RGB colors, bold/dim/underline styles, diffs, and terminal font instead of monochrome plain text.
+- **Antigravity / Gemini restore & transcripts:** Restored `agy` panes show conversation history or their full-color saved screen and continue with `agy --conversation <id>` on Enter.
+- **Codex & multi-split usage fixes:** Codex v0.172+ managed-daemon sessions resolve by workspace folder and surface live 5h/weekly limits immediately; account-wide limits share across splits of the same provider while context % stays per pane.
+- **UX polish:** Sleek ghost-icon pane toolbar, red target-pane highlight + badge on close confirmation, silky rAF split resizing without mid-drag frame flashes, opt-in auto-continue loop after 5-hour limit resets (with max-turns safety cap), Finder "New Beads Workspace Here" service, and multi-OS GitHub Actions release builds.
 
-![Status-bar usage for the focused split](docs/images/releases/v0.2.3/usage-chip.png)
+![Live usage chip and status-bar limits](docs/images/releases/v0.2.4/usage-chip.png)
 
-Not confirmed by hand in the packaged app: everything above. Gemini/Antigravity panes are not restored after a restart, and whole terminal windows cannot be dragged between apps on macOS (use the title-bar folder icon). See the [release notes](docs/releases/v0.2.3.md) and the [hands-on checklist](docs/roadmap-0.2/prompts/HANDS-ON-0.2.3.md).
+![Find in pane with highlighted matches](docs/images/releases/v0.2.4/find-bar.png)
 
-## Earlier: v0.2.2
+Not confirmed by hand in the packaged app: everything above. See the [release notes](docs/releases/v0.2.4.md) and the [hands-on checklist](docs/roadmap-0.2/prompts/HANDS-ON-0.2.4.md).
 
-- **Live usage** on each agent pane and in the status bar for Claude, Codex and Gemini, read from the CLIs' own data. An offline **handoff note** is written at 95% of a context window, with a prompt journal; no model is called.
-- **Find:** Cmd+F in a pane with every match highlighted, Cmd+Shift+F across the workspace, highlighted matches in restored panes and History.
-- **Bring in a terminal…** adopts a Claude, Codex or Gemini session started elsewhere, attaches to a live tmux session and takes folder drops.
-- **Notification sounds** for waiting, responded and subagent events; eight new themes, Match system appearance, Toggle theme cycling and a colour for the command you type.
-- **Restored chat panes** read as conversations; History goes to a running session, follows live and can Fork here.
-- Terminal scroll fixes (Gemini, tab switches), a saved screen that wraps, `~` instead of home paths, a Beads-database hint, a workspace tab overflow menu, dictation and paste fixes.
+## What shipped in v0.2.2 – v0.2.3
 
-![Live usage chip and status-bar limits](docs/images/releases/v0.2.2/usage-chip.png)
-
-![Find in pane with highlighted matches](docs/images/releases/v0.2.2/find-bar.png)
-
-Not confirmed by hand in the packaged app: everything above. See the [release notes](docs/releases/v0.2.2.md) and the [hands-on checklist](docs/roadmap-0.2/prompts/HANDS-ON-0.2.2.md).
+- **v0.2.3:** Native browser web view (`browser_view.rs`), Agent configuration explorer, whole-window zoom (`Cmd+Shift+=/- /0`), durable reorderable Pinned, all-session search (`Cmd+Shift+Y`), git worktree per ticket, Designer Paper look & foldable right rail, per-prompt shadow-git snapshots, and transcript beside a live pane.
+- **v0.2.2:** Live usage chip, offline 95% handoff notes + prompt journal, Cmd+F / Cmd+Shift+F find, Bring in a terminal…, notification sounds, Match system appearance, and eight new themes.
 
 ## Designer Desk (v0.2.0)
 
@@ -122,7 +114,7 @@ The terminal is where you act; the Designer is where you read, gather and decide
 
 Also in v0.2.0 (from the 0.1.8 work): native menus and a Finder right-click action to open a folder. Windows and Linux hooks are written but have never been built.
 
-Not confirmed by hand in the packaged app: all of the above, plus the native menus and the Finder action. Whether resuming costs tokens before you type was not measured, and there are no cost figures. Shelf items are kept per workspace in the app's browser storage.
+Not confirmed by hand in the packaged app: all of the above, plus the native menus and the Finder action. Codex token totals are shown as "not recorded" and there are no cost figures. Shelf items are kept per workspace in the app's browser storage.
 
 ## v0.1.7 changes
 
@@ -246,7 +238,3 @@ Old DMG artifacts may predate the native file-limit repair and can produce repea
 ## Agent workflow
 
 Read [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), and the [implementation plan](docs/ASTRA-DAILY-DRIVER-PLAN.md). `BEADS-CONTEXT.md` records historical work and should not be treated as a current machine setup guide. Track implementation with bd from this repository, using verified writes; do not edit the database or passive JSONL export by hand.
-
-## License
-
-MIT. See [LICENSE](LICENSE). The bundled font is under the SIL Open Font License; see `src/assets/fonts/OFL.txt`.

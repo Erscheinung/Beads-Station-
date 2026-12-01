@@ -28,6 +28,7 @@ mod envloader;
 mod finder_service;
 mod fs;
 mod handoff;
+mod headless_agents;
 mod pinned;
 mod herdr_bridge;
 mod menu;
@@ -255,6 +256,8 @@ pub fn run() {
             projects::projects_set_claude_session,
             pty::pty_ack,
             pty::pty_foreground,
+            headless_agents::headless_agents_for_pty,
+            headless_agents::headless_agent_tail,
             external_agents::external_agents,
             external_agents::external_agent_stop,
             external_agents::external_path_is_dir,

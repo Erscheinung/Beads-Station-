@@ -59,9 +59,10 @@ pub fn install(app: &AppHandle) {
     let superclass = AnyClass::get(c"NSObject").expect("NSObject exists");
     let Some(mut builder) = ClassBuilder::new(c"BSFinderService", superclass) else { return };
     let method = open_folder as extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut *mut AnyObject);
-    // SAFETY: the signature matches `openFolder:userData:error:`.
+    // SAFETY: the signature matches `openFolder:userData:error:` and `newBeadsHere:userData:error:`.
     unsafe {
         builder.add_method(sel!(openFolder:userData:error:), method);
+        builder.add_method(sel!(newBeadsHere:userData:error:), method);
         let class = builder.register();
         // Lives as long as the app: NSApplication does not retain its provider.
         let provider: *mut AnyObject = msg_send![class, new];

@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { shouldConfirmDestructiveActions, setSessionPreferences } from './sessionPreferences'
 
 export type DestructiveActionKind = 'pane' | 'workspace' | 'external-process' | 'files'
@@ -9,6 +10,8 @@ export interface DestructiveActionRequest {
   onConfirm: () => void | Promise<void>
   /** Always ask, even after "Don't ask again" (stopping another app's process). */
   always?: boolean
+  /** When closing a specific pane, highlight that pane while the confirmation is open. */
+  targetPaneId?: string
 }
 
 interface PendingDestructiveAction extends DestructiveActionRequest {
@@ -26,6 +29,15 @@ export function subscribeDestructiveAction(listener: () => void): () => void {
 
 export function getPendingDestructiveAction(): PendingDestructiveAction | null {
   return pending
+}
+
+/** The pane id currently highlighted for close confirmation, or null. */
+export function useClosingPaneId(): string | null {
+  return useSyncExternalStore(
+    subscribeDestructiveAction,
+    () => (pending?.kind === 'pane' ? (pending.targetPaneId ?? null) : null),
+    () => null,
+  )
 }
 
 function emit(): void {

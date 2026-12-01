@@ -4,7 +4,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 
-export type TranscriptProvider = 'claude' | 'codex' | 'qwen'
+export type TranscriptProvider = 'claude' | 'codex' | 'gemini' | 'qwen'
 
 export interface TranscriptSummary {
   id: string

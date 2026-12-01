@@ -68,10 +68,12 @@ describe('the pane usage store', () => {
     stop()
   })
 
-  it('reads the session file by provider and id only, and not more often than needed', async () => {
-    notePaneAgent('p', 'codex', null)
-    refreshPaneUsage('p')
+  it('reads the session file by provider and id (and cwd for codex/gemini), and not more often than needed', async () => {
+    // Claude without an id skips file read; Codex without an id still reads by cwd / account limits.
+    notePaneAgent('p-claude', 'claude', null)
+    refreshPaneUsage('p-claude')
     expect(mock.invoke).not.toHaveBeenCalled()
+
     notePaneAgent('p', 'codex', ID)
     mock.invoke.mockResolvedValue({ provider: 'codex', sessionId: ID, usage: null, subagents: 0, subagentUsage: null, contextTokens: 96000, contextWindow: 475000, limits: { primary: { usedPercent: 81, windowMinutes: 300, resetsAt: NOW + 60 }, secondary: null, observedAt: '2026-11-20T09:00:00Z' } })
     refreshPaneUsage('p', '/repo')
@@ -82,6 +84,17 @@ describe('the pane usage store', () => {
     expect(mock.invoke).toHaveBeenCalledTimes(1)
     refreshPaneUsage('p', '/repo', true)
     expect(mock.invoke).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares account-wide limits across splits of the same provider while keeping context per-pane', () => {
+    applyStatuslineUsage('split-a', parseUsageReport(`usage;claude;{"session_id":"${ID}","used_percentage":25,"five_hour":{"used_percentage":64,"resets_at":${NOW + 300}},"seven_day":{"used_percentage":40,"resets_at":${NOW + 86400}}}`)!)
+    notePaneAgent('split-b', 'claude', '0123abcd-0123-4abc-8def-0123456789ab')
+    expect(getPaneUsage('split-b')?.fiveHour?.usedPercent).toBe(64)
+    expect(getPaneUsage('split-b')?.weekly?.usedPercent).toBe(40)
+    expect(getPaneUsage('split-b')?.contextPercent).toBeNull()
+    // Different provider split does not inherit Claude's limits.
+    notePaneAgent('split-c', 'codex', null)
+    expect(getPaneUsage('split-c')?.fiveHour).toBeNull()
   })
 })
 

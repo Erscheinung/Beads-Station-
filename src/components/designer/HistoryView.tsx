@@ -22,7 +22,7 @@ import {
 const REFRESH_MS = 8_000
 /** Older turns are folded behind a button so a long session opens instantly. */
 const SHOWN_TURNS = 120
-const PROVIDER_LABEL = { claude: 'Claude Code', codex: 'Codex', qwen: 'Qwen' } as const
+const PROVIDER_LABEL = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', qwen: 'Qwen' } as const
 
 export function HistoryView({ project, sessionRunning, onResume, onGoToSession, onResumeInPane }: {
   project: { id: string; name: string; path: string }
@@ -167,7 +167,7 @@ export function HistoryView({ project, sessionRunning, onResume, onGoToSession, 
               {running && <span data-testid="history-running" style={styles.running}><span className="bs-pulse-dot" style={styles.runningDot} aria-hidden />running</span>}</p>
           </div>
           <div style={styles.actions}>
-            {selected.provider !== 'qwen' && <LinkToTicket workspaceId={project.id} provider={selected.provider} sessionId={selected.id} />}
+            {(selected.provider === 'claude' || selected.provider === 'codex') && <LinkToTicket workspaceId={project.id} provider={selected.provider} sessionId={selected.id} />}
             <button style={styles.quiet} title="Search every Claude and Codex session in every folder" onClick={openSessionSearch}>Search all</button>
             <button style={styles.quiet} onClick={() => jump('start')}>Top</button>
             <button style={styles.quiet} onClick={() => jump('end')}>Latest</button>

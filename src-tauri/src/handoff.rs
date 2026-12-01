@@ -351,6 +351,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_symlinked_handoffs_folder_cannot_lead_out() {
         let root = scratch();
         let outside = scratch();

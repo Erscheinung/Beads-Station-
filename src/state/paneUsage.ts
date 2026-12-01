@@ -145,8 +145,37 @@ function quotaWindow(value: unknown, windowMinutes: number): LimitWindow | null 
 // ---------- store ----------
 
 const usages = new Map<string, PaneUsage>()
+/** Account-wide limits shared across splits of the same provider (context & tokens stay per-pane). */
+const providerLimits = new Map<UsageProvider, { fiveHour: LimitWindow | null; weekly: LimitWindow | null; limitsAt: number | null; reported: boolean }>()
 const listeners = new Set<() => void>()
 function emit() { listeners.forEach(listener => listener()) }
+
+function rememberProviderLimits(provider: UsageProvider, fiveHour: LimitWindow | null, weekly: LimitWindow | null, limitsAt: number | null, reported: boolean) {
+  if (!fiveHour && !weekly) return
+  const prev = providerLimits.get(provider)
+  if (!prev || (limitsAt ?? 0) >= (prev.limitsAt ?? 0)) {
+    const nextLimits = {
+      fiveHour: fiveHour ?? prev?.fiveHour ?? null,
+      weekly: weekly ?? prev?.weekly ?? null,
+      limitsAt: limitsAt ?? prev?.limitsAt ?? Date.now(),
+      reported: reported || Boolean(prev?.reported),
+    }
+    providerLimits.set(provider, nextLimits)
+    // Backfill sibling splits of the same provider (keeps each pane's own ctx/tokens untouched,
+    // and keeps getPaneUsage returning stable cached refs for useSyncExternalStore).
+    for (const [id, existing] of usages) {
+      if (existing.provider !== provider) continue
+      if ((existing.limitsAt ?? 0) >= (nextLimits.limitsAt ?? 0) && (existing.fiveHour || existing.weekly)) continue
+      usages.set(id, {
+        ...existing,
+        fiveHour: nextLimits.fiveHour ?? existing.fiveHour,
+        weekly: nextLimits.weekly ?? existing.weekly,
+        limitsAt: nextLimits.limitsAt ?? existing.limitsAt,
+        reported: existing.reported || nextLimits.reported,
+      })
+    }
+  }
+}
 
 export function getPaneUsage(paneId: string): PaneUsage | null {
   return usages.get(paneId) ?? null
@@ -167,7 +196,23 @@ export function usePaneUsage(paneId: string | null): PaneUsage | null {
 }
 
 function empty(provider: UsageProvider, sessionId: string | null): PaneUsage {
-  return { provider, sessionId, contextPercent: null, contextTokens: null, contextWindow: null, tokens: null, subagents: 0, subagentTokens: null, fiveHour: null, weekly: null, limitsAt: null, reported: false, startedAt: Date.now(), updatedAt: Date.now() }
+  const shared = providerLimits.get(provider)
+  return {
+    provider,
+    sessionId,
+    contextPercent: null,
+    contextTokens: null,
+    contextWindow: null,
+    tokens: null,
+    subagents: 0,
+    subagentTokens: null,
+    fiveHour: shared?.fiveHour ?? null,
+    weekly: shared?.weekly ?? null,
+    limitsAt: shared?.limitsAt ?? null,
+    reported: shared?.reported ?? false,
+    startedAt: Date.now(),
+    updatedAt: Date.now(),
+  }
 }
 
 function put(paneId: string, next: PaneUsage) {
@@ -199,13 +244,17 @@ export function applyStatuslineUsage(paneId: string, report: StatuslineUsage): v
   notePaneAgent(paneId, report.provider, report.sessionId)
   const current = usages.get(paneId)!
   const now = Date.now()
+  const fiveHour = report.fiveHour ?? current.fiveHour
+  const weekly = report.weekly ?? current.weekly
+  const limitsAt = report.fiveHour || report.weekly ? now : current.limitsAt
+  rememberProviderLimits(report.provider, fiveHour, weekly, limitsAt, true)
   put(paneId, {
     ...current,
     contextPercent: report.contextPercent ?? current.contextPercent,
     contextWindow: report.contextWindow ?? current.contextWindow,
-    fiveHour: report.fiveHour ?? current.fiveHour,
-    weekly: report.weekly ?? current.weekly,
-    limitsAt: report.fiveHour || report.weekly ? now : current.limitsAt,
+    fiveHour,
+    weekly,
+    limitsAt,
     reported: true,
     updatedAt: now,
   })
@@ -235,6 +284,10 @@ export function applyFileUsage(paneId: string, file: FileUsage): void {
   const now = Date.now()
   const limits = file.limits
   const observed = limits?.observedAt ? Date.parse(limits.observedAt) : NaN
+  const fiveHour = limits?.primary ?? current.fiveHour
+  const weekly = limits?.secondary ?? current.weekly
+  const limitsAt = limits?.primary || limits?.secondary ? (Number.isFinite(observed) ? observed : now) : current.limitsAt
+  rememberProviderLimits(current.provider, fiveHour, weekly, limitsAt, false)
   put(paneId, {
     ...current,
     sessionId: current.sessionId ?? (isAgentSessionId(file.sessionId) ? file.sessionId : null),
@@ -244,9 +297,9 @@ export function applyFileUsage(paneId: string, file: FileUsage): void {
     contextTokens: file.contextTokens ?? current.contextTokens,
     // Claude's status line knows the real window (200k or 1M); the file does not say.
     contextWindow: current.contextWindow ?? file.contextWindow,
-    fiveHour: limits?.primary ?? current.fiveHour,
-    weekly: limits?.secondary ?? current.weekly,
-    limitsAt: limits?.primary || limits?.secondary ? (Number.isFinite(observed) ? observed : now) : current.limitsAt,
+    fiveHour,
+    weekly,
+    limitsAt,
     updatedAt: now,
   })
 }
@@ -255,7 +308,9 @@ export function applyFileUsage(paneId: string, file: FileUsage): void {
 export function refreshPaneUsage(paneId: string, cwd: string | null = null, force = false): void {
   const current = usages.get(paneId)
   if (!current) return
-  if (current.provider !== 'gemini' && !current.sessionId) return
+  // Codex 0.172+ writes rollouts via a managed daemon, so lsof on the pane may not return a sessionId;
+  // session_usage resolves by cwd and still reads account-wide Codex limits.
+  if (current.provider === 'claude' && !current.sessionId) return
   const key = `${current.provider}:${current.sessionId ?? ''}`
   const last = lastRead.get(paneId)
   if (!force && last && last.key === key && Date.now() - last.at < FILE_REFRESH_MS) return
@@ -378,6 +433,7 @@ export function needsStatuslineInstall(usage: PaneUsage | null, installed: { cla
 
 export function __resetPaneUsageForTest() {
   usages.clear()
+  providerLimits.clear()
   lastRead.clear()
   inFlight.clear()
   emit()

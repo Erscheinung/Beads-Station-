@@ -596,11 +596,114 @@ pub(crate) fn parse_codex(text: &str) -> Vec<Turn> {
     turns
 }
 
+// ---------- Antigravity / Gemini ----------
+
+pub(crate) fn antigravity_brain_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(PathBuf::from(home).join(".gemini").join("antigravity-cli").join("brain"))
+}
+
+pub(crate) fn parse_antigravity(text: &str) -> (Vec<Turn>, Option<Usage>) {
+    let mut turns: Vec<Turn> = Vec::new();
+    let mut total = Usage::default();
+    let mut saw_usage = false;
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
+        let kind = value.get("type").and_then(Value::as_str).unwrap_or_default();
+        let at = value.get("created_at").and_then(Value::as_str).map(str::to_string);
+        if kind == "USER_INPUT" {
+            let content = value.get("content").and_then(Value::as_str).unwrap_or_default().trim();
+            if content.is_empty() { continue }
+            let mut turn = new_turn("user", at);
+            turn.blocks.push(Block::Text { text: content.to_string() });
+            turns.push(turn);
+        } else if kind == "PLANNER_RESPONSE" {
+            let inp = value.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let cache = value.get("cache_read_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let out = value.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+            if inp + cache + out > 0 {
+                saw_usage = true;
+                total.input += inp;
+                total.cache_read += cache;
+                total.output += out;
+            }
+            if !matches!(turns.last(), Some(t) if t.role == "assistant") {
+                turns.push(new_turn("assistant", at));
+            }
+            let idx = turns.len() - 1;
+            if value.get("thinking").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()) {
+                turns[idx].thinking += 1;
+            }
+            if let Some(content) = value.get("content").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                turns[idx].blocks.push(Block::Text { text: content.to_string() });
+            }
+            for call in value.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+                let name = call.get("name").and_then(Value::as_str).unwrap_or("tool").to_string();
+                let args = call.get("args").unwrap_or(&Value::Null);
+                let summary = tool_summary(args);
+                if let Some(path) = args.get("Path").or_else(|| args.get("path")).and_then(Value::as_str) {
+                    if name == "edit_file" || name == "write_file" {
+                        push_file(&mut turns[idx], path.trim_matches('"').to_string());
+                    }
+                }
+                turns[idx].blocks.push(Block::Tool { name, summary, result: None });
+            }
+        }
+    }
+    turns.retain(|t| !t.blocks.is_empty());
+    (turns, saw_usage.then_some(total))
+}
+
+fn list_gemini(brain_dir: &Path, workspace: &str) -> Vec<TranscriptSummary> {
+    let Ok(entries) = fs::read_dir(brain_dir) else { return Vec::new() };
+    let mut dirs: Vec<(String, PathBuf, u64)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let id = e.file_name().to_str()?.to_string();
+            if !is_session_id(&id) { return None }
+            let file = e.path().join(".system_generated/logs/transcript.jsonl");
+            if !file.is_file() { return None }
+            let m = modified_ms(&file);
+            Some((id, file, m))
+        })
+        .collect();
+    dirs.sort_by(|a, b| b.2.cmp(&a.2));
+    dirs.truncate(40);
+    let mut out = Vec::new();
+    for (id, file, modified) in dirs {
+        let Ok((head, _)) = read_window(&file, HEAD_READ, false) else { continue };
+        if !workspace.is_empty() && !head.contains(workspace) { continue }
+        let first_prompt = head.lines().find_map(|line| {
+            let v: Value = serde_json::from_str(line).ok()?;
+            (v.get("type").and_then(Value::as_str) == Some("USER_INPUT"))
+                .then(|| v.get("content").and_then(Value::as_str).map(|s| clip(s, PROMPT_CHARS)))
+                .flatten()
+        }).unwrap_or_default();
+        let title = if first_prompt.is_empty() { "Antigravity session".into() } else { clip(&first_prompt, TITLE_CHARS) };
+        out.push(TranscriptSummary {
+            id,
+            provider: "gemini".into(),
+            title,
+            first_prompt,
+            modified_ms: modified,
+            bytes: fs::metadata(&file).map(|m| m.len()).unwrap_or(0),
+            created_ms: created_ms(&file),
+            parent_id: None,
+            finished: None,
+            agent_type: None,
+        });
+    }
+    out
+}
+
 // ---------- entry points ----------
 
 pub(crate) fn list(claude_home: &Path, codex_home: &Path, workspace: &str) -> Vec<TranscriptSummary> {
     let mut all = list_claude(claude_home, workspace);
     all.extend(list_codex(codex_home, workspace));
+    if let Some(brain) = antigravity_brain_dir() {
+        all.extend(list_gemini(&brain, workspace));
+    }
     all.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
     all.truncate(MAX_LIST);
     // Subagents ride along after the sessions, so they never push a session out of the list.
@@ -620,6 +723,9 @@ fn session_path(claude_home: &Path, codex_home: &Path, workspace: &str, provider
                 .or_else(|| find_subagent_file(&dir, id))
         }
         "codex" => codex_rollouts(codex_home).into_iter().map(|(path, _)| path).find(|path| codex_id(path).as_deref() == Some(id)),
+        "gemini" => antigravity_brain_dir()
+            .map(|brain| brain.join(id).join(".system_generated/logs/transcript.jsonl"))
+            .filter(|path| path.is_file()),
         _ => return Err("Unknown provider".into()),
     })
 }
@@ -639,7 +745,11 @@ pub(crate) fn read(claude_home: &Path, codex_home: &Path, workspace: &str, provi
     .ok_or("That session file is gone")?;
     let (text, truncated) = read_window(&path, MAX_READ, true).map_err(|error| error.to_string())?;
     let is_subagent = provider == "claude" && path.parent().and_then(|p| p.file_name()).is_some_and(|n| n == "subagents");
-    let (turns, usage) = if provider == "claude" { parse_claude_with(&text, is_subagent) } else { (parse_codex(&text), codex_usage(&text)) };
+    let (turns, usage) = match provider {
+        "claude" => parse_claude_with(&text, is_subagent),
+        "gemini" => parse_antigravity(&text),
+        _ => (parse_codex(&text), codex_usage(&text)),
+    };
     Ok(Transcript { id: id.into(), provider: provider.into(), turns, truncated, usage })
 }
 

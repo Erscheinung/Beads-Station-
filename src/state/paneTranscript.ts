@@ -18,7 +18,7 @@ const emit = () => { version += 1; listeners.forEach(listener => listener()) }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 
 /** Only a pane whose exact session is known can show its transcript. */
-export function transcriptTarget(leaf: Pick<Leaf, 'agentCli' | 'agentSessionId' | 'restored'>): { cli: 'claude' | 'codex'; sessionId: string } | null {
+export function transcriptTarget(leaf: Pick<Leaf, 'agentCli' | 'agentSessionId' | 'restored'>): { cli: 'claude' | 'codex' | 'gemini'; sessionId: string } | null {
   return leaf.agentCli && leaf.agentSessionId && !leaf.restored ? { cli: leaf.agentCli, sessionId: leaf.agentSessionId } : null
 }
 

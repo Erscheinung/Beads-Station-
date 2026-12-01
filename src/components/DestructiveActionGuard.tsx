@@ -35,7 +35,7 @@ export function DestructiveActionGuard() {
 
   if (!request) return null
 
-  return <div className="bs-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="bs-destructive-title">
+  return <div className={`bs-modal-backdrop${request.kind === 'pane' && request.targetPaneId ? ' bs-modal-backdrop--pane' : ''}`} role="dialog" aria-modal="true" aria-labelledby="bs-destructive-title">
     <div className="bs-modal-card">
       <h2 className="bs-modal-title" id="bs-destructive-title">{request.title}</h2>
       <p className="bs-modal-sub">{request.detail}</p>

@@ -285,6 +285,10 @@ function route(cmd: string, args: Record<string, unknown> | undefined): unknown 
       return []
     case 'pty_foreground':
       return { cli: null, sessionId: null }
+    case 'headless_agents_for_pty':
+      return []
+    case 'headless_agent_tail':
+      return { alive: false, offset: Number(args?.offset ?? 0), events: [], logPath: args?.logPath ?? null }
     // Outside agents (Code-7xc.4): none unless a spec seeds `external_agents`.
     case 'external_agents':
       return []

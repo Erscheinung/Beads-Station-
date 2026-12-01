@@ -5,7 +5,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { activeTerminalPaneId } from '../state/termPanes'
 import { getPaneUsage, paneUsageEntries, subscribePaneUsage, type PaneUsage } from '../state/paneUsage'
-import { agentLaunchCommand, handoffThreshold, obsidianVaultPath } from '../state/sessionPreferences'
+import { agentLaunchCommand, autoContinueConfig, handoffThreshold, obsidianVaultPath } from '../state/sessionPreferences'
 import { openDesignerView } from '../state/designerNav'
 import { addShelfItem } from '../components/designer/shelf'
 import { fileChanges } from '../components/designer/sessionChanges'
@@ -13,7 +13,7 @@ import type { ArtifactRevision } from '../components/designer/artifacts'
 import { peekBdIssues } from './bdCache'
 import { pushNoticeToast } from './invokeErrorBoundary'
 import { openInEditor } from './openInEditor'
-import { remindAtReset, waitUntil } from './resetReminder'
+import { cancelResetReminder, remindAtReset, waitUntil } from './resetReminder'
 import { activeWorkspace, paneWorkspace } from './paneWorkspace'
 import { buildHandoffMarkdown, HandoffLedger, HandoffTrigger, type HandoffFacts, type HandoffReason } from './handoff'
 
@@ -59,12 +59,22 @@ export async function saveHandoff(paneId: string, reason: HandoffReason): Promis
     const path = await invoke<string>('handoff_write', { workspace: workspace.path, provider: usage.provider, sessionId: usage.sessionId, markdown, vault: obsidianVaultPath() })
     addShelfItem(workspace.id, { kind: 'file', value: path, label: `Handoff ${fileName(path).replace(/\.md$/, '')}`, source: 'Handoff' })
     const resetsAt = usage.fiveHour?.resetsAt ?? null
-    // At the 5-hour limit, offer a reminder at reset instead (the note is in Pinned either way).
+    // At the 5-hour limit, either arm the opt-in auto-continue loop or offer a safe reminder at reset.
     if (reason === 'five-hour' && resetsAt && waitUntil(resetsAt) !== null) {
-      pushNoticeToast(`Handoff saved: ${fileName(path)}. The 5-hour window resets at ${new Date(resetsAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`, {
-        label: 'Remind me at reset',
-        run: () => { remindAtReset(paneId, usage.provider, resetsAt) },
-      })
+      const resetClock = new Date(resetsAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      const loop = autoContinueConfig()
+      if (loop.enabled) {
+        remindAtReset(paneId, usage.provider, resetsAt, { autoSubmit: true, prompt: loop.prompt, maxTurns: loop.maxTurns })
+        pushNoticeToast(`Handoff saved: ${fileName(path)}. Auto-continue armed for ${resetClock} (max ${loop.maxTurns} turns).`, {
+          label: 'Cancel auto-continue',
+          run: () => { cancelResetReminder(paneId) },
+        })
+      } else {
+        pushNoticeToast(`Handoff saved: ${fileName(path)}. The 5-hour window resets at ${resetClock}.`, {
+          label: 'Remind me at reset',
+          run: () => { remindAtReset(paneId, usage.provider, resetsAt) },
+        })
+      }
     } else {
       pushNoticeToast(`Handoff saved: ${fileName(path)}`, { label: 'Open in Pinned', run: () => openDesignerView('shelf') })
     }

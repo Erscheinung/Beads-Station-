@@ -800,13 +800,13 @@ describe('agent CLI resume support', () => {
     disposeTerminalSession('pane')
     expect(getPaneUsage('pane')).toBeNull()
   })
-  it('follows a Gemini CLI for usage without offering to resume it', async () => {
+  it('follows a Gemini/Antigravity CLI for both usage and resume', async () => {
     mock.invoke.mockImplementation(async cmd => cmd === 'pty_foreground' ? { cli: 'gemini', sessionId: null, cwd: '/repo/sub' } : 7)
     const session = getTerminalSession('pane', '/repo', vi.fn(), vi.fn())
     await session.ready
     session.checkpointScreen()
     await vi.waitFor(() => expect(getPaneUsage('pane')?.provider).toBe('gemini'))
-    expect(mock.setPaneAgentCli).toHaveBeenLastCalledWith('pane', null)
+    expect(mock.setPaneAgentCli).toHaveBeenLastCalledWith('pane', 'gemini')
     await vi.waitFor(() => expect(mock.invoke).toHaveBeenCalledWith('session_usage', { provider: 'gemini', sessionId: null, cwd: '/repo/sub' }))
   })
   it('types a requested startup command only after the shell has printed', async () => {

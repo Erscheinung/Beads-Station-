@@ -17,12 +17,14 @@ import { openInEditor } from './openInEditor'
 import { macTerminalKeyAction } from './terminalKeys'
 import { shellQuote } from './shellQuote'
 import { fileUrlToPath } from './abbreviatePath'
-import { shouldJournalPrompts, shouldKeepTerminalsRunning, subscribeSessionPreferences } from '../state/sessionPreferences'
+import { shouldJournalPrompts, shouldKeepTerminalsRunning, shouldWatchHeadlessAgents, subscribeSessionPreferences } from '../state/sessionPreferences'
 import { isAgentSessionId } from '../state/agentHooks'
 import { QuietWorkTracker, QUIET_MS } from './quietWork'
 import { ResizeSettler } from './resizeSettle'
 import { PromptInputAccumulator, journalPrompt } from './promptJournal'
 import { applyStatuslineUsage, clearPaneUsage, notePaneAgent, parseUsageReport, refreshPaneUsage, type UsageProvider } from '../state/paneUsage'
+import { serializeBufferWithAnsi } from './ansiScreen'
+import { noteHeadlessAgents, type HeadlessAgentInfo } from '../state/headlessWatch'
 
 type Phase = 'starting' | 'running' | 'exited' | 'error'
 
@@ -57,12 +59,29 @@ export interface TerminalLifecycleSnapshot {
 
 export interface PersistedTerminalScreen {
   lines: string[]
+  ansiLines?: string[]
   cols: number
   rows: number
   buffer: 'normal' | 'alternate'
   cursorX: number
   cursorY: number
   capturedAt: number
+}
+
+/**
+ * Set while the user is actively dragging a split seam: defers per-pixel
+ * xterm.fit() canvas reflows so resizing stays silky-smooth without frame
+ * flashing, then flushes one clean fit + native PTY resize on pointer up.
+ */
+let splitDragging = false
+export function setSplitDragging(active: boolean): void {
+  if (splitDragging === active) return
+  splitDragging = active
+  if (!active) {
+    for (const session of sessions.values()) {
+      session.resize()
+    }
+  }
 }
 
 const ESC = '\u001b'
@@ -492,8 +511,10 @@ export class TerminalSession {
         this.agentCli = report.provider
         this.agentMisses = 0
         applyStatuslineUsage(this.paneId, report)
-        // Antigravity's conversations are not restorable panes yet; only its usage is followed.
-        if (report.sessionId && report.provider === 'claude') setPaneAgentSession(this.paneId, 'claude', report.sessionId)
+        // Persist Claude AND Antigravity/Gemini session ids so restored panes can resume them.
+        if (report.sessionId && (report.provider === 'claude' || report.provider === 'gemini')) {
+          setPaneAgentSession(this.paneId, report.provider, report.sessionId)
+        }
         refreshPaneUsage(this.paneId)
       }
       return true
@@ -712,21 +733,14 @@ export class TerminalSession {
   checkpointScreen() {
     if (!this.onScreen || this.closed) return
     const buffer = this.terminal.buffer.active
-    const first = Math.max(0, buffer.length - 200)
-    const lines: string[] = []
-    let chars = 0
-    for (let index = first; index < buffer.length && chars < 64 * 1024; index++) {
-      const line = buffer.getLine(index)?.translateToString(true) ?? ''
-      const bounded = line.slice(0, Math.max(0, 64 * 1024 - chars))
-      lines.push(bounded)
-      chars += bounded.length
-    }
+    const { lines, ansiLines } = serializeBufferWithAnsi(buffer, 200, 64 * 1024, 140 * 1024)
     // A redraw of the same screen is not worth another store write.
-    const fingerprint = lines.join('\n')
+    const fingerprint = ansiLines.join('\n')
     if (fingerprint !== this.lastCheckpoint) {
       this.lastCheckpoint = fingerprint
       this.onScreen(this.paneId, {
         lines,
+        ansiLines,
         cols: this.terminal.cols,
         rows: this.terminal.rows,
         buffer: buffer.type,
@@ -770,8 +784,8 @@ export class TerminalSession {
           // Ask for the session right away rather than on the next poll.
           if (cli) setTimeout(() => this.observeForeground(), 0)
         }
-        // Gemini has no resume here; it is followed for usage only.
-        const resumable: AgentCli | null = cli === 'claude' || cli === 'codex' ? cli : null
+        // Claude, Codex and Antigravity/Gemini all restore after a restart.
+        const resumable: AgentCli | null = cli === 'claude' || cli === 'codex' || cli === 'gemini' ? cli : null
         setPaneAgentCli(this.paneId, resumable)
         const sessionId = cli && isAgentSessionId(foreground?.sessionId) ? foreground.sessionId : null
         if (resumable && sessionId) {
@@ -780,6 +794,14 @@ export class TerminalSession {
         }
         notePaneAgent(this.paneId, cli, sessionId)
         if (cli) refreshPaneUsage(this.paneId, foreground?.cwd ?? null)
+        // Observe headless child agents (codex exec, claude -p, agy -p) on every 2nd poll.
+        if (shouldWatchHeadlessAgents() && this.id !== null && this.foregroundPolls % 2 === 1) {
+          void Promise.resolve(invoke<HeadlessAgentInfo[]>('headless_agents_for_pty', { id: this.id }))
+            .then(found => {
+              if (!this.closed && Array.isArray(found)) noteHeadlessAgents(this.paneId, found)
+            })
+            .catch(() => { /* backend without headless watcher */ })
+        }
       })
       .catch(() => { /* exited, or a backend without foreground inspection */ })
       .finally(() => { this.foregroundInFlight = false })
@@ -991,8 +1013,9 @@ export class TerminalSession {
   resize(host = this.attachedHost) {
     // Ignore queued observers from an old React host and every update while
     // parked. `isConnected` alone is insufficient because the parking host is
-    // intentionally connected and has a 1x1 box.
-    if (this.closed || !host || host !== this.attachedHost || this.element.parentElement !== host || !host.isConnected) return
+    // intentionally connected and has a 1x1 box. Also defer reflow while the
+    // user is actively dragging a split seam so frames never flash mid-drag.
+    if (splitDragging || this.closed || !host || host !== this.attachedHost || this.element.parentElement !== host || !host.isConnected) return
     const bounds = host.getBoundingClientRect()
     if (bounds.width <= 1 || bounds.height <= 1) return
     const before = `${this.terminal.cols}:${this.terminal.rows}`

@@ -11,8 +11,8 @@ import { shellQuote } from '../lib/shellQuote'
 import { agentLaunchCommand } from './sessionPreferences'
 import { isAgyCommand } from './commandProbe'
 
-export type AgentCli = 'claude' | 'codex'
-export const AGENT_CLI_LABEL: Record<AgentCli, string> = { claude: 'Claude', codex: 'Codex' }
+export type AgentCli = 'claude' | 'codex' | 'gemini'
+export const AGENT_CLI_LABEL: Record<AgentCli, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' }
 
 export interface AgentHooksState {
   /** The hooks are in the user's own `~/.claude/settings.json`. */
@@ -94,7 +94,11 @@ export function geminiStartCommand(sessionSettings = state.geminiSessionSettings
 
 /** Command line that starts an agent CLI in a pane, optionally on a first prompt. */
 export function agentStartCommand(cli: AgentCli, prompt: string | null = null, sessionSettings = state.sessionSettings): string {
-  const base = cli === 'claude' ? claudeBase(sessionSettings) : `${agentLaunchCommand('codex')} ${CODEX_SIGNALS}`
+  const base = cli === 'claude'
+    ? claudeBase(sessionSettings)
+    : cli === 'gemini'
+      ? geminiBase(state.geminiSessionSettings)
+      : `${agentLaunchCommand('codex')} ${CODEX_SIGNALS}`
   return prompt ? `${base} ${shellQuote(prompt)}` : base
 }
 

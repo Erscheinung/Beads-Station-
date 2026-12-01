@@ -34,6 +34,7 @@ import { reorderWorkspace, useWorkspaceOrder } from './state/workspaceOrder'
 import { dispatchSemanticCommand, getRecipeRuntimeContext, setRecipeRuntimeContext, useRecipeRecording } from './state/recipeIntegration'
 import { requestDestructiveAction } from './state/destructiveActions'
 import { DestructiveActionGuard } from './components/DestructiveActionGuard'
+import { HeadlessWatcherDock } from './components/HeadlessAgentView'
 import { persistDurableUserConfigKey } from './lib/durableUserConfig'
 import { installCopyOnSelect } from './lib/copyOnSelect'
 import { checkForUpdatesOnLaunch, useAppUpdate } from './state/appUpdate'
@@ -715,6 +716,7 @@ export default function App() {
       <WhichKey />
       <IssueDetail repoPath={active.path} />
       <CommandPalette repoPath={active.path} />
+      <HeadlessWatcherDock />
       <DestructiveActionGuard />
       {pickerOpen && <WorkspacePicker onClose={closePicker} />}
       {import.meta.env.DEV && <DebugOverlay />}

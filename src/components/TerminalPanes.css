@@ -1,7 +1,129 @@
-.bs-pane-actions { display: flex; gap: 4px; padding: 4px 6px; flex-shrink: 0; flex-wrap: wrap; background: var(--bs-bg-elev); border-bottom: 1px solid var(--bs-border); }
-.bs-pane-actions button { font: inherit; font-size: 11px; color: var(--bs-fg); background: var(--bs-bg); border: 1px solid var(--bs-border); border-radius: 4px; padding: 5px 10px; min-height: 28px; cursor: pointer; }
-.bs-pane-actions button:disabled { opacity: .4; cursor: default; }
-.bs-pane-actions button:focus-visible { outline: 2px solid var(--bs-blue); outline-offset: 1px; }
+/* Sleek, low-profile ghost-icon pane control bar (Code-39c). */
+.bs-pane-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  min-height: 28px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--bs-bg-elev);
+  border-bottom: 1px solid var(--bs-border);
+}
+.bs-pane-actions::-webkit-scrollbar { display: none; }
+.bs-pane-actions__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.bs-pane-actions__sep {
+  width: 1px;
+  height: 14px;
+  background: var(--bs-border);
+  margin: 0 3px;
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+.bs-pane-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--bs-fg-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 3px 7px;
+  min-height: 22px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+.bs-pane-btn .codicon {
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.85;
+}
+.bs-pane-btn:hover:not(:disabled) {
+  color: var(--bs-fg);
+  background: color-mix(in srgb, var(--bs-fg) 8%, transparent);
+  border-color: color-mix(in srgb, var(--bs-border) 80%, transparent);
+}
+.bs-pane-btn--active {
+  color: var(--bs-blue);
+  background: color-mix(in srgb, var(--bs-blue) 12%, transparent);
+  border-color: color-mix(in srgb, var(--bs-blue) 35%, transparent);
+}
+.bs-pane-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+.bs-pane-btn--quiet:disabled {
+  opacity: 0.24;
+}
+.bs-pane-btn--danger {
+  margin-left: auto;
+}
+.bs-pane-btn--danger:hover:not(:disabled) {
+  color: var(--bs-red);
+  background: color-mix(in srgb, var(--bs-red) 12%, transparent);
+  border-color: color-mix(in srgb, var(--bs-red) 35%, transparent);
+}
+.bs-pane-btn:focus-visible {
+  outline: 2px solid var(--bs-blue);
+  outline-offset: 1px;
+}
+
+/* Split seam hover & smooth active-drag highlight. */
+.bs-split-seam {
+  transition: background 120ms ease, box-shadow 120ms ease;
+}
+.bs-split-seam:hover,
+.bs-split-seam--dragging {
+  background: var(--bs-blue) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bs-blue) 55%, transparent);
+}
+.bs-split-dragging {
+  user-select: none;
+}
+
+/* Highlight the exact target pane while close confirmation is open. */
+.bs-pane-closing-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bs-red) 12%, transparent);
+  box-shadow: inset 0 0 0 2px var(--bs-red);
+}
+.bs-pane-closing-badge {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bs-red);
+  color: var(--bs-bg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+/* Full-color ANSI saved terminal screen */
+.bs-ansi-screen {
+  margin: 0;
+  padding: 10px 12px 18px;
+  border-radius: 6px;
+  border: 1px solid var(--bs-border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-sizing: border-box;
+}
 
 .bs-session-usage {
   position: absolute; right: 10px; bottom: 6px; z-index: 3;
@@ -15,8 +137,9 @@
 /* Restored agent pane: the conversation is the pane, continuing it is one Enter. */
 .bs-restored { height: 100%; display: flex; flex-direction: column; background: var(--bs-bg); min-height: 0; }
 .bs-restored__head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--bs-border); font-size: 12px; min-width: 0; }
-.bs-restored__badge { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--bs-bg); background: var(--bs-orange); flex-shrink: 0; }
+.bs-restored__badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--bs-bg); background: var(--bs-orange); flex-shrink: 0; }
 .bs-restored__badge--codex { background: var(--bs-blue); }
+.bs-restored__badge--gemini { background: var(--bs-magenta, #bb9af7); }
 .bs-restored__title { color: var(--bs-fg); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .bs-restored__meta { color: var(--bs-fg-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 2; }
 .bs-restored__spacer { flex: 1; }

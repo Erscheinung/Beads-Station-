@@ -80,11 +80,19 @@ export interface Leaf {
   browser?: {
     url: string
   }
+  /** Read-only live watcher for a headless child agent (`codex exec`, `claude -p`, `agy -p`). */
+  headlessWatch?: {
+    runId: string
+    provider: 'claude' | 'codex' | 'gemini'
+    parentPaneId: string
+  }
 }
 
 
 export interface SavedTerminalScreen {
   lines: string[]
+  /** Full-color ANSI SGR lines captured from xterm cells; optional for backward compatibility. */
+  ansiLines?: string[]
   cols: number
   rows: number
   buffer: 'normal' | 'alternate'
@@ -299,10 +307,27 @@ function sanitizeNode(node: Node): Node {
   return { ...node, a: sanitizeNode(node.a), b: sanitizeNode(node.b) }
 }
 
+/** Strip ephemeral headless watcher splits before persisting or after reloading. */
+function pruneHeadlessNodes(node: Node): Node | null {
+  if (node.kind === 'leaf') return node.headlessWatch ? null : node
+  const a = pruneHeadlessNodes(node.a)
+  const b = pruneHeadlessNodes(node.b)
+  if (!a) return b
+  if (!b) return a
+  return { ...node, a, b }
+}
+
 function sanitizeState(s: TermPanesState): TermPanesState {
+  const tabs = s.tabs.map(t => {
+    const pruned = pruneHeadlessNodes(t.root)
+    const root = sanitizeNode(pruned ?? newLeaf(''))
+    const leaves = leavesOf(root)
+    const activePaneId = leaves.some(l => l.paneId === t.activePaneId) ? t.activePaneId : (leaves[0]?.paneId ?? t.activePaneId)
+    return { ...t, root, activePaneId }
+  })
   return {
     ...s,
-    tabs: s.tabs.map(t => ({ ...t, root: sanitizeNode(t.root) })),
+    tabs,
     insert: false,
   }
 }
@@ -1152,6 +1177,69 @@ export function setBrowserUrl(paneId: string, url: string): void {
   if (!tab || findLeaf(tab.root, paneId)?.browser?.url === url) return
   state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => existing.browser ? { ...existing, browser: { url } } : existing) })
   emit()
+}
+
+/** Open or reuse a read-only headless-agent split beside `parentPaneId`. Keeps focus on the parent pane. */
+export function openHeadlessSplitBeside(parentPaneId: string, runId: string, provider: 'claude' | 'codex' | 'gemini'): string | null {
+  const tab = state.tabs.find(candidate => findLeaf(candidate.root, parentPaneId))
+  if (!tab) return null
+  const existing = leavesOf(tab.root).find(l => l.headlessWatch?.parentPaneId === parentPaneId)
+  if (existing) {
+    const updated = replaceTab(state, tab.id, {
+      ...tab,
+      root: mapLeaf(tab.root, existing.paneId, leaf => ({ ...leaf, headlessWatch: { runId, provider, parentPaneId } })),
+    })
+    state = updated
+    emit()
+    return existing.paneId
+  }
+  const leaf: Leaf = {
+    kind: 'leaf',
+    paneId: uid('pane'),
+    ptyId: null,
+    cwd: findLeaf(tab.root, parentPaneId)?.cwd ?? spawnCwd(),
+    headlessWatch: { runId, provider, parentPaneId },
+  }
+  const next: Tab = {
+    ...tab,
+    root: mapLeaf(tab.root, parentPaneId, target => ({
+      kind: 'split',
+      splitId: uid('split'),
+      dir: 'v',
+      ratio: 0.58,
+      a: target,
+      b: leaf,
+    })),
+  }
+  state = replaceTab(state, tab.id, next)
+  emit()
+  return leaf.paneId
+}
+
+/** Close a specific non-PTY pane by id (used when floating/hiding a docked headless watcher). */
+export function closePaneById(paneId: string): void {
+  const tab = state.tabs.find(candidate => findLeaf(candidate.root, paneId))
+  if (!tab) return
+  if (_zoomed === paneId) toggleZoom()
+  const newRoot = removeLeaf(tab.root, paneId)
+  if (!newRoot) return
+  const nextActive = tab.activePaneId === paneId ? (leavesOf(newRoot)[0]?.paneId ?? tab.activePaneId) : tab.activePaneId
+  state = replaceTab(state, tab.id, { ...tab, root: newRoot, activePaneId: nextActive })
+  emit()
+}
+
+/** Human-readable description of the currently focused pane for close confirmations. */
+export function describeActivePane(): { paneId: string; summary: string } {
+  const tab = activeTab(state)
+  const leaf = findLeaf(tab.root, tab.activePaneId)
+  if (!leaf) return { paneId: tab.activePaneId, summary: 'terminal pane' }
+  const folder = leaf.cwd.split('/').filter(Boolean).pop() || leaf.cwd || 'workspace'
+  if (leaf.headlessWatch) return { paneId: leaf.paneId, summary: `Headless ${leaf.headlessWatch.provider} watcher` }
+  if (leaf.browser) return { paneId: leaf.paneId, summary: `Browser pane (${leaf.browser.url || 'blank'})` }
+  if (leaf.fileNav) return { paneId: leaf.paneId, summary: `Files · ${folder}` }
+  if (leaf.agent) return { paneId: leaf.paneId, summary: `Agent · ${leaf.agent.projectId}` }
+  if (leaf.agentCli) return { paneId: leaf.paneId, summary: `${leaf.agentCli[0].toUpperCase()}${leaf.agentCli.slice(1)} in ${folder}` }
+  return { paneId: leaf.paneId, summary: `Shell in ${folder}` }
 }
 
 /** Close the active pane. If it's the last pane in the tab, close the tab. */

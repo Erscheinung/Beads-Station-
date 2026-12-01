@@ -7,6 +7,14 @@ import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 export const LAST_SEEN_VERSION_KEY = 'beads-station.last-seen-version'
 
 export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
+  '0.2.4': [
+    'Headless child agent live watcher: when Claude, Codex or Gemini runs another agent headlessly (codex exec, claude -p, agy -p), a formatted live stream opens in a split and can be popped out as a floating workspace overlay or minimized pill with provider icons.',
+    'Full-color restored screens: cached terminal screens after a restart or update now preserve original ANSI colors, bold/dim styles, diffs and formatting for Claude, Codex and Antigravity instead of monochrome plain text.',
+    'Antigravity / Gemini panes now restore after a restart with conversation history and Enter to continue (agy --conversation <id>).',
+    'Fixed Codex usage missing in the bottom status bar (works with Codex 0.172+ managed daemon via folder matching and account-wide limits) and shared provider 5-hour/weekly limits across splits while keeping context per pane.',
+    'UX polish: redesigned sleek ghost-icon terminal pane toolbar, red target-pane highlight on close confirmation, and silky-smooth split resizing without mid-drag frame refreshes.',
+    'Opt-in auto-continue loop after 5-hour limit resets (with configurable prompt and max-turns safety cap in Settings → Sessions), plus Finder "New Beads Workspace Here" service and GitHub Actions multi-OS release builds (macOS DMG, Windows NSIS, Linux AppImage).',
+  ],
   '0.2.3': [
     'Usage in the bottom status bar for Claude, Codex and Antigravity, for whichever split has focus. The Gemini launcher checks its command and offers agy.',
     'Drag a folder, or a terminal title-bar folder icon, onto a pane: Paste path or Open terminal here. Fewer false "finished working" rings and a split reflow fix.',

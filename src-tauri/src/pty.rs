@@ -79,15 +79,18 @@ impl OutputFlow {
 }
 
 /// A terminal owned by the terminal host (pty_host.rs) rather than this process.
+#[cfg(unix)]
 struct HostedPty {
     key: String,
     client: Arc<crate::pty_host::HostClient>,
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
+#[cfg(unix)]
 static HOSTED: Lazy<Mutex<HashMap<u32, Arc<HostedPty>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 /// Whether hosted terminals are left running when the app quits.
 static KEEP_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(unix)]
 fn hosted(id: u32) -> Option<Arc<HostedPty>> {
     HOSTED.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned()
 }
@@ -313,6 +316,18 @@ fn hostname_now() -> String {
     String::from_utf8_lossy(&buffer[..end]).into_owned()
 }
 
+/// Clear any stale status-line dedup cache for a reused TTY device path so the
+/// first OSC 7770 usage report from a new pane is never suppressed.
+fn clear_statusline_cache_for_tty(tty: &str) {
+    let safe: String = tty
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let tmp = std::env::temp_dir();
+    let _ = std::fs::remove_file(tmp.join(format!("bs-statusline-{safe}")));
+    let _ = std::fs::remove_file(tmp.join(format!("bs-statusline-gemini-{safe}")));
+}
+
 /// Everything a pane's shell is given, wherever the PTY lives.
 pub(crate) fn configure_pane_command(cmd: &mut CommandBuilder, master: &dyn MasterPty, cmd_color: Option<&str>) {
     configure_terminal_command(cmd);
@@ -321,16 +336,45 @@ pub(crate) fn configure_pane_command(cmd: &mut CommandBuilder, master: &dyn Mast
     cmd.env("BEADS_STATION_PANE", "1");
     apply_shell_shim(cmd, cmd_color);
     if let Some(tty) = terminal_device(master) {
+        clear_statusline_cache_for_tty(&tty);
         cmd.env("BEADS_STATION_TTY", tty);
     }
 }
 
+/// Interactive shell command for the host OS.
+fn default_shell_command() -> CommandBuilder {
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = CommandBuilder::new("zsh");
+        cmd.arg("-il");
+        cmd
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+        let mut cmd = CommandBuilder::new(&shell);
+        if shell.ends_with("zsh") || shell.ends_with("bash") || shell.ends_with("fish") {
+            cmd.arg("-il");
+        } else {
+            cmd.arg("-i");
+        }
+        cmd
+    }
+    #[cfg(windows)]
+    {
+        let shell = std::env::var("COMSPEC").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "powershell.exe".into());
+        CommandBuilder::new(shell)
+    }
+}
+
+#[cfg(unix)]
 fn app_data_dir(window: &tauri::Window) -> Result<std::path::PathBuf, String> {
     use tauri::Manager;
     window.app_handle().path().app_data_dir().map_err(|error| error.to_string())
 }
 
 /// Attach to the kept terminal named `key`, or start one in the terminal host.
+#[cfg(unix)]
 fn spawn_hosted(
     window: tauri::Window,
     key: String,
@@ -406,9 +450,11 @@ pub async fn pty_spawn(
     {
         return Err("Invalid terminal event key".into());
     }
+    #[allow(unused_mut)]
     let mut permit = crate::spawngov::terminal_permit()?;
     // A pane that asked to be kept goes to the terminal host. If the host
     // cannot be reached the pane still gets a shell, owned by this process.
+    #[cfg(unix)]
     if let Some(key) = persist_key.filter(|key| !key.is_empty()) {
         let (window, cwd, event_key, color) = (window.clone(), cwd.clone(), event_key.clone(), cmd_color.clone());
         let attempt = tauri::async_runtime::spawn_blocking(move || spawn_hosted(window, key, &cwd, &event_key, cols, rows, color.as_deref(), permit))
@@ -422,6 +468,8 @@ pub async fn pty_spawn(
             }
         }
     }
+    #[cfg(not(unix))]
+    let _ = persist_key;
     tauri::async_runtime::spawn_blocking(move || {
         let pair = native_pty_system()
             .openpty(PtySize {
@@ -434,8 +482,7 @@ pub async fn pty_spawn(
         // Prepare fallible handles before launching, so a failed clone cannot orphan a child.
         let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-        let mut cmd = CommandBuilder::new("zsh");
-        cmd.arg("-il");
+        let mut cmd = default_shell_command();
         cmd.cwd(&cwd);
         configure_pane_command(&mut cmd, pair.master.as_ref(), cmd_color.as_deref());
         let child = pair
@@ -502,6 +549,7 @@ pub async fn pty_spawn(
 
 #[tauri::command]
 pub async fn pty_write(id: u32, data: String) -> Result<(), String> {
+    #[cfg(unix)]
     if let Some(hosted) = hosted(id) {
         return tauri::async_runtime::spawn_blocking(move || {
             hosted.client.request(serde_json::json!({ "op": "write", "key": hosted.key, "data": data })).map(|_| ())
@@ -532,6 +580,7 @@ pub fn pty_ack(id: u32, bytes: usize) {
 
 #[tauri::command]
 pub async fn pty_resize(id: u32, cols: u16, rows: u16) -> Result<(), String> {
+    #[cfg(unix)]
     if let Some(hosted) = hosted(id) {
         return tauri::async_runtime::spawn_blocking(move || {
             hosted.client.request(serde_json::json!({ "op": "resize", "key": hosted.key, "cols": cols.max(1), "rows": rows.max(1) })).map(|_| ())
@@ -555,6 +604,7 @@ pub async fn pty_resize(id: u32, cols: u16, rows: u16) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn pty_snapshot(id: u32) -> Result<PtySnapshot, String> {
+    #[cfg(unix)]
     if let Some(hosted) = hosted(id) {
         let snapshot = tauri::async_runtime::spawn_blocking(move || hosted.client.request(serde_json::json!({ "op": "snapshot", "key": hosted.key })))
             .await
@@ -817,11 +867,28 @@ pub(crate) fn foreground_of(master: &dyn MasterPty, want_session: bool) -> Foreg
     Foreground { cli, session_id, program: program_name(&argv), cwd }
 }
 
+/// The shell or foreground leader PID for an active PTY, used for read-only
+/// headless child-agent observation.
+pub(crate) fn pty_leader_pid(id: u32) -> Option<u32> {
+    #[cfg(unix)]
+    if let Some(hosted) = hosted(id) {
+        let snapshot = hosted.client.request(serde_json::json!({ "op": "snapshot", "key": hosted.key })).ok()?;
+        return snapshot.get("pid").and_then(serde_json::Value::as_u64).map(|p| p as u32);
+    }
+    let handle = handle(id).ok()?;
+    let master = handle.master.lock().unwrap_or_else(|e| e.into_inner());
+    master
+        .process_group_leader()
+        .and_then(|p| u32::try_from(p).ok())
+        .or(handle.pid)
+}
+
 /// Which agent CLI, if any, owns this terminal's foreground, and for Codex
 /// which session. Used only to offer an explicit resume after a restart.
 #[tauri::command]
 pub async fn pty_foreground(id: u32, want_session: Option<bool>) -> Result<PtyForeground, String> {
     let want_session = want_session == Some(true);
+    #[cfg(unix)]
     if let Some(hosted) = hosted(id) {
         let answer = tauri::async_runtime::spawn_blocking(move || {
             hosted.client.request(serde_json::json!({ "op": "foreground", "key": hosted.key, "wantSession": want_session }))
@@ -843,14 +910,17 @@ pub async fn pty_foreground(id: u32, want_session: Option<bool>) -> Result<PtyFo
 
 #[tauri::command]
 pub async fn pty_kill(id: u32) -> Result<(), String> {
-    let hosted = HOSTED.lock().map_err(|e| e.to_string())?.remove(&id);
-    if let Some(hosted) = hosted {
-        hosted.client.forget(&hosted.key);
-        return tauri::async_runtime::spawn_blocking(move || {
-            hosted.client.request(serde_json::json!({ "op": "kill", "key": hosted.key })).map(|_| ())
-        })
-        .await
-        .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        let hosted = HOSTED.lock().map_err(|e| e.to_string())?.remove(&id);
+        if let Some(hosted) = hosted {
+            hosted.client.forget(&hosted.key);
+            return tauri::async_runtime::spawn_blocking(move || {
+                hosted.client.request(serde_json::json!({ "op": "kill", "key": hosted.key })).map(|_| ())
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        }
     }
     let handle = PTYS.lock().map_err(|e| e.to_string())?.remove(&id);
     if let Some(handle) = handle {
@@ -874,37 +944,60 @@ pub fn pty_set_keep_running(keep: bool) {
 /// Which of these kept terminals are still alive. Never starts the host.
 #[tauri::command]
 pub async fn pty_persisted(window: tauri::Window, keys: Vec<String>) -> Result<Vec<String>, String> {
-    let app_data = app_data_dir(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(client) = crate::pty_host::existing_client(&app_data) else { return Vec::new() };
-        client
-            .request(serde_json::json!({ "op": "alive", "keys": keys }))
-            .ok()
-            .and_then(|alive| alive.as_array().map(|alive| alive.iter().filter_map(|key| key.as_str().map(str::to_string)).collect()))
-            .unwrap_or_default()
-    })
-    .await
-    .map_err(|e| e.to_string())
+    #[cfg(not(unix))]
+    {
+        let _ = (window, keys);
+        return Ok(Vec::new());
+    }
+    #[cfg(unix)]
+    {
+        let app_data = app_data_dir(&window)?;
+        tauri::async_runtime::spawn_blocking(move || {
+            let Some(client) = crate::pty_host::existing_client(&app_data) else { return Vec::new() };
+            client
+                .request(serde_json::json!({ "op": "alive", "keys": keys }))
+                .ok()
+                .and_then(|alive| alive.as_array().map(|alive| alive.iter().filter_map(|key| key.as_str().map(str::to_string)).collect()))
+                .unwrap_or_default()
+        })
+        .await
+        .map_err(|e| e.to_string())
+    }
 }
 
 /// Stop kept terminals whose panes were closed without ever being shown.
 #[tauri::command]
 pub async fn pty_release_keys(window: tauri::Window, keys: Vec<String>) -> Result<(), String> {
-    let app_data = app_data_dir(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        if let Some(client) = crate::pty_host::existing_client(&app_data) {
-            for key in keys {
-                let _ = client.request(serde_json::json!({ "op": "kill", "key": key }));
+    #[cfg(not(unix))]
+    {
+        let _ = (window, keys);
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        let app_data = app_data_dir(&window)?;
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(client) = crate::pty_host::existing_client(&app_data) {
+                for key in keys {
+                    let _ = client.request(serde_json::json!({ "op": "kill", "key": key }));
+                }
             }
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())
+    }
 }
 
 /// Number of terminals the terminal host is holding for this app.
 pub fn hosted_pty_count() -> usize {
-    HOSTED.lock().unwrap_or_else(|e| e.into_inner()).len()
+    #[cfg(unix)]
+    {
+        HOSTED.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+    #[cfg(not(unix))]
+    {
+        0
+    }
 }
 
 pub fn keeps_terminals_running() -> bool {
@@ -914,13 +1007,16 @@ pub fn keeps_terminals_running() -> bool {
 /// Stop every terminal this app owns. Terminals held by the terminal host
 /// are left running when the user has asked for that; the app only lets go.
 pub fn kill_all_ptys() -> usize {
-    let hosted: Vec<_> = HOSTED.lock().unwrap_or_else(|e| e.into_inner()).drain().map(|(_, hosted)| hosted).collect();
     let mut stopped = 0;
-    for hosted in hosted {
-        hosted.client.forget(&hosted.key);
-        if !keeps_terminals_running() {
-            let _ = hosted.client.request(serde_json::json!({ "op": "kill", "key": hosted.key }));
-            stopped += 1;
+    #[cfg(unix)]
+    {
+        let hosted: Vec<_> = HOSTED.lock().unwrap_or_else(|e| e.into_inner()).drain().map(|(_, hosted)| hosted).collect();
+        for hosted in hosted {
+            hosted.client.forget(&hosted.key);
+            if !keeps_terminals_running() {
+                let _ = hosted.client.request(serde_json::json!({ "op": "kill", "key": hosted.key }));
+                stopped += 1;
+            }
         }
     }
     stopped + kill_local_ptys()

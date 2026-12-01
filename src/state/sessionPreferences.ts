@@ -28,6 +28,17 @@ export interface SessionPreferences {
   handoffThreshold: number
   /** Keep every prompt submitted in an agent pane in a journal file, so a crash never loses a long one. */
   journalPrompts: boolean
+  /** Automatically watch headless child agents (codex exec, claude -p, agy -p) in a split/floating live viewer. */
+  watchHeadlessAgents: boolean
+  /**
+   * Opt-in exception: automatically send the continue prompt when a 5-hour
+   * session limit resets, capped at `autoContinueMaxTurns` per session.
+   */
+  autoContinueAtReset: boolean
+  /** Prompt typed and submitted when auto-continue fires at limit reset. */
+  autoContinuePrompt: string
+  /** Safety cap on automatic continues per pane (1–20). */
+  autoContinueMaxTurns: number
 }
 
 /** The CLIs the top bar can start. Gemini has no session reading yet. */
@@ -39,7 +50,26 @@ export const LAUNCHERS: readonly { id: LauncherId; label: string }[] = [
 ]
 
 const STORAGE_KEY = 'beads-station.session-preferences'
-const DEFAULTS: SessionPreferences = { askBeforeResume: true, restoreContextOnLaunch: true, confirmDestructiveActions: true, keepTerminalsRunning: false, chatSurface: 'terminal', claudeCommand: 'claude', codexCommand: 'codex', geminiCommand: 'gemini', browserEngine: 'native', editorCommand: 'nvim', autoResumeAgents: false, obsidianVaultPath: '', handoffThreshold: 95, journalPrompts: true }
+const DEFAULTS: SessionPreferences = {
+  askBeforeResume: true,
+  restoreContextOnLaunch: true,
+  confirmDestructiveActions: true,
+  keepTerminalsRunning: false,
+  chatSurface: 'terminal',
+  claudeCommand: 'claude',
+  codexCommand: 'codex',
+  geminiCommand: 'gemini',
+  browserEngine: 'native',
+  editorCommand: 'nvim',
+  autoResumeAgents: false,
+  obsidianVaultPath: '',
+  handoffThreshold: 95,
+  journalPrompts: true,
+  watchHeadlessAgents: true,
+  autoContinueAtReset: false,
+  autoContinuePrompt: 'continue',
+  autoContinueMaxTurns: 3,
+}
 
 function load(): SessionPreferences {
   try {
@@ -59,6 +89,10 @@ function load(): SessionPreferences {
       obsidianVaultPath: typeof parsed.obsidianVaultPath === 'string' ? parsed.obsidianVaultPath : DEFAULTS.obsidianVaultPath,
       handoffThreshold: typeof parsed.handoffThreshold === 'number' && Number.isFinite(parsed.handoffThreshold) ? Math.min(100, Math.max(0, Math.round(parsed.handoffThreshold))) : DEFAULTS.handoffThreshold,
       journalPrompts: parsed.journalPrompts !== false,
+      watchHeadlessAgents: parsed.watchHeadlessAgents !== false,
+      autoContinueAtReset: parsed.autoContinueAtReset === true,
+      autoContinuePrompt: typeof parsed.autoContinuePrompt === 'string' && parsed.autoContinuePrompt.trim() ? parsed.autoContinuePrompt : DEFAULTS.autoContinuePrompt,
+      autoContinueMaxTurns: typeof parsed.autoContinueMaxTurns === 'number' && Number.isFinite(parsed.autoContinueMaxTurns) ? Math.min(20, Math.max(1, Math.round(parsed.autoContinueMaxTurns))) : DEFAULTS.autoContinueMaxTurns,
     }
   } catch {
     return { ...DEFAULTS }
@@ -118,6 +152,18 @@ export function handoffThreshold(): number {
 
 export function shouldJournalPrompts(): boolean {
   return state.journalPrompts
+}
+
+export function shouldWatchHeadlessAgents(): boolean {
+  return state.watchHeadlessAgents
+}
+
+export function autoContinueConfig(): { enabled: boolean; prompt: string; maxTurns: number } {
+  return {
+    enabled: state.autoContinueAtReset,
+    prompt: state.autoContinuePrompt.trim() || 'continue',
+    maxTurns: state.autoContinueMaxTurns,
+  }
 }
 
 /** The Obsidian vault folder, or empty. */

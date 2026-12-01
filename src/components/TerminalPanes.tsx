@@ -7,7 +7,7 @@
 // wrapper is promoted to position:absolute/inset:0 over the region while
 // siblings are visually hidden. Nothing unmounts.
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './TerminalPanes.css'
 import { invoke } from '@tauri-apps/api/core'
 import { Terminal } from './Terminal'
@@ -15,10 +15,11 @@ import { FindBar } from './FindBar'
 import { ClaudeChat } from './ClaudeChat'
 import { FileTree } from './FileTree'
 import { BrowserPane } from './BrowserPane'
+import { HeadlessAgentPane } from './HeadlessAgentView'
 import { useClaudeStatus } from '../state/claudeStatus'
 import {
   useTermPanes,
-  closeActivePane, unsplitToTabs, joinTabs, restoreSplit, canRestoreSplit, splitActive, toggleZoom, leavesOf,
+  closeActivePane, closePaneById, describeActivePane, openHeadlessSplitBeside, unsplitToTabs, joinTabs, restoreSplit, canRestoreSplit, splitActive, toggleZoom, leavesOf,
   useZoom,
   registerPty,
   updatePaneScreen,
@@ -34,9 +35,10 @@ import {
 } from '../state/termPanes'
 import { setFocused } from '../state/vim'
 import { observedProviderSession } from '../state/sessionPreferences'
-import { requestDestructiveAction } from '../state/destructiveActions'
+import { requestDestructiveAction, useClosingPaneId } from '../state/destructiveActions'
 import { clearPaneNotification, usePaneNotifications, type PaneNotification } from '../state/paneNotifications'
-import { runInTerminalSession } from '../lib/terminalSessions'
+import { runInTerminalSession, setSplitDragging } from '../lib/terminalSessions'
+import { configureHeadlessSplitHandlers, noteHeadlessSplitClosed } from '../state/headlessWatch'
 import { startPointerDrag, startPointerReorder } from '../lib/pointerDrag'
 import { PaneBoundary } from './PaneBoundary'
 import { SessionUsageChip } from './SessionUsageChip'
@@ -77,12 +79,21 @@ function onScreen(paneId: string, screen: Parameters<typeof updatePaneScreen>[1]
 
 interface RenderCtx {
   activePaneId: string
+  closingPaneId: string | null
   termFocused: boolean
   notifications: ReadonlyMap<string, PaneNotification>
   insert: boolean
   /** when set, this paneId fills the region; all others are hidden. */
   zoomed: string | null
   viewEpoch: string
+}
+
+function ClosingPaneOverlay() {
+  return (
+    <div className="bs-pane-closing-overlay" data-testid="closing-pane-highlight" aria-hidden>
+      <span className="bs-pane-closing-badge">Closing this pane</span>
+    </div>
+  )
 }
 
 function PaneLeaf({
@@ -97,13 +108,44 @@ function PaneLeaf({
   // RV3-B — a file-nav leaf hosts a read-only FileTree.
   if (leaf.fileNav) return <FileNavPaneLeaf leaf={leaf} ctx={ctx} />
   if (leaf.browser) return <BrowserPaneLeaf leaf={leaf} ctx={ctx} />
+  if (leaf.headlessWatch) return <HeadlessPaneLeaf leaf={leaf} ctx={ctx} />
   return <ShellPaneLeaf leaf={leaf} ctx={ctx} />
+}
+
+function HeadlessPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
+  const isActive = leaf.paneId === ctx.activePaneId
+  const isClosing = leaf.paneId === ctx.closingPaneId
+  const isZoomed = ctx.zoomed === leaf.paneId
+  const hiddenByZoom = ctx.zoomed !== null && !isZoomed
+  return (
+    <div
+      data-closing-pane={isClosing ? 'true' : undefined}
+      onMouseDown={() => { focusPane(leaf.paneId); setFocused('terminal') }}
+      style={{
+        width: '100%',
+        height: '100%',
+        minWidth: 0,
+        minHeight: 0,
+        position: isZoomed ? 'absolute' : 'relative',
+        inset: isZoomed ? 0 : undefined,
+        zIndex: isZoomed ? 5 : undefined,
+        visibility: hiddenByZoom ? 'hidden' : 'visible',
+        boxShadow: isClosing
+          ? 'inset 0 0 0 2px var(--bs-red)'
+          : isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : undefined,
+      }}
+    >
+      {isClosing && <ClosingPaneOverlay />}
+      <HeadlessAgentPane runId={leaf.headlessWatch!.runId} />
+    </div>
+  )
 }
 
 // Separate so its hooks run for every shell pane and never depend on the early returns above.
 function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
   const paneId = leaf.paneId
   const isActive = paneId === ctx.activePaneId
+  const isClosing = paneId === ctx.closingPaneId
   const isZoomed = ctx.zoomed === paneId
   const hiddenByZoom = ctx.zoomed !== null && !isZoomed
   const notification = ctx.notifications.get(paneId)
@@ -113,6 +155,7 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
   return (
     <div
       ref={rowRef}
+      data-closing-pane={isClosing ? 'true' : undefined}
       onMouseDown={() => {
         focusPane(paneId)
         setFocused('terminal')
@@ -139,8 +182,11 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
         flex: '1 1 0', minWidth: 0, minHeight: 0, position: 'relative',
         // Focus ring mirrors the sidebar's inset blue rule when this pane is
         // the active pane AND the terminal region holds vim focus.
-        boxShadow: isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : undefined,
+        boxShadow: isClosing
+          ? 'inset 0 0 0 2px var(--bs-red)'
+          : isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : undefined,
       }}>
+          {isClosing && <ClosingPaneOverlay />}
           {notification && <PaneNotificationChip notification={notification} />}
           {!leaf.restored && <SessionUsageChip paneId={paneId} />}
           {target && <button className="bs-pane-transcript-toggle" aria-pressed={transcript.open} title="Read this session's transcript beside the pane. Read-only."
@@ -330,24 +376,49 @@ function nodeKey(node: Node): string {
   return node.kind === 'leaf' ? node.paneId : node.splitId
 }
 
-// Code-mkv — seam drag. The seam sits between the two halves of a split; on
-// mousedown we read the flex container's rect (the seam's parentElement) and,
-// on each mousemove, map the pointer position along the split axis to a ratio
-// for child `a`. Mirrors App.tsx's startTerminalResize (window listeners +
-// clamp), but writes to the termPanes store instead of React state.
+// Silky split seam drag (Code-39c): drives the two split children's flexBasis
+// directly on the DOM via requestAnimationFrame while deferring xterm.fit()
+// canvas reflows until drag end. Zero React re-renders or canvas flashes mid-drag,
+// and one settled commit + fit on pointer up.
 function startSeamDrag(splitId: string, isRow: boolean, e: React.MouseEvent): void {
   e.preventDefault()
   e.stopPropagation()
-  const container = (e.currentTarget as HTMLElement).parentElement
+  const seam = e.currentTarget as HTMLElement
+  const container = seam.parentElement
   if (!container) return
+  const childA = seam.previousElementSibling as HTMLElement | null
+  const childB = seam.nextElementSibling as HTMLElement | null
+  let latestRatio: number | null = null
+  let raf: number | null = null
+
+  seam.classList.add('bs-split-seam--dragging')
+  container.classList.add('bs-split-dragging')
+  setSplitDragging(true)
+
+  const paint = () => {
+    raf = null
+    if (latestRatio === null || !childA || !childB) return
+    childA.style.flexBasis = `${latestRatio * 100}%`
+    childB.style.flexBasis = `${(1 - latestRatio) * 100}%`
+  }
+
   startPointerDrag({
     cursor: isRow ? 'col-resize' : 'row-resize',
     onMove: ev => {
       const rect = container.getBoundingClientRect()
-      const ratio = isRow
+      const raw = isRow
         ? (ev.clientX - rect.left) / rect.width
         : (ev.clientY - rect.top) / rect.height
-      if (Number.isFinite(ratio)) setRatio(splitId, ratio)
+      if (!Number.isFinite(raw)) return
+      latestRatio = Math.min(0.95, Math.max(0.05, raw))
+      if (raf === null) raf = requestAnimationFrame(paint)
+    },
+    onEnd: () => {
+      if (raf !== null) { cancelAnimationFrame(raf); raf = null }
+      seam.classList.remove('bs-split-seam--dragging')
+      container.classList.remove('bs-split-dragging')
+      if (latestRatio !== null) setRatio(splitId, latestRatio)
+      setSplitDragging(false)
     },
   })
 }
@@ -386,6 +457,7 @@ function renderNode(node: Node, ctx: RenderCtx): React.ReactNode {
           stable across reflows. */}
       <div
         key={`${node.splitId}-seam`}
+        className="bs-split-seam"
         data-bs-split-seam={node.splitId}
         onMouseDown={e => startSeamDrag(node.splitId, isRow, e)}
         style={{
@@ -397,8 +469,8 @@ function renderNode(node: Node, ctx: RenderCtx): React.ReactNode {
           zIndex: 6,
           // Widen the hit area beyond the 1px hairline without shifting layout.
           ...(isRow
-            ? { boxSizing: 'content-box' as const, padding: '0 1.5px', margin: '0 -1.5px' }
-            : { boxSizing: 'content-box' as const, padding: '1.5px 0', margin: '-1.5px 0' }),
+            ? { boxSizing: 'content-box' as const, padding: '0 2px', margin: '0 -2px' }
+            : { boxSizing: 'content-box' as const, padding: '2px 0', margin: '-2px 0' }),
         }}
       />
       <div key={nodeKey(node.b)} style={{ flexBasis: bPct, minWidth: 0, minHeight: 0, background: 'var(--bs-bg)', position: 'relative' }}>
@@ -412,11 +484,24 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
   const { tabs, activeTabId, insert } = useTermPanes()
   const [announcement, setAnnouncement] = useState('')
   const zoomed = useZoom()
+  const closingPaneId = useClosingPaneId()
   const notifications = usePaneNotifications()
+
+  useEffect(() => {
+    configureHeadlessSplitHandlers({
+      openSplit: run => openHeadlessSplitBeside(run.parentPaneId, run.id, run.provider),
+      closeSplit: paneId => closePaneById(paneId),
+    })
+  }, [])
+
   const tab = tabs.find(t => t.id === activeTabId) ?? tabs[0]
   const visibleZoom = leavesOf(tab.root).some(l => l.paneId === zoomed) ? zoomed : null
+  const isSplit = tab.root.kind !== 'leaf'
+  const hasRestore = canRestoreSplit()
+  const hasMultipleTabs = tabs.length >= 2
   const ctx: RenderCtx = {
     activePaneId: tab.activePaneId,
+    closingPaneId,
     termFocused,
     notifications,
     insert,
@@ -427,14 +512,46 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
   return (
     <div className={`bs-terminal-panes${fullscreen ? ' bs-terminal-panes--fullscreen' : ''}`} style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0 }}>
       <div className="bs-pane-actions" role="toolbar" aria-label="Terminal pane controls" aria-hidden={fullscreen}>
-        <button onClick={() => { splitActive('v'); setFocused('terminal'); setInsert(true) }} title="Split side by side">Split right</button>
-        <button onClick={() => { splitActive('h'); setFocused('terminal'); setInsert(true) }} title="Split top and bottom">Split down</button>
-        <button onClick={unsplitToTabs} disabled={tab.root.kind === 'leaf'} title="Remove splits and keep every session in its own tab">Unsplit to tabs</button>
-        <button aria-label="Restore split layout" onClick={() => { if (restoreSplit()) { setFocused('terminal'); typeIntoActiveShell() } }} disabled={!canRestoreSplit()} title="Undo Unsplit to tabs: bring the previous split layout back, keeping every session">Restore split</button>
-        <button onClick={() => { joinTabs(); setFocused('terminal'); typeIntoActiveShell() }} disabled={tabs.length < 2} title="Put every terminal tab back side by side">Join tabs</button>
-        <button onClick={toggleZoom} disabled={tab.root.kind === 'leaf'}>{visibleZoom ? 'Restore panes' : 'Zoom pane'}</button>
-        <button onClick={() => { spawnBrowser(''); setFocused('terminal') }} title="Open a web page beside this pane">Browser</button>
-        <button onClick={closeFocusedPane} title="Close the focused pane and stop its shell or agent">Close pane</button>
+        <div className="bs-pane-actions__group">
+          <button className="bs-pane-btn" onClick={() => { splitActive('v'); setFocused('terminal'); setInsert(true) }} title="Split side by side">
+            <span className="codicon codicon-split-horizontal" aria-hidden />
+            <span>Split right</span>
+          </button>
+          <button className="bs-pane-btn" onClick={() => { splitActive('h'); setFocused('terminal'); setInsert(true) }} title="Split top and bottom">
+            <span className="codicon codicon-split-vertical" aria-hidden />
+            <span>Split down</span>
+          </button>
+        </div>
+        <span className="bs-pane-actions__sep" aria-hidden />
+        <div className="bs-pane-actions__group">
+          <button className={`bs-pane-btn${isSplit ? '' : ' bs-pane-btn--quiet'}`} onClick={unsplitToTabs} disabled={!isSplit} title="Remove splits and keep every session in its own tab">
+            <span className="codicon codicon-layout-panel-off" aria-hidden />
+            <span>Unsplit to tabs</span>
+          </button>
+          <button className={`bs-pane-btn${hasRestore ? '' : ' bs-pane-btn--quiet'}`} aria-label="Restore split layout" onClick={() => { if (restoreSplit()) { setFocused('terminal'); typeIntoActiveShell() } }} disabled={!hasRestore} title="Undo Unsplit to tabs: bring the previous split layout back, keeping every session">
+            <span className="codicon codicon-history" aria-hidden />
+            <span>Restore split</span>
+          </button>
+          <button className={`bs-pane-btn${hasMultipleTabs ? '' : ' bs-pane-btn--quiet'}`} onClick={() => { joinTabs(); setFocused('terminal'); typeIntoActiveShell() }} disabled={!hasMultipleTabs} title="Put every terminal tab back side by side">
+            <span className="codicon codicon-layers" aria-hidden />
+            <span>Join tabs</span>
+          </button>
+          <button className={`bs-pane-btn${isSplit ? '' : ' bs-pane-btn--quiet'}${visibleZoom ? ' bs-pane-btn--active' : ''}`} onClick={toggleZoom} disabled={!isSplit} title={visibleZoom ? 'Restore split panes' : 'Focus this pane full-width'}>
+            <span className={`codicon ${visibleZoom ? 'codicon-screen-normal' : 'codicon-screen-full'}`} aria-hidden />
+            <span>{visibleZoom ? 'Restore panes' : 'Zoom pane'}</span>
+          </button>
+        </div>
+        <span className="bs-pane-actions__sep" aria-hidden />
+        <div className="bs-pane-actions__group">
+          <button className="bs-pane-btn" onClick={() => { spawnBrowser(''); setFocused('terminal') }} title="Open a web page beside this pane">
+            <span className="codicon codicon-globe" aria-hidden />
+            <span>Browser</span>
+          </button>
+        </div>
+        <button className="bs-pane-btn bs-pane-btn--danger" onClick={closeFocusedPane} title="Close the focused pane and stop its shell or agent">
+          <span className="codicon codicon-close" aria-hidden />
+          <span>Close pane</span>
+        </button>
       </div>
       {/* tab strip — only when >1 tab, to keep the single-shell case clean */}
       {tabs.length > 1 && (
@@ -513,16 +630,20 @@ export function killPty(id: number): void {
 }
 
 export function closeFocusedPane(): void {
+  const target = describeActivePane()
   requestDestructiveAction({
     kind: 'pane',
+    targetPaneId: target.paneId,
     title: 'Close terminal pane?',
-    detail: 'This stops the focused shell or provider session and removes the pane from this workspace.',
+    detail: `This stops ${target.summary} and removes the highlighted pane from this workspace.`,
     onConfirm: closeFocusedPaneNow,
   })
 }
 
 export function closeFocusedPaneNow(): void {
+  const target = describeActivePane()
   const { killPtyId, killBridgeId } = closeActivePane()
+  noteHeadlessSplitClosed(target.paneId)
   if (killPtyId !== null) killPty(killPtyId)
   if (killBridgeId) void invoke('claude_kill', { projectId: killBridgeId }).catch(() => {})
 }

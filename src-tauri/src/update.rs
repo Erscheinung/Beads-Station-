@@ -422,6 +422,7 @@ fi
 "$@"
 "#;
 
+#[cfg(unix)]
 fn spawn_swap(pid: u32, bundle: &std::path::Path, staged: &std::path::Path, wait_seconds: u32, relaunch: &[&std::ffi::OsStr]) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     let mut command = Command::new("/bin/sh");
@@ -438,6 +439,11 @@ fn spawn_swap(pid: u32, bundle: &std::path::Path, staged: &std::path::Path, wait
         // Its own process group, so it outlives the app it is waiting for.
         .process_group(0);
     command.spawn().map(|_| ()).map_err(|error| format!("could not start the update step: {error}"))
+}
+
+#[cfg(not(unix))]
+fn spawn_swap(_pid: u32, _bundle: &std::path::Path, _staged: &std::path::Path, _wait_seconds: u32, _relaunch: &[&std::ffi::OsStr]) -> Result<(), String> {
+    Err("Self-installing updates are currently supported on macOS only. Download the installer from Releases.".into())
 }
 
 /// Ask the app to quit (through the usual confirmation) and, once it has,

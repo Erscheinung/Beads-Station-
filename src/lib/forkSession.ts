@@ -2,17 +2,19 @@
 // Neither CLI can fork at a single message, so this forks the whole session
 // into a new terminal split and says so. The user clicked, so the command runs.
 
-import { agentForkCommand, type AgentCli } from '../state/agentHooks'
+import { agentForkCommand } from '../state/agentHooks'
 import { openSplitInFolder } from '../state/termPanes'
 import { setSkin } from '../state/skin'
 import { pushNoticeToast } from './invokeErrorBoundary'
 
-/** Providers with a fork command; Qwen has none, so its turns show no Fork action. */
-export function canFork(provider: string): provider is AgentCli {
+type ForkableCli = 'claude' | 'codex'
+
+/** Providers with a fork command; Gemini and Qwen have none, so their turns show no Fork action. */
+export function canFork(provider: string): provider is ForkableCli {
   return provider === 'claude' || provider === 'codex'
 }
 
-export const FORK_NOTICE: Record<AgentCli, string> = {
+export const FORK_NOTICE: Record<ForkableCli, string> = {
   claude: 'Forked from the whole session; Claude can’t fork at a single message.',
   codex: 'Forked from the whole session; Codex can’t fork at a single message.',
 }

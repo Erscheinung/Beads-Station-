@@ -163,21 +163,88 @@ fn codex_split(total: &Value) -> Usage {
     Usage { input: get("input_tokens").saturating_sub(cached), output: get("output_tokens"), cache_read: cached, cache_create: 0 }
 }
 
+/// The newest account-wide Codex rate-limit reading from recent rollouts.
+fn latest_codex_account_limits(rollouts: &[(PathBuf, u64)]) -> Option<crate::meter::CodexLimits> {
+    let mut recent: Vec<&(PathBuf, u64)> = rollouts.iter().collect();
+    recent.sort_by(|a, b| b.1.cmp(&a.1));
+    recent
+        .into_iter()
+        .take(6)
+        .filter_map(|(path, _)| read_window(path, CODEX_TAIL, true).ok().and_then(|(text, _)| last_codex_limits(&text)))
+        .max_by(|a, b| a.observed_at.cmp(&b.observed_at))
+}
+
+/// How close two rollouts in the same folder can be before we refuse to guess which is this pane's.
+const CODEX_AMBIGUOUS_MS: u64 = 10_000;
+const CODEX_HEAD_READ: u64 = 256 * 1024;
+
 pub(crate) fn codex_usage(codex_home: &Path, id: &str) -> Option<SessionUsage> {
     if !is_session_id(id) { return None }
-    let path = codex_rollouts(codex_home).into_iter().map(|(path, _)| path).find(|path| codex_id(path).as_deref() == Some(id))?;
-    let (text, truncated) = read_window(&path, CODEX_TAIL, true).ok()?;
+    let rollouts = codex_rollouts(codex_home);
+    let path = rollouts.iter().map(|(path, _)| path).find(|path| codex_id(path).as_deref() == Some(id))?;
+    let (text, truncated) = read_window(path, CODEX_TAIL, true).ok()?;
     let (usage, context_tokens, context_window) = codex_reading(&text);
     // The running total is in the tail, so a cut file is still exact when it has one.
     let truncated = truncated && usage.is_none();
+    let limits = last_codex_limits(&text).or_else(|| latest_codex_account_limits(&rollouts));
     Some(SessionUsage {
         provider: "codex".into(),
         session_id: Some(id.into()),
         usage,
         context_tokens,
         context_window,
-        limits: last_codex_limits(&text),
+        limits,
         truncated,
+        ..SessionUsage::default()
+    })
+}
+
+/// Codex usage when an exact session id may be unknown (Codex 0.172+ delegates
+/// rollout writes to its managed app-server daemon, so `lsof` on the TUI pane
+/// process group sees no open rollout file). Resolves by folder when unambiguous
+/// and always includes the latest account-wide rate-limit windows.
+pub(crate) fn codex_usage_for_cwd(codex_home: &Path, id: Option<&str>, cwd: Option<&str>) -> Option<SessionUsage> {
+    if let Some(exact) = id.filter(|id| is_session_id(id)) {
+        if let Some(found) = codex_usage(codex_home, exact) {
+            return Some(found);
+        }
+    }
+    let rollouts = codex_rollouts(codex_home);
+    let account_limits = latest_codex_account_limits(&rollouts);
+    if let Some(folder) = cwd.filter(|c| !c.is_empty()) {
+        let needle = format!("\"cwd\":{}", Value::String(folder.to_string()));
+        let mut matches: Vec<(PathBuf, u64)> = rollouts
+            .iter()
+            .filter_map(|(path, modified)| {
+                let (head, _) = read_window(path, CODEX_HEAD_READ, false).ok()?;
+                head.contains(&needle).then(|| (path.clone(), *modified))
+            })
+            .collect();
+        matches.sort_by(|a, b| b.1.cmp(&a.1));
+        if let Some((newest, newest_ms)) = matches.first() {
+            let unambiguous = matches.get(1).is_none_or(|(_, other)| newest_ms.saturating_sub(*other) >= CODEX_AMBIGUOUS_MS);
+            if unambiguous {
+                if let Ok((text, truncated)) = read_window(newest, CODEX_TAIL, true) {
+                    let (usage, context_tokens, context_window) = codex_reading(&text);
+                    let truncated = truncated && usage.is_none();
+                    let limits = last_codex_limits(&text).or(account_limits);
+                    return Some(SessionUsage {
+                        provider: "codex".into(),
+                        session_id: codex_id(newest),
+                        usage,
+                        context_tokens,
+                        context_window,
+                        limits,
+                        truncated,
+                        ..SessionUsage::default()
+                    });
+                }
+            }
+        }
+    }
+    account_limits.map(|limits| SessionUsage {
+        provider: "codex".into(),
+        limits: Some(limits),
         ..SessionUsage::default()
     })
 }
@@ -293,7 +360,7 @@ pub async fn session_usage(provider: String, session_id: Option<String>, cwd: Op
         let (claude, codex) = homes()?;
         Ok(match provider.as_str() {
             "claude" => session_id.as_deref().and_then(|id| claude_usage(&claude, id)),
-            "codex" => session_id.as_deref().and_then(|id| codex_usage(&codex, id)),
+            "codex" => codex_usage_for_cwd(&codex, session_id.as_deref(), cwd.as_deref()),
             "gemini" => match (gemini_home(), cwd.as_deref()) {
                 (Some(home), Some(cwd)) if cwd.starts_with('/') => gemini_usage(&home, cwd, session_id.as_deref()),
                 _ => None,
@@ -382,6 +449,29 @@ mod tests {
         assert_eq!(limits.primary.unwrap().used_percent, 81.0);
         assert_eq!(limits.secondary.unwrap().window_minutes, 10080);
         assert!(codex_usage(&home, "01a12f2b-69d8-7ea0-a23b-000000000000").is_none());
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn codex_usage_for_cwd_resolves_without_session_id_and_falls_back_to_account_limits() {
+        let home = scratch();
+        let day = home.join("sessions/2026/12/01");
+        fs::create_dir_all(&day).unwrap();
+        let id = "01a22fe8-71c5-79a3-8463-3d8e3b68c091";
+        let rollout = CODEX_ROLLOUT.replace(
+            r#""id":"x""#,
+            r#""id":"01a22fe8-71c5-79a3-8463-3d8e3b68c091","cwd":"/work/sample-project""#,
+        );
+        fs::write(day.join(format!("rollout-2026-12-01T10-11-32-{id}.jsonl")), &rollout).unwrap();
+        // Matching cwd recovers session id, context and limits even when lsof saw nothing.
+        let by_cwd = codex_usage_for_cwd(&home, None, Some("/work/sample-project")).unwrap();
+        assert_eq!(by_cwd.session_id.as_deref(), Some(id));
+        assert_eq!(by_cwd.context_tokens, Some(96000));
+        assert_eq!(by_cwd.limits.as_ref().unwrap().primary.as_ref().unwrap().used_percent, 81.0);
+        // Unrelated cwd still returns account-wide limits immediately.
+        let other = codex_usage_for_cwd(&home, None, Some("/work/brand-new-folder")).unwrap();
+        assert!(other.session_id.is_none());
+        assert_eq!(other.limits.as_ref().unwrap().primary.as_ref().unwrap().used_percent, 81.0);
         let _ = fs::remove_dir_all(&home);
     }
 

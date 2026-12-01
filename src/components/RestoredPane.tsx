@@ -15,6 +15,8 @@ import { ConversationBody, ReaderSearch, useConversationReader } from './Convers
 import { listTranscripts, relativeTime, usageLine } from './designer/transcripts'
 import { recoverSession } from '../lib/restoredSession'
 import { abbreviatePathsIn } from '../lib/abbreviatePath'
+import { AnsiScreen } from '../lib/ansiScreen'
+import { ProviderMark } from './ProviderMark'
 
 export function RestoredPane({ leaf, focused }: { leaf: Leaf; focused: boolean }) {
   // Re-render when the hook settings path or the user's CLI command changes: both are part of the command shown.
@@ -91,7 +93,7 @@ export function RestoredPane({ leaf, focused }: { leaf: Leaf; focused: boolean }
 
   return <div className="bs-restored" data-restored-pane={leaf.paneId}>
     <div className="bs-restored__head">
-      {cli && <span className={`bs-restored__badge bs-restored__badge--${cli}`}>{label}</span>}
+      {cli && <span className={`bs-restored__badge bs-restored__badge--${cli}`}><ProviderMark id={cli} size={12} /> {label}</span>}
       <span className="bs-restored__title">{which}</span>
       <span className="bs-restored__meta">
         {savedAt && savedAt > 1_000_000 ? `saved ${relativeTime(savedAt)} · ` : ''}not running{hasConversation && !showScreen ? ` · ${usageLine(conversation!.usage)}` : ''}
@@ -104,7 +106,11 @@ export function RestoredPane({ leaf, focused }: { leaf: Leaf; focused: boolean }
       ? <ConversationBody reader={reader} label={label} />
       : <div className="bs-saved-screen" tabIndex={0}>
         {!hasConversation && cli && <p className="bs-restored__note">{!lookedUp || (sessionId && !conversation) ? 'Looking for the conversation…' : 'No saved conversation was found for this pane; this is the last screen it showed.'}</p>}
-        <pre aria-label="Saved terminal screen">{leaf.savedScreen?.lines.join('\n') || 'No terminal screen was captured before the app stopped.'}</pre>
+        <AnsiScreen
+          lines={leaf.savedScreen?.ansiLines ?? leaf.savedScreen?.lines ?? []}
+          ariaLabel="Saved terminal screen"
+          emptyText="No terminal screen was captured before the app stopped."
+        />
       </div>}
     <form className="bs-restored__composer" onSubmit={event => { event.preventDefault(); proceed(Boolean(cli)) }}>
       {cli

@@ -1,16 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const pasted: string[] = []
-vi.mock('./terminalSessions', () => ({ hasTerminalSession: () => true, pasteIntoTerminalSession: (_id: string, text: string) => { pasted.push(text); return true } }))
+const ran: { cmd: string; submit: boolean }[] = []
+vi.mock('./terminalSessions', () => ({
+  hasTerminalSession: () => true,
+  pasteIntoTerminalSession: (_id: string, text: string) => { pasted.push(text); return true },
+  runInTerminalSession: (_id: string, cmd: string, submit = true) => { ran.push({ cmd, submit }); return true },
+}))
 const toasts: { message: string; action?: { label: string; run: () => void } }[] = []
 vi.mock('./invokeErrorBoundary', () => ({ pushNoticeToast: (message: string, action?: { label: string; run: () => void }) => { toasts.push({ message, action }); return 1 } }))
 const rings: string[] = []
 vi.mock('../state/paneNotifications', () => ({ notifyPane: (id: string) => { rings.push(id) } }))
 
-import { cancelResetReminder, hasResetReminder, remindAtReset, waitUntil } from './resetReminder'
+import { cancelResetReminder, hasResetReminder, remindAtReset, resetAutoContinueCount, waitUntil } from './resetReminder'
 
 describe('reset reminder', () => {
-  afterEach(() => { vi.useRealTimers(); pasted.length = 0; toasts.length = 0; rings.length = 0 })
+  afterEach(() => { vi.useRealTimers(); pasted.length = 0; ran.length = 0; toasts.length = 0; rings.length = 0; resetAutoContinueCount('pane3') })
 
   it('waits until just after the reset and ignores past or far resets', () => {
     expect(waitUntil(1_000, 900_000)).toBe(105_000)
@@ -38,5 +43,19 @@ describe('reset reminder', () => {
     cancelResetReminder('pane2')
     vi.advanceTimersByTime(120_000)
     expect(rings).toEqual([])
+  })
+
+  it('auto-continues when explicitly opted in and enforces maxTurns cap', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    remindAtReset('pane3', 'claude', 60, { autoSubmit: true, prompt: 'continue work', maxTurns: 1 })
+    vi.advanceTimersByTime(66_000)
+    expect(ran).toEqual([{ cmd: 'continue work', submit: true }])
+    // Second reset hits cap (1) and falls back to safe manual click.
+    vi.setSystemTime(100_000)
+    remindAtReset('pane3', 'claude', 160, { autoSubmit: true, prompt: 'continue work', maxTurns: 1 })
+    vi.advanceTimersByTime(66_000)
+    expect(ran).toHaveLength(1)
+    expect(toasts[toasts.length - 1].message).toContain('cap (1) reached')
   })
 })
