@@ -23,7 +23,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::UnixStream;
 
 /// A conductor RPC must not hold a scheduling slot indefinitely. This bounds
@@ -236,6 +238,17 @@ async fn call_at_path<P: Serialize>(
     call_at_path_with_timeout(path, method, params, RPC_TIMEOUT).await
 }
 
+#[cfg(not(unix))]
+async fn call_at_path_with_timeout<P: Serialize>(
+    _path: &std::path::Path,
+    _method: &'static str,
+    _params: P,
+    _timeout: std::time::Duration,
+) -> Result<Value, String> {
+    Err("herdr Unix sockets are only supported on Unix systems".to_string())
+}
+
+#[cfg(unix)]
 async fn call_at_path_with_timeout<P: Serialize>(
     path: &std::path::Path,
     method: &'static str,

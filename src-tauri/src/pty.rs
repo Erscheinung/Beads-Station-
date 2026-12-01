@@ -852,6 +852,15 @@ pub(crate) struct Foreground {
     pub cwd: Option<String>,
 }
 
+#[cfg(unix)]
+fn master_process_group_leader(master: &dyn MasterPty) -> Option<i32> {
+    master.process_group_leader()
+}
+#[cfg(not(unix))]
+fn master_process_group_leader(_master: &dyn MasterPty) -> Option<i32> {
+    None
+}
+
 /// The agent CLI in a terminal's foreground and, on request, its session:
 /// Codex from its open rollout file (an `lsof`), Claude from its own registry,
 /// which is named by the agent's own pid (not the group leader's when a
@@ -859,7 +868,7 @@ pub(crate) struct Foreground {
 pub(crate) fn foreground_of(master: &dyn MasterPty, want_session: bool) -> Foreground {
     let ForegroundProcess { argv, cwd, agent } = foreground_process(master).unwrap_or_default();
     let cli = agent.map(|(cli, _)| cli);
-    let session_id = match (agent, master.process_group_leader()) {
+    let session_id = match (agent, master_process_group_leader(master)) {
         (Some(("codex", _)), Some(group)) if want_session => codex_session_id(group),
         (Some(("claude", pid)), _) if want_session => i32::try_from(pid).ok().and_then(claude_session_id),
         _ => None,
@@ -877,8 +886,7 @@ pub(crate) fn pty_leader_pid(id: u32) -> Option<u32> {
     }
     let handle = handle(id).ok()?;
     let master = handle.master.lock().unwrap_or_else(|e| e.into_inner());
-    master
-        .process_group_leader()
+    master_process_group_leader(master.as_ref())
         .and_then(|p| u32::try_from(p).ok())
         .or(handle.pid)
 }
