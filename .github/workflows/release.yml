@@ -31,7 +31,7 @@ concurrency:
 jobs:
   macos:
     name: macOS DMG (Apple Silicon)
-    if: ${{ github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'macos' }}
+    if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'macos') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -74,7 +74,7 @@ jobs:
 
   linux:
     name: Linux AppImage + .deb (ubuntu-22.04)
-    if: ${{ github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'linux' }}
+    if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'linux') }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
@@ -130,7 +130,7 @@ jobs:
 
   windows:
     name: Windows NSIS .exe (x64)
-    if: ${{ github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'windows' }}
+    if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'windows') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
