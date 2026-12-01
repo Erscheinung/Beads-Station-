@@ -11,12 +11,13 @@ on:
         required: true
         type: string
       platforms:
-        description: 'Platforms to build (all, macos, linux, windows)'
+        description: 'Platforms to build (all, linux-windows, macos, linux, windows)'
         required: false
         default: 'all'
         type: choice
         options:
           - all
+          - linux-windows
           - macos
           - linux
           - windows
@@ -29,6 +30,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Public-repo-only (!github.event.repository.private) so standard GitHub runners
+  # (macos-latest, ubuntu-22.04, windows-latest) stay 100% free ("Free usage")
+  # and never consume private repo included compute quota.
   macos:
     name: macOS DMG (Apple Silicon)
     if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'macos') }}
@@ -74,7 +78,7 @@ jobs:
 
   linux:
     name: Linux AppImage + .deb (ubuntu-22.04)
-    if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'linux') }}
+    if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.platforms == 'linux-windows' || inputs.platforms == 'all' || inputs.platforms == 'linux') }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
@@ -130,7 +134,7 @@ jobs:
 
   windows:
     name: Windows NSIS .exe (x64)
-    if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'windows') }}
+    if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.platforms == 'linux-windows' || inputs.platforms == 'all' || inputs.platforms == 'windows') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
