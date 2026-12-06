@@ -479,7 +479,8 @@ describe('pane lookup, reveal and agent CLI resume', () => {
   it('finds the pane hosting an agent bridge', () => {
     setActiveProject('locate-agent', '/repo/agent')
     spawnAgent('locate-agent', '/repo/agent', 'session-1')
-    const bridge = allAgentBridges().at(-1)!
+    const allBridges = allAgentBridges()
+    const bridge = allBridges[allBridges.length - 1]!
     const paneId = paneForAgentBridge(bridge)!
     expect(locatePane(paneId)?.agentBridgeId).toBe(bridge)
     expect(paneForAgentBridge('no-such-bridge')).toBeNull()
