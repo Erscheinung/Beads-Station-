@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { BUNDLED_THEMES } from './index'
+import { BUNDLED_THEMES, DEFAULT_DESIGNER_THEME_ID, DEFAULT_TERMINAL_THEME_ID } from './index'
 import { contrastRatio, deriveChrome, paletteAppearance, parseGhosttyTheme } from '../lib/themeImport'
 import { resolveCmdColor, DEFAULT_TERMINAL_APPEARANCE } from '../state/terminalAppearance'
 
@@ -10,6 +10,8 @@ describe('bundled themes', () => {
   it('ships the expected set with unique ids', () => {
     const ids = BUNDLED_THEMES.map(t => t.name)
     expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.length).toBeGreaterThanOrEqual(40)
+    for (const id of ['catppuccin-latte', 'rose-pine-moon', 'tokyonight', 'kanagawa-lotus', 'ayu-mirage', 'synthwave', 'night-owl', 'flexoki-light', 'vesper', 'crt-amber', 'zenburn', 'poimandres', 'melange-dark', 'iceberg-light', 'selenized-dark', 'dayfox']) expect(ids).toContain(id)
     for (const id of ['fahrenheit', 'tokyonight-storm', 'catppuccin-mocha', 'gruvbox-dark', 'rose-pine', 'one-light', 'dracula', 'nord', 'kanagawa-wave', 'everforest-dark', 'solarized-light', 'github-dark', 'github-light', 'monokai-pro']) expect(ids).toContain(id)
   })
 
@@ -39,9 +41,16 @@ describe('bundled themes', () => {
 
   it('decides light or dark from the background luminance', () => {
     const light = BUNDLED_THEMES.filter(t => paletteAppearance(t) === 'light').map(t => t.name).sort()
-    expect(light).toEqual(['github-light', 'one-light', 'solarized-light'])
+    expect(light).toEqual(['ayu-light', 'catppuccin-latte', 'dayfox', 'everforest-light-med', 'flexoki-light', 'github-light', 'gruvbox-light', 'iceberg-light', 'kanagawa-lotus', 'light-owl', 'one-light', 'rose-pine-dawn', 'solarized-light', 'tokyonight-day'])
+    expect(BUNDLED_THEMES.length - light.length).toBeGreaterThanOrEqual(20)
     expect(paletteAppearance({ background: '#101010' })).toBe('dark')
     expect(paletteAppearance({ background: '#f0f0f0' })).toBe('light')
+  })
+
+  it('fresh installs start on themes that exist: Fahrenheit for the terminal, One Light for the Designer', () => {
+    expect(byId(DEFAULT_TERMINAL_THEME_ID)).toBeDefined()
+    expect(byId(DEFAULT_DESIGNER_THEME_ID)).toBeDefined()
+    expect(paletteAppearance(byId(DEFAULT_DESIGNER_THEME_ID))).toBe('light')
   })
 
   it('keeps Fahrenheit looking as it did', () => {

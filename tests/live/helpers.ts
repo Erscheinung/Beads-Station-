@@ -28,6 +28,8 @@ export async function boot(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).__bsMockReady === true)
   await expect(page.locator('#root')).toBeVisible()
   await page.getByRole('button', { name: 'Start Claude chat', exact: true }).click()
+  // The chat panel is a lazy chunk (0.2.5): let it mount before anything counts panes.
+  await page.locator('[data-bs-agent-pane]').first().waitFor({ state: 'attached', timeout: 5_000 }).catch(() => {})
   await page.waitForFunction(
     () => !!(window as any).__bsVim && !!(window as any).__bsTerm,
   )

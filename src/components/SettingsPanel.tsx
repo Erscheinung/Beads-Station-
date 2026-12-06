@@ -1,17 +1,18 @@
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { closeSettings, useSettingsOpen } from '../state/settings'
 import { ensureSystemNotificationPermission } from '../lib/systemNotifications'
 import { setAgentHooksInstalled, useAgentHooks } from '../state/agentHooks'
 import { COMMANDS, eventBinding, LEADER_SHORTCUTS, resetBindings, setBinding, shortcutLabel, useCommandBindings } from '../state/commands'
-import { BUNDLED_THEMES, setThemePalette, useViewThemes, useMatchSystem, setMatchSystem, useThemeToggleMode, setThemeToggleMode, type ThemeToggleMode } from '../state/theme'
+import { BUNDLED_THEMES, setThemePalette, applyCatalogueTheme, defaultThemeFor, useCustomThemes, useViewThemes, useMatchSystem, setMatchSystem, useThemeToggleMode, setThemeToggleMode, type ThemeToggleMode } from '../state/theme'
 import { paletteAppearance } from '../lib/themeImport'
 import { setBeadsView, useUiPreferences, type BeadsView } from '../state/uiPreferences'
 import { useSessionPreferences, setSessionPreferences } from '../state/sessionPreferences'
 import { resetTerminalAppearance, TERMINAL_FONTS, setTerminalAppearance, useTerminalAppearance, resolveCmdColor, HEX_COLOR, type CmdColorMode } from '../state/terminalAppearance'
-import { DEFAULT_THEME_ID } from '../themes'
+import { themeLabel } from '../themes/catalogueLoader'
+import { ThemeBrowser, ThemeGrid, cardFromPalette } from './ThemePicker'
 import { getSkin, type Skin } from '../state/skin'
 import './SettingsPanel.css'
 import { safeListen } from '../lib/listenerRegistry'
@@ -19,7 +20,9 @@ import { openSettings } from '../state/settings'
 import { providerAvailability, providerLabel, setInteractiveChatProvider, useInteractiveChatProvider, useNativeProviderAvailability, type InteractiveChatProvider } from '../state/chatProviders'
 import { resetUiCustomization, setUiCustomization, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP, useUiCustomization } from '../state/uiCustomization'
 import { RecipeSettings } from './RecipeSettings'
+import { TodoistSettings } from './TodoistSettings'
 import appPackage from '../../package.json'
+import { setCharmPreferences, useCharmPreferences, SCENE_IDS, SCENE_LABEL, IDLE_MINUTES_RANGE, prefersReducedMotion, type SceneId } from '../state/charmPreferences'
 import { setNotificationPreferences, useNotificationPreferences, SOUND_NAMES, type SoundEvent, type SoundName } from '../state/notificationPreferences'
 import { previewSound } from '../lib/sounds'
 import { abbreviatePath } from '../lib/abbreviatePath'
@@ -42,8 +45,9 @@ function updateSummary(update: UpdateState): string {
 
 const RELEASE_NOTES_URL = 'https://github.com/Erscheinung/Beads-Station-/releases'
 
-const sectionKeywords: Record<string, string> = { General: 'workspace developer explorer board', Appearance: 'theme colors match system appearance light dark auto designer developer interface scale density compact comfortable reset font size line height', Terminal: 'typed command colour color orange prompt zsh highlight font size line height cursor blink scrollback history split unsplit zoom close nerd icons editing shortcuts command arrow option click shift enter', Notifications: 'pane notification ring bell done finished waiting attention auto switch dock badge quiet sound sounds audio volume chime subagent responded alert mute', 'Keyboard shortcuts': 'commands bindings keys reset terminal pane focus switch resize fullscreen arrow tiling', Sessions: 'handoff note budget limit context percent prompt journal history crash lost backup obsidian vault notes pinned claude codex provider chat resume agents confirm confirmation destructive close launch command flags yolo skip permissions', Recipes: 'recording replay interaction recipe steps binding import export undo', About: 'version release build beads station update download check' }
-const sections = ['General', 'Appearance', 'Terminal', 'Notifications', 'Keyboard shortcuts', 'Sessions', 'Recipes', 'About'] as const
+const sectionKeywords: Record<string, string> = { General: 'workspace developer explorer board', Appearance: 'theme colors match system appearance light dark auto designer developer interface scale density compact comfortable reset font size line height', Terminal: 'typed command colour color orange prompt zsh highlight font size line height cursor blink scrollback history split unsplit zoom close nerd icons editing shortcuts command arrow option click shift enter', Charm: 'cat pixel mascot face kaomoji idle screensaver scene aquarium rain stars night sky bonsai fun animation reduce motion',
+  Notifications: 'pane notification ring bell done finished waiting attention auto switch dock badge quiet sound sounds audio volume chime subagent responded alert mute', 'Keyboard shortcuts': 'commands bindings keys reset terminal pane focus switch resize fullscreen arrow tiling', Sessions: 'handoff note budget limit context percent prompt journal history crash lost backup obsidian vault notes pinned claude codex provider chat resume agents confirm confirmation destructive close launch command flags yolo skip permissions', Todoist: 'todoist task handoff send token api key keychain project section priority integration', Recipes: 'recording replay interaction recipe steps binding import export undo', About: 'version release build beads station update download check' }
+const sections = ['General', 'Appearance', 'Terminal', 'Notifications', 'Charm', 'Keyboard shortcuts', 'Sessions', 'Todoist', 'Recipes', 'About'] as const
 const TERMINAL_PANE_COMMAND_IDS = new Set([
   'fullscreen',
   'focusLeft',
@@ -76,6 +80,10 @@ export function SettingsPanel() {
   const viewThemes = useViewThemes()
   const [themeView, setThemeView] = useState<Skin>(getSkin)
   const palette = viewThemes[themeView]
+  const customThemes = useCustomThemes()
+  const allThemes = useMemo(() => [...BUNDLED_THEMES, ...Object.values(customThemes)], [customThemes])
+  const themeCards = useMemo(() => allThemes.map(cardFromPalette), [allThemes])
+  const [browseThemes, setBrowseThemes] = useState(false)
   const matchSystem = useMatchSystem()
   const themeToggleMode = useThemeToggleMode()
   const [settingsSearch, setSettingsSearch] = useState('')
@@ -86,6 +94,7 @@ export function SettingsPanel() {
   const appearance = useTerminalAppearance()
   const customization = useUiCustomization()
   const notificationPrefs = useNotificationPreferences()
+  const charmPrefs = useCharmPreferences()
   const waitingPanes = usePaneNotifications().size
   const update = useAppUpdate()
   const checkOnLaunch = useCheckForUpdatesOnLaunch()
@@ -209,16 +218,20 @@ export function SettingsPanel() {
           <label className="bs-settings__row"><span>Toggle theme goes<small>"Toggle theme" in the palette moves to the next theme in the list, or shuffles through all of them without repeating one until each was shown.</small></span><select aria-label="Toggle theme goes" value={themeToggleMode} onChange={e => setThemeToggleMode(e.target.value as ThemeToggleMode)}><option value="series">In order</option><option value="shuffle">Shuffle</option></select></label>
           <label className="bs-settings__row"><span>Match system appearance<small>Follow macOS light and dark mode live, using the two themes below for every view.</small></span><input aria-label="Match system appearance" type="checkbox" checked={matchSystem.enabled} onChange={e => setMatchSystem({ enabled: e.target.checked })} /></label>
           {matchSystem.enabled && <>
-            <label className="bs-settings__row"><span>Light mode theme</span><select aria-label="Light mode theme" value={matchSystem.light} onChange={e => setMatchSystem({ light: e.target.value })}>{BUNDLED_THEMES.filter(t => paletteAppearance(t) === 'light').map(t => <option key={t.name} value={t.name}>{t.name.replace(/-/g, ' ')}</option>)}</select></label>
-            <label className="bs-settings__row"><span>Dark mode theme</span><select aria-label="Dark mode theme" value={matchSystem.dark} onChange={e => setMatchSystem({ dark: e.target.value })}>{BUNDLED_THEMES.filter(t => paletteAppearance(t) === 'dark').map(t => <option key={t.name} value={t.name}>{t.name.replace(/-/g, ' ')}</option>)}</select></label>
+            <label className="bs-settings__row"><span>Light mode theme</span><select aria-label="Light mode theme" value={matchSystem.light} onChange={e => setMatchSystem({ light: e.target.value })}>{allThemes.filter(t => paletteAppearance(t) === 'light').map(t => <option key={t.name} value={t.name}>{themeLabel(t.name)}</option>)}</select></label>
+            <label className="bs-settings__row"><span>Dark mode theme</span><select aria-label="Dark mode theme" value={matchSystem.dark} onChange={e => setMatchSystem({ dark: e.target.value })}>{allThemes.filter(t => paletteAppearance(t) === 'dark').map(t => <option key={t.name} value={t.name}>{themeLabel(t.name)}</option>)}</select></label>
             <p className="bs-settings__note">While this is on, the choices below are kept but not shown.</p>
           </>}
-          <p className="bs-settings__note">Developer: {viewThemes.terminal} · Designer: {viewThemes.designer}</p>
-          <div className="bs-settings__themes">{BUNDLED_THEMES.map(t => <button key={t.name} className="bs-theme-preview" aria-pressed={palette === t.name} onClick={() => setThemePalette(t.name, themeView)}>
-            <span className="bs-theme-preview__sample" style={{ background: t.background, color: t.foreground }}><span style={{ color: t.green }}>&gt;</span> beads station<span className="bs-theme-preview__swatches">{[t.red, t.green, t.yellow, t.blue, t.magenta, t.cyan].map((color, i) => <i key={i} style={{ background: color }} />)}</span></span>
-            <span>{t.name.replace(/-/g, ' ')}{palette === t.name ? ' · selected' : ''}</span>
-          </button>)}</div>
-          <button onClick={() => setThemePalette(DEFAULT_THEME_ID, themeView)}>Reset this view’s theme</button>
+          <p className="bs-settings__views" aria-live="polite">
+            <span data-current={themeView === 'terminal'}>Developer view: <strong>{themeLabel(viewThemes.terminal)}</strong></span>
+            <span data-current={themeView === 'designer'}>Designer view: <strong>{themeLabel(viewThemes.designer)}</strong></span>
+          </p>
+          <ThemeGrid cards={themeCards} current={palette} onPick={card => setThemePalette(card.id, themeView)} />
+          <p className="bs-settings__row">
+            <button type="button" aria-expanded={browseThemes} onClick={() => setBrowseThemes(open => !open)}>{browseThemes ? 'Hide all themes' : 'Browse all themes...'}</button>
+            <button onClick={() => setThemePalette(defaultThemeFor(themeView), themeView)}>Reset this view’s theme</button>
+          </p>
+          {browseThemes && <ThemeBrowser current={palette} livePreview={themeView === getSkin()} onClose={() => setBrowseThemes(false)} onUse={p => applyCatalogueTheme(p, themeView)} />}
           <div className="bs-settings__customization" aria-labelledby="interface-customization-title">
             <h4 id="interface-customization-title">Interface</h4>
             <p className="bs-settings__note">Adjusts application chrome text and spacing. Terminal canvas measurement and terminal font settings stay independent.</p>
@@ -258,6 +271,21 @@ export function SettingsPanel() {
           <label className="bs-settings__row"><span>macOS editing shortcuts<small>Cmd+Left/Right moves to line start/end, Cmd+Backspace deletes to line start, Cmd+Delete to line end, Option+Delete deletes the next word, Cmd+Up/Down scrolls to top/bottom, Shift+Enter adds a newline in Claude and Codex prompts. Option+Left/Right, Option+Backspace and Option-click to move the cursor always work. App shortcuts win when both match.</small></span><input aria-label="macOS editing shortcuts" type="checkbox" checked={appearance.macEditingKeys} onChange={e => setTerminalAppearance({ macEditingKeys: e.target.checked })} /></label>
           <p className="bs-settings__note">Unsplit to tabs keeps every session running. Close pane stops the selected shell or agent. Zoom temporarily fills the terminal area with one pane.</p>
           <button onClick={resetTerminalAppearance}>Restore terminal defaults</button>
+        </>}
+        {section === 'Charm' && <>
+          <h3>Charm</h3>
+          <p className="bs-settings__note">Small touches that never take focus or keystrokes from a terminal. They load after the app has started, stop while the window is hidden, a dialog is open or a terminal is printing heavily, and use almost no processor time.{prefersReducedMotion() ? ' Your system asks for reduced motion, so the cat and idle scenes stay off.' : ''}</p>
+          <label className="bs-settings__row"><span>No charm at all<small>Turns the cat, the status-bar face and the idle scenes off in one switch.</small></span><input aria-label="No charm at all" type="checkbox" checked={charmPrefs.reduceAll} onChange={e => setCharmPreferences({ reduceAll: e.target.checked })} /></label>
+          <label className="bs-settings__row"><span>Walking cat<small>A small pixel cat strolls along the bottom edge every few minutes, sits and grooms, sleeps when you are away, and trots to a pane when its agent finishes or needs you. Click to pet it; drag to move it.</small></span><input aria-label="Walking cat" type="checkbox" disabled={charmPrefs.reduceAll} checked={charmPrefs.cat} onChange={e => setCharmPreferences({ cat: e.target.checked })} /></label>
+          <label className="bs-settings__row"><span>Agent mood face<small>A tiny face in the status bar: <code>(-.-)</code> idle, <code>(o.o)/</code> working, <code>(o.o)?</code> waiting for you, <code>(^.^)</code> done, <code>(x.x)</code> error, <code>(-.-)zZ</code> rate limited. Hover it for the reason.</small></span><input aria-label="Agent mood face" type="checkbox" disabled={charmPrefs.reduceAll} checked={charmPrefs.mascot} onChange={e => setCharmPreferences({ mascot: e.target.checked })} /></label>
+          <label className="bs-settings__row"><span>Idle scenes<small>After a quiet spell a gentle ASCII scene dims the window. Any key or mouse movement removes it, and the key still reaches the terminal. It never appears while an agent is working.</small></span><input aria-label="Idle scenes" type="checkbox" disabled={charmPrefs.reduceAll} checked={charmPrefs.idle} onChange={e => setCharmPreferences({ idle: e.target.checked })} /></label>
+          <label className="bs-settings__row"><span>Minutes before an idle scene<small>{charmPrefs.idleMinutes} minute{charmPrefs.idleMinutes === 1 ? '' : 's'} without input.</small></span><input aria-label="Minutes before an idle scene" type="number" min={IDLE_MINUTES_RANGE.min} max={IDLE_MINUTES_RANGE.max} disabled={charmPrefs.reduceAll || !charmPrefs.idle} value={charmPrefs.idleMinutes} onChange={e => { const value = Number(e.target.value); if (Number.isFinite(value)) setCharmPreferences({ idleMinutes: value }) }} /></label>
+          <label className="bs-settings__row"><span>Idle scene<small>Rotate through them, or pick one.</small></span>
+            <select aria-label="Idle scene" disabled={charmPrefs.reduceAll || !charmPrefs.idle} value={charmPrefs.scene} onChange={e => setCharmPreferences({ scene: e.target.value as SceneId | 'rotate' })}>
+              <option value="rotate">Rotate</option>
+              {SCENE_IDS.map(id => <option key={id} value={id}>{SCENE_LABEL[id]}</option>)}
+            </select>
+          </label>
         </>}
         {section === 'Notifications' && <>
           <p className="bs-settings__intro">A pane that finishes or needs you gets a yellow ring, and its terminal tab and workspace tab get a dot, until you focus it.</p>
@@ -324,6 +352,7 @@ export function SettingsPanel() {
           <label className="bs-settings__row"><span>Save a handoff note at … % used<small>When an agent's context or 5-hour limit reaches this, Beads Station writes a markdown note (goal, recent prompts, plan, changed files, resume command) to a Handoffs folder in your vault or notes folder and pins it. No model is asked. 0 turns it off.</small></span><input aria-label="Save a handoff note at percent used" type="number" min={0} max={100} step={1} value={session.handoffThreshold} onChange={e => setSessionPreferences({ handoffThreshold: Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0))) })} /></label>
           <label className="bs-settings__row"><span>Keep a journal of prompts I send to agents<small>Every prompt you submit in a Claude, Codex or Gemini pane is appended in full to a file in the app's data folder, so a crash or restart never loses a long one. Plain shells are never recorded. Open it from the command palette.</small></span><input aria-label="Keep a journal of prompts I send to agents" type="checkbox" checked={session.journalPrompts} onChange={e => setSessionPreferences({ journalPrompts: e.target.checked })} /></label>
           <label className="bs-settings__row"><span>Watch headless child agents in a live split/floating view<small>When Claude, Codex or Gemini launches another agent headlessly (<code>codex exec</code>, <code>claude -p</code>, <code>agy -p</code>), open a read-only formatted live stream beside the pane or in the workspace floating dock. Never starts processes or model turns.</small></span><input aria-label="Watch headless child agents" type="checkbox" checked={session.watchHeadlessAgents} onChange={e => setSessionPreferences({ watchHeadlessAgents: e.target.checked })} /></label>
+          <label className="bs-settings__row"><span>Keep finished headless agents in the dock<small>Off (default): a finished agent clears itself a few seconds after it exits, so old pills never pile up over the terminal. On: it stays until you dismiss it or choose Clear finished.</small></span><input aria-label="Keep finished headless agents" type="checkbox" checked={session.keepFinishedHeadless} onChange={e => setSessionPreferences({ keepFinishedHeadless: e.target.checked })} /></label>
           <label className="bs-settings__row"><span>Continue agent sessions automatically<small>Approved opt-in exception (off by default). Off: a restored Claude, Codex or Gemini pane shows its conversation or full-color saved screen and waits for Enter. On: when such a pane is shown and its exact conversation is known, Beads Station starts a shell and reopens the CLI on it without asking. Reopening alone has unmeasured token cost; your next message sends the conversation as context.</small></span><input aria-label="Continue agent sessions automatically" type="checkbox" checked={session.autoResumeAgents} onChange={e => setSessionPreferences({ autoResumeAgents: e.target.checked })} /></label>
           <label className="bs-settings__row"><span>Auto-continue after 5-hour limit resets<small>Opt-in loop (off by default). When a 5-hour limit triggers a handoff note, automatically send the continue prompt once the window resets, capped at the max turns below so a loop can never run away.</small></span><input aria-label="Auto-continue after 5-hour limit resets" type="checkbox" checked={session.autoContinueAtReset} onChange={e => setSessionPreferences({ autoContinueAtReset: e.target.checked })} /></label>
           {session.autoContinueAtReset && <>
@@ -344,6 +373,7 @@ export function SettingsPanel() {
           <label className="bs-settings__row"><span>Confirm destructive actions<small>Ask before closing panes, workspaces, or the app. You can also choose “Don’t ask again” on a confirmation.</small></span><input aria-label="Confirm destructive actions" type="checkbox" checked={session.confirmDestructiveActions} onChange={e => setSessionPreferences({ confirmDestructiveActions: e.target.checked })} /></label>
           <p className="bs-settings__note">Opening a folder does not start an agent. A saved conversation is not proof of a running process; a session removed by Claude may no longer be resumable.</p>
         </>}
+        {section === 'Todoist' && <TodoistSettings />}
         {section === 'Recipes' && <RecipeSettings />}
         {section === 'About' && <>
           <p className="bs-settings__intro">Beads Station is a terminal-first workspace for local development.</p>

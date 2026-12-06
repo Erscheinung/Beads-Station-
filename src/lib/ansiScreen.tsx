@@ -8,7 +8,9 @@
 
 import { useMemo } from 'react'
 import type { IBuffer, IBufferCell } from 'xterm'
-import { getActivePalette, useThemePaletteId } from '../state/theme'
+import { getActivePalette } from '../state/theme'
+import { usePanePalette } from './paneTheme'
+import type { ThemePalette } from './themeImport'
 import { useTerminalAppearance } from '../state/terminalAppearance'
 
 export interface AnsiStyle {
@@ -27,7 +29,7 @@ export interface AnsiSpan {
   style: AnsiStyle
 }
 
-interface PaletteColors {
+export interface PaletteColors {
   background: string
   foreground: string
   ansi: readonly string[]
@@ -38,8 +40,8 @@ const DEFAULT_ANSI = [
   '#414868', '#f7768e', '#9ece6a', '#e0af68', '#7aa2f7', '#bb9af7', '#7dcfff', '#c0caf5',
 ] as const
 
-function currentPaletteColors(): PaletteColors {
-  const p = getActivePalette()
+/** Colours the saved-screen renderer needs from a theme (the app's, or a pane's own). */
+export function paletteColorsFor(p: ThemePalette | undefined): PaletteColors {
   if (!p) return { background: '#1f2335', foreground: '#c0caf5', ansi: DEFAULT_ANSI }
   return {
     background: p.background ?? '#1f2335',
@@ -184,7 +186,7 @@ export function serializeBufferWithAnsi(
 }
 
 /** Parse one ANSI SGR string into styled spans mapped against the active terminal palette. */
-export function parseAnsiLine(line: string, palette: PaletteColors = currentPaletteColors()): AnsiSpan[] {
+export function parseAnsiLine(line: string, palette: PaletteColors = paletteColorsFor(getActivePalette())): AnsiSpan[] {
   if (!line.includes('\u001b[')) {
     return line ? [{ text: line, style: {} }] : []
   }
@@ -282,7 +284,9 @@ function spanCss(style: AnsiStyle, palette: PaletteColors): React.CSSProperties 
 
 /** One ANSI-styled line (reused by RestoredPane and HeadlessWatcher). */
 export function AnsiLine({ text, palette }: { text: string; palette?: PaletteColors }) {
-  const pal = palette ?? currentPaletteColors()
+  const panePalette = usePanePalette()
+  const fallback = useMemo(() => paletteColorsFor(panePalette), [panePalette])
+  const pal = palette ?? fallback
   const spans = useMemo(() => parseAnsiLine(text, pal), [text, pal])
   if (spans.length === 0) return <>{'\n'}</>
   return <>
@@ -300,9 +304,9 @@ export function AnsiScreen({ lines, ariaLabel = 'Saved terminal screen', emptyTe
   ariaLabel?: string
   emptyText?: string
 }) {
-  useThemePaletteId()
   const appearance = useTerminalAppearance()
-  const palette = useMemo(() => currentPaletteColors(), [appearance])
+  const panePalette = usePanePalette()
+  const palette = useMemo(() => paletteColorsFor(panePalette), [panePalette])
   const fontFamily = `${/^[\w-]+$/.test(appearance.fontFamily) ? appearance.fontFamily : `'${appearance.fontFamily}'`}, 'JetBrainsMono Nerd Font', monospace`
 
   if (!lines.length || lines.every(l => l.length === 0)) {

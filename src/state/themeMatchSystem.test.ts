@@ -30,7 +30,7 @@ describe('match system appearance', () => {
     installMatchMedia(false)
     const t = await load()
     expect(t.getMatchSystem().enabled).toBe(false)
-    expect(t.getThemePaletteId()).toBe('tokyonight-storm')
+    expect(t.getThemePaletteId()).toBe('fahrenheit') // fresh install: the terminal view's own default
   })
 
   it('follows the system live between the chosen light and dark themes', async () => {

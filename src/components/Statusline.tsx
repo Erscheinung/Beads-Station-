@@ -15,8 +15,9 @@ import { InitializeBeadsAction } from './InitializeBeadsAction'
 import { setBeadsSetupDismissed, useBeadsSetupDismissed } from '../state/beadsSetupHint'
 import { useBdSnapshot } from '../lib/bdCache'
 import { activeTerminalPaneId, useTermPanes } from '../state/termPanes'
-import { needsStatuslineInstall, statusbarUsage, usePaneUsage, USAGE_PROVIDER_LABEL } from '../state/paneUsage'
+import { needsStatuslineInstall, statusbarUsage, usePaneUsage, USAGE_PROVIDER_LABEL, LIMITS_AGE_NOTE } from '../state/paneUsage'
 import { setAgentHooksInstalled, useAgentHooks } from '../state/agentHooks'
+import { CharmMascotSlot } from '../charm/CharmHost'
 
 declare global {
   interface Window {
@@ -67,6 +68,7 @@ export function Statusline({ repoPath, projectPath }: Props) {
   // Mode tracking — passive read of window.__bsVim, refreshed on a tiny tick.
   useEffect(() => {
     const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
       const m = window.__bsVim?.mode ?? 'NORMAL'
       setMode(prev => (prev === m ? prev : m))
     }, 250)
@@ -98,7 +100,7 @@ export function Statusline({ repoPath, projectPath }: Props) {
 
   // Clock — recompute every minute.
   useEffect(() => {
-    const tick = () => setClock(nowHHMM())
+    const tick = () => { if (document.visibilityState === 'visible') setClock(nowHHMM()) }
     tick()
     const id = window.setInterval(tick, 60_000)
     return () => window.clearInterval(id)
@@ -202,6 +204,7 @@ export function Statusline({ repoPath, projectPath }: Props) {
       {/* Spacer */}
       <span style={{ marginLeft: 'auto' }} />
 
+      <CharmMascotSlot />
       <PaneLimits />
 
       {/* Clock */}
@@ -253,7 +256,8 @@ function PaneLimits() {
   const seen = usage.limitsAt ? new Date(usage.limitsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
   const title = [
     `${label} usage in the focused pane${seen ? `, limits read at ${seen}` : ''}.`,
-    summary?.stale ? 'The limits reading is old or a window has reset since; it updates when the agent next reports.' : null,
+    summary?.stale ? `The limits reading is old or a window has reset since. ${LIMITS_AGE_NOTE}` : null,
+    summary?.hasLimits && !summary.stale ? LIMITS_AGE_NOTE : null,
     summary && !summary.hasLimits && usage.provider === 'codex' ? 'Codex limits appear after its first reply in this session.' : null,
     summary && !summary.hasLimits && usage.provider !== 'codex' ? `${label} reports limits through its status line${offer ? '; this pane has not sent one.' : ' after its next reply.'}` : null,
   ].filter(Boolean).join(' ')
@@ -262,7 +266,7 @@ function PaneLimits() {
     <>
       <span data-testid="statusline-limits" data-provider={usage.provider} data-stale={summary?.stale ? 'true' : undefined} title={title}
         style={{ color: 'var(--bs-fg)', opacity: summary?.stale ? 0.6 : 1 }}>
-        <span style={{ color: 'var(--bs-fg-muted)' }}>{label} </span>{summary?.text ?? 'usage not reported'}{summary?.stale ? ' (old)' : ''}
+        <span style={{ color: 'var(--bs-fg-muted)' }}>{label} </span>{summary?.text ?? 'usage not reported'}
       </span>
       {offer && <button type="button" data-testid="statusline-install" onClick={() => void setAgentHooksInstalled(true, provider)}
         title={`${label} limits need the Beads status line. This adds it to your own ${label === 'Claude' ? '~/.claude' : '~/.gemini/antigravity-cli'}/settings.json (a backup is kept; Settings → Notifications removes it again).`}

@@ -4,11 +4,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { IssueList } from './components/IssueList'
 import { TerminalPanes } from './components/TerminalPanes'
 import { setActiveProject, spawnAgent, spawnFileNav, useTermPanesSignature, allAgentBridges, splitActive, focusPaneDirection, typeIntoActiveShell, activeTerminalPaneId } from './state/termPanes'
-import { ClaudeChat } from './components/ClaudeChat'
 import { TabBar } from './components/TabBar'
-import { Board } from './components/Board'
 import { IssueDetail } from './components/IssueDetail'
 import { Statusline } from './components/Statusline'
+import { CharmHost } from './charm/CharmHost'
 import { WorkspacePicker } from './components/WorkspacePicker'
 import { WhichKey } from './components/WhichKey'
 import { DebugOverlay } from './components/DebugOverlay'
@@ -60,6 +59,9 @@ function loadTerminalHeight(projectId: string | undefined): number {
 }
 
 // Terminal-only days never pay to parse the Designer.
+// Loaded on first use: the old chat panel pulls in the markdown pipeline, the Board pulls in dnd-kit.
+const ClaudeChat = lazy(() => import('./components/ClaudeChat').then(module => ({ default: module.ClaudeChat })))
+const Board = lazy(() => import('./components/Board').then(module => ({ default: module.Board })))
 const DesignerShell = lazy(() => import('./components/designer/DesignerShell').then(module => ({ default: module.DesignerShell })))
 
 export default function App() {
@@ -530,7 +532,7 @@ export default function App() {
   }
 
   if (skin === 'designer') {
-    return <BdLiveProvider><Suspense fallback={null}><DesignerShell /></Suspense><CommandPalette repoPath={active.path} /><IssueDetail repoPath={active.path} /><DestructiveActionGuard />{pickerOpen && <WorkspacePicker onClose={closePicker} />}</BdLiveProvider>
+    return <BdLiveProvider><Suspense fallback={null}><DesignerShell /></Suspense><CommandPalette repoPath={active.path} /><IssueDetail repoPath={active.path} /><DestructiveActionGuard />{pickerOpen && <WorkspacePicker onClose={closePicker} />}<CharmHost /></BdLiveProvider>
   }
 
   const activeTerminalHeight = terminalCollapsed ? 24 : terminalHeight
@@ -615,7 +617,7 @@ export default function App() {
           {/* Board stays MOUNTED under the fullscreen terminal (no remount /
               no shell respawn); we only hide it visually while focused. */}
           <div style={{ flex: 1, minHeight: 0, display: showBoard ? 'block' : 'none', ...(terminalFocus ? { visibility: 'hidden' as const } : null) }}>
-            <Board key={active.id} repoPath={active.path} projectId={active.id} projectName={active.name} />
+            <Suspense fallback={null}><Board key={active.id} repoPath={active.path} projectId={active.id} projectName={active.name} /></Suspense>
           </div>
           <div
             className="bs-terminal-region"
@@ -699,27 +701,29 @@ export default function App() {
               title="Stop this chat and close the panel"
               onClick={() => closeChatPanel(active.id, activeChatProvider)}
             ><span className="codicon codicon-close" aria-hidden /></button>
-            <ClaudeChat
+            <Suspense fallback={null}><ClaudeChat
               key={active.id}
               projectId={active.id}
               cwd={active.path}
               sessionId={active.claudeSessionId}
               permissionMode={permissionApi.mode}
               provider={activeChatProvider}
-            />
+            /></Suspense>
           </div>
         ))}
       </section>
-      <div className="bs-app-statusline" style={{ gridColumn: '1 / span 2', gridRow: 3 }}>
-        <Statusline repoPath={active.path} projectPath={active.path} />
+      <div className="bs-app-statusline" style={{ gridColumn: '1 / span 2', gridRow: 3, display: 'flex', alignItems: 'stretch', minWidth: 0 }}>
+        {/* Clip only sideways: status-bar popovers (Initialize Beads, usage) open upward and must not be cut off. */}
+        <div style={{ flex: 1, minWidth: 0, overflowX: 'clip', overflowY: 'visible' }}><Statusline repoPath={active.path} projectPath={active.path} /></div>
+        <HeadlessWatcherDock />
       </div>
       <WhichKey />
       <IssueDetail repoPath={active.path} />
       <CommandPalette repoPath={active.path} />
-      <HeadlessWatcherDock />
       <DestructiveActionGuard />
       {pickerOpen && <WorkspacePicker onClose={closePicker} />}
       {import.meta.env.DEV && <DebugOverlay />}
+      <CharmHost />
       {chatRequested && !needsConfirm && activeChatProvider === 'claude' && <PermissionModePicker projectId={active.id} />}
       {needsConfirm && (
         <MorningConfirm

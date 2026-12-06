@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useSettingsOpen } from '../state/settings'
 import { Command } from 'cmdk'
 import { usePalette, closePalette, openPalette } from '../state/palette'
 import { useProjects } from '../state/projects'
@@ -6,7 +7,6 @@ import { useBdSnapshot } from '../lib/bdCache'
 import { bdClaim, bdCreate } from '../types/issue'
 import { COMMANDS, useCommandBindings, shortcutLabel, type CommandId } from '../state/commands'
 import { openSettings } from '../state/settings'
-import { SettingsPanel } from './SettingsPanel'
 import { ShortcutSheet } from './ShortcutSheet'
 import { toggleTheme, setThemePalette, useThemePaletteId, BUNDLED_THEMES } from '../state/theme'
 import { setSkin, toggleSkin } from '../state/skin'
@@ -34,6 +34,14 @@ import { stepInterfaceScale } from '../state/uiCustomization'
 import { AgentConfigExplorer, openAgentConfig } from './AgentConfigExplorer'
 import { SessionSearch, openSessionSearch } from './SessionSearch'
 import { pinSelectionNow } from '../lib/pinSelection'
+// Settings is the largest single component; it loads on first open and then stays mounted so its section and search survive.
+const SettingsPanel = lazy(() => import('./SettingsPanel').then(module => ({ default: module.SettingsPanel })))
+function LazySettingsPanel() {
+  const open = useSettingsOpen()
+  const opened = useRef(false)
+  if (open) opened.current = true
+  return opened.current ? <Suspense fallback={null}><SettingsPanel /></Suspense> : null
+}
 
 // Phase 9 (Code-ky4.9) — cmdk command palette. Opens on Cmd/Ctrl+K or leader-k
 // (see useVimNav). Six commands: switch project, new issue, claim ready, grep
@@ -278,7 +286,7 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
 
   return (
     <>
-    <SettingsPanel />
+    <LazySettingsPanel />
     <ShortcutSheet />
     <AgentConfigExplorer />
     <SessionSearch />

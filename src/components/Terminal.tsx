@@ -5,9 +5,11 @@ import { keepScrolledHome } from '../lib/composition'
 import 'xterm/css/xterm.css'
 
 /** A view of a session. Unmounting the view never replaces its shell or screen. */
-export function Terminal({ paneId, cwd, onSpawn, onScreen, focused, insert, viewEpoch }: {
+export function Terminal({ paneId, cwd, theme, onSpawn, onScreen, focused, insert, viewEpoch }: {
   paneId: string
   cwd: string
+  /** The pane's own theme id; absent follows the app theme. */
+  theme?: string
   onSpawn: (paneId: string, ptyId: number) => void
   onScreen?: (paneId: string, screen: PersistedTerminalScreen) => void
   focused: boolean
@@ -20,11 +22,14 @@ export function Terminal({ paneId, cwd, onSpawn, onScreen, focused, insert, view
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const paletteId = useThemePaletteId()
+  const themeRef = useRef(theme)
+  themeRef.current = theme
 
   useEffect(() => {
     const element = host.current!
     const session = getTerminalSession(paneId, cwd, onSpawn, onScreen)
     sessionRef.current = session
+    session.setPaneTheme(themeRef.current ?? null)
     session.attach(element)
     const update = () => { setPhase(session.phase); setError(session.error) }
     update()
@@ -38,7 +43,10 @@ export function Terminal({ paneId, cwd, onSpawn, onScreen, focused, insert, view
       sessionRef.current = null
     }
   }, [paneId, cwd, onSpawn, onScreen, attempt])
-  useEffect(() => { sessionRef.current?.applyTheme() }, [paletteId])
+  useEffect(() => {
+    sessionRef.current?.setPaneTheme(theme ?? null)
+    sessionRef.current?.applyTheme()
+  }, [paletteId, theme])
   const wrapper = useRef<HTMLDivElement>(null)
   useEffect(() => wrapper.current ? keepScrolledHome(wrapper.current) : undefined, [])
   useEffect(() => {

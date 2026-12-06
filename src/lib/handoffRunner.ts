@@ -15,6 +15,7 @@ import { pushNoticeToast } from './invokeErrorBoundary'
 import { openInEditor } from './openInEditor'
 import { cancelResetReminder, remindAtReset, waitUntil } from './resetReminder'
 import { activeWorkspace, paneWorkspace } from './paneWorkspace'
+import { handoffToDraft, openTodoistDraft, todoistEnabled } from './todoist'
 import { buildHandoffMarkdown, HandoffLedger, HandoffTrigger, type HandoffFacts, type HandoffReason } from './handoff'
 
 function fileName(path: string): string {
@@ -77,6 +78,10 @@ export async function saveHandoff(paneId: string, reason: HandoffReason): Promis
       }
     } else {
       pushNoticeToast(`Handoff saved: ${fileName(path)}`, { label: 'Open in Pinned', run: () => openDesignerView('shelf') })
+    }
+    // Opt-in: offer a draft. The toast only opens the editable dialog; nothing is sent until Send is clicked there.
+    if (todoistEnabled()) {
+      pushNoticeToast('Send this handoff to Todoist?', { label: 'Send handoff to Todoist', run: () => { openTodoistDraft(handoffToDraft({ workspaceName: workspace.name, provider: usage.provider, markdown })) } })
     }
     return true
   } catch (error) {

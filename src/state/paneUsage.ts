@@ -246,7 +246,9 @@ export function applyStatuslineUsage(paneId: string, report: StatuslineUsage): v
   const now = Date.now()
   const fiveHour = report.fiveHour ?? current.fiveHour
   const weekly = report.weekly ?? current.weekly
-  const limitsAt = report.fiveHour || report.weekly ? now : current.limitsAt
+  // A window carried over from an older reading must not be stamped as new.
+  const complete = (report.fiveHour || !current.fiveHour) && (report.weekly || !current.weekly)
+  const limitsAt = report.fiveHour || report.weekly ? (complete ? now : current.limitsAt ?? now) : current.limitsAt
   rememberProviderLimits(report.provider, fiveHour, weekly, limitsAt, true)
   put(paneId, {
     ...current,
@@ -284,9 +286,13 @@ export function applyFileUsage(paneId: string, file: FileUsage): void {
   const now = Date.now()
   const limits = file.limits
   const observed = limits?.observedAt ? Date.parse(limits.observedAt) : NaN
-  const fiveHour = limits?.primary ?? current.fiveHour
-  const weekly = limits?.secondary ?? current.weekly
-  const limitsAt = limits?.primary || limits?.secondary ? (Number.isFinite(observed) ? observed : now) : current.limitsAt
+  // The newest reading wins: a file reading older than what the pane already
+  // has (e.g. from another pane's report) must not replace it.
+  const fileAt = limits?.primary || limits?.secondary ? (Number.isFinite(observed) ? observed : now) : null
+  const adopt = fileAt !== null && fileAt >= (current.limitsAt ?? 0)
+  const fiveHour = adopt ? limits?.primary ?? current.fiveHour : current.fiveHour
+  const weekly = adopt ? limits?.secondary ?? current.weekly : current.weekly
+  const limitsAt = adopt ? fileAt : current.limitsAt
   rememberProviderLimits(current.provider, fiveHour, weekly, limitsAt, false)
   put(paneId, {
     ...current,
@@ -371,14 +377,24 @@ export function usageTooltip(usage: PaneUsage, nowSeconds = Date.now() / 1000): 
 }
 
 /** Limit readings older than this are marked as such. */
-const STALE_LIMITS_MS = 15 * 60 * 1000
+const STALE_LIMITS_MS = 2 * 60 * 1000
+
+/**
+ * Claude reports limits only when its status line redraws (end of a turn), so
+ * a reading ages while other sessions on the same account use the quota.
+ */
+export const LIMITS_AGE_NOTE = "Claude reports limits only when its status line redraws (end of a turn). Other sessions using the same account aren't counted until then."
 
 function clock(seconds: number): string {
   const date = new Date(seconds * 1000)
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
-/** `5h 81% · wk 69% · resets 14:20`, or null when no limit is known. */
+/**
+ * `5h 81% · wk 69% · resets 14:20`, or null when no limit is known. An old
+ * reading (over two minutes) gets `as of HH:MM`; a window whose reset time has
+ * passed shows `reset since last reading`, never the old percentage.
+ */
 export function limitsText(usage: PaneUsage | null, nowSeconds = Date.now() / 1000): { text: string; stale: boolean } | null {
   if (!usage || (!usage.fiveHour && !usage.weekly)) return null
   const parts: string[] = []
@@ -387,11 +403,12 @@ export function limitsText(usage: PaneUsage | null, nowSeconds = Date.now() / 10
   for (const [label, window] of [['5h', usage.fiveHour], ['wk', usage.weekly]] as const) {
     if (!window) continue
     const reading = pace(window, nowSeconds)
-    if (reading.status === 'reset') { parts.push(`${label} reset`); stale = true; continue }
+    if (reading.status === 'reset') { parts.push(`${label} reset since last reading`); stale = true; continue }
     parts.push(`${label} ${Math.round(reading.used)}%`)
     reset ??= window.resetsAt
   }
   if (reset !== null) parts.push(`resets ${clock(reset)}`)
+  if (stale && usage.limitsAt !== null) parts.push(`as of ${clock(usage.limitsAt / 1000)}`)
   return { text: parts.join(' · '), stale }
 }
 

@@ -7,6 +7,16 @@ import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 export const LAST_SEEN_VERSION_KEY = 'beads-station.last-seen-version'
 
 export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
+  '0.2.5': [
+    'Headless agents you start from Claude, Codex or Gemini now show their work as it happens: an ordered step strip, a live "now" line, tool results with exit codes and edit diffs. Gemini -p runs are found, and runs with no log say so and show process activity.',
+    'Finished headless agents clear themselves after a few seconds. Flick a pill away or press its x, and several pills fold into one stack instead of covering the terminal.',
+    'Usage limits say how old they are ("as of 16:42") and no longer show an old percentage as current after the window resets.',
+    'Forty themes plus Browse all (over a thousand Ghostty schemes, loaded only when opened), Fahrenheit for Terminal and One Light for Designer on fresh installs, and a theme per split: right-click a pane.',
+    'History reads like a chat: your prompts as bubbles, clean markdown, one-line tool calls, and the long "continued from a previous conversation" summary folded away. The Paper look is now Napkin-style.',
+    'Optional Todoist: turn it on in Settings, then send a ticket or a handoff note as a task. You always see and edit the draft first.',
+    'A little charm: a cat that wanders the bottom of the window, a status-bar face that shows what your agent is doing, and ASCII scenes when you step away. Each can be turned off in Settings > Charm.',
+    'Faster: less code at startup, no re-theming of hidden terminals when switching views, and lighter background polling.',
+  ],
   '0.2.4': [
     'Headless child agent live watcher: when Claude, Codex or Gemini runs another agent headlessly (codex exec, claude -p, agy -p), a formatted live stream opens in a split and can be popped out as a floating workspace overlay or minimized pill with provider icons.',
     'Full-color restored screens: cached terminal screens after a restart or update now preserve original ANSI colors, bold/dim styles, diffs and formatting for Claude, Codex and Antigravity instead of monochrome plain text.',

@@ -78,6 +78,6 @@ export function ConversationBody({ reader, label }: { reader: ConversationReader
     {conversation!.truncated && <p className="bs-restored__note">This session is large; the most recent part is shown.</p>}
     {!query && turns.length > shown && <button className="bs-restored__link" onClick={() => setShown(count => count + PAGE)}>Show {Math.min(PAGE, turns.length - shown)} earlier turns</button>}
     {query && (onlyMatching ? visible.length === 0 : find.count === 0) && <p className="bs-restored__note">Nothing in this conversation matches “{query}”.</p>}
-    {visible.map((turn, index) => <TurnView key={`${turns.length - visible.length + index}`} turn={turn} agentLabel={label} highlight={find.words} />)}
+    {visible.map((turn, index) => <TurnView key={`${turns.length - visible.length + index}`} turn={turn} agentLabel={label} provider={conversation!.provider} highlight={find.words} />)}
   </div>
 }

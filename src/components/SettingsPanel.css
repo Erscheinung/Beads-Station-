@@ -63,3 +63,8 @@
 .bs-settings__recipe-editor li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 6px; align-items: center; }
 .bs-settings__recipe-editor li textarea { grid-column: 1 / -1; }
 @media (max-width: 620px) { .bs-settings__recipe-editor li { grid-template-columns: minmax(0, 1fr) auto auto; } }
+
+.bs-todoist { display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
+.bs-todoist__field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.bs-todoist__field input, .bs-todoist__field textarea, .bs-todoist__field select { font: inherit; }
+.bs-todoist__actions { display: flex; gap: 8px; justify-content: flex-end; }

@@ -12,7 +12,7 @@ const mock = vi.hoisted(() => ({
 }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mock.invoke }))
 vi.mock('./listenerRegistry', () => ({ safeListen: mock.listen }))
-vi.mock('../state/theme', () => ({ getActivePalette: () => null, subscribeTheme: (listener: () => void) => { mock.themeListeners.add(listener); return () => mock.themeListeners.delete(listener) } }))
+vi.mock('../state/theme', () => ({ getActivePalette: () => null, resolvePanePalette: (id: string | null) => id === 'pane-own' ? { name: 'pane-own', background: '#fafafa', foreground: '#111111' } : null, subscribeTheme: (listener: () => void) => { mock.themeListeners.add(listener); return () => mock.themeListeners.delete(listener) } }))
 vi.mock('../state/paneNotifications', () => ({ notifyPane: mock.notifyPane }))
 vi.mock('../state/termPanes', () => ({ setPaneAgentCli: mock.setPaneAgentCli, setPaneAgentSession: mock.setPaneAgentSession, isLocalUrl: (url: string) => url.includes('localhost'), showInBrowserPane: mock.showInBrowserPane, openUrlInBrowserTab: mock.openUrlInBrowserTab, spawnFileNavTab: mock.spawnFileNavTab, paneHostKey: () => mock.hostKey, activeTerminalPaneId: () => 'pane' }))
 vi.mock('xterm', () => ({ Terminal: class {
@@ -144,6 +144,19 @@ describe('terminal session ownership', () => {
 
     expect(mock.refresh.mock.calls.length).toBeGreaterThan(refreshBefore)
     expect(mock.invoke.mock.calls.filter(([cmd]) => cmd === 'pty_resize')).toHaveLength(resizeBefore + 1)
+    expect(session.terminal.options.theme).toEqual(expect.objectContaining({ background: '#1f2335' }))
+  })
+  it('draws a pane with its own theme, and returns to the app theme when it follows again', async () => {
+    const host = document.body.appendChild(document.createElement('div'))
+    const session = getTerminalSession('pane', '/repo', vi.fn())
+    session.setPaneTheme('pane-own')
+    session.attach(host)
+    await session.ready
+    expect(session.terminal.options.theme).toEqual(expect.objectContaining({ background: '#fafafa' }))
+    // An app theme change re-applies, and the pane keeps its own colours.
+    mock.themeListeners.forEach(listener => listener())
+    expect(session.terminal.options.theme).toEqual(expect.objectContaining({ background: '#fafafa' }))
+    session.setPaneTheme(null)
     expect(session.terminal.options.theme).toEqual(expect.objectContaining({ background: '#1f2335' }))
   })
   it('resizes the native shell when layout changes while spawn is pending', async () => {
@@ -924,5 +937,16 @@ describe('Command+V fallback', () => {
     press()
     await vi.advanceTimersByTimeAsync(PASTE_FALLBACK_MS + 10)
     expect(mock.paste).not.toHaveBeenCalled()
+  })
+})
+
+describe('screenFingerprint', () => {
+  it('is stable for the same screen and changes with any edit', async () => {
+    const { screenFingerprint } = await import('./terminalSessions')
+    const screen = ['$ ls', 'a  b  c', '\u001b[31mred\u001b[0m']
+    expect(screenFingerprint(screen)).toBe(screenFingerprint([...screen]))
+    expect(screenFingerprint(screen)).not.toBe(screenFingerprint(['$ ls', 'a  b  d', '\u001b[31mred\u001b[0m']))
+    expect(screenFingerprint(['ab', 'c'])).not.toBe(screenFingerprint(['a', 'bc']))
+    expect(screenFingerprint([])).not.toBe(screenFingerprint(['']))
   })
 })

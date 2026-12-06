@@ -92,7 +92,8 @@ test('a restored conversation marks matches in context and steps through them', 
   await expect(search).toBeFocused()
   await search.fill('header')
   await expect(pane.locator('mark.bs-find-mark').first()).toBeVisible()
-  expect(await pane.locator('mark.bs-find-mark').count()).toBeGreaterThanOrEqual(2)
+  // Markdown (and its marks) arrives with a lazy chunk; plain text shows first.
+  await expect.poll(() => pane.locator('mark.bs-find-mark').count()).toBeGreaterThanOrEqual(2)
   // Turns stay visible by default; the filter is opt-in.
   await expect(pane.locator('article')).toHaveCount(turnsAll)
   await expect(pane.getByTestId('conversation-find-count')).toHaveText(/^1 \/ \d+$/)

@@ -13,7 +13,7 @@
 // Glyphs are @vscode/codicons (already a dep) so the emoji-audit gate stays
 // green — no unicode emoji anywhere.
 
-import { useMemo, useState } from 'react';
+import { isValidElement, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { PluggableList } from 'unified';
 import rehypeHighlight from 'rehype-highlight';
@@ -24,6 +24,7 @@ import { diffLines } from 'diff';
 import type { RenderItem, ToolResultBlock, ToolUseBlock } from '../lib/renderItems';
 import { resultToText } from '../lib/renderItems';
 import { rehypeMark } from '../lib/find';
+import { findFilePaths } from '../lib/terminalLinks';
 
 // RV3.7 (Code-dz5) — R8 §5/§8 mandated defense-in-depth sanitization. The
 // default react-markdown@10 pipeline renders no raw HTML, but that is an
@@ -74,12 +75,67 @@ function inputSummary(input: unknown): string {
   }
 }
 
-export function MarkdownText({ text, highlight }: { text: string; highlight?: string[] }) {
+/** Plain text of a rendered React subtree (code blocks arrive as highlighted spans). */
+export function nodeText(node: ReactNode): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(nodeText).join('');
+  if (isValidElement(node)) return nodeText((node.props as { children?: ReactNode }).children);
+  return '';
+}
+
+/** A fenced block with a copy button in its corner. */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(nodeText(children).replace(/\n$/, '')).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
+    }).catch(() => undefined);
+  };
+  return (
+    <div className="bs-md-code">
+      <pre>{children}</pre>
+      <button type="button" className="bs-md-copy" onClick={copy} aria-label="Copy code">{copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
+/** Inline `code` that is exactly one file path opens in the editor on Command+click. */
+function pathCode(onOpenPath: (path: string, line: number | null, col: number | null) => void) {
+  return function PathCode({ children, className }: { children?: ReactNode; className?: string }) {
+    const text = nodeText(children).trim();
+    const hit = className ? null : findFilePaths(text).find(match => match.start === 0 && match.end === text.length);
+    if (!hit) return <code className={className}>{children}</code>;
+    return (
+      <code
+        className="bs-md-path"
+        title="Command+click to open in your editor"
+        onClick={event => {
+          if (!(event.metaKey || event.ctrlKey)) return;
+          event.preventDefault();
+          onOpenPath(hit.path, hit.line, hit.col);
+        }}
+      >{children}</code>
+    );
+  };
+}
+
+export function MarkdownText({ text, highlight, onOpenPath }: {
+  text: string;
+  highlight?: string[];
+  /** Command+click on an inline file path (History and the live tail pass the editor opener). */
+  onOpenPath?: (path: string, line: number | null, col: number | null) => void;
+}) {
   // The mark plugin runs after the sanitizer and only wraps text nodes.
-  const plugins = useMemo<PluggableList>(() => highlight?.length ? [...REHYPE_PLUGINS, rehypeMark(highlight)] : REHYPE_PLUGINS, [highlight])
+  const plugins = useMemo<PluggableList>(() => highlight?.length ? [...REHYPE_PLUGINS, rehypeMark(highlight)] : REHYPE_PLUGINS, [highlight]);
+  const components = useMemo(() => ({
+    pre: ({ children }: { children?: ReactNode }) => <CodeBlock>{children}</CodeBlock>,
+    ...(onOpenPath ? { code: pathCode(onOpenPath) } : {}),
+  }), [onOpenPath]);
   return (
     <div className="bs-md">
-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={plugins}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={plugins} components={components}>{text}</ReactMarkdown>
     </div>
   );
 }

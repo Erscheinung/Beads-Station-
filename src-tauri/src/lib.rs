@@ -28,6 +28,7 @@ mod envloader;
 mod finder_service;
 mod fs;
 mod handoff;
+mod todoist;
 mod headless_agents;
 mod pinned;
 mod herdr_bridge;
@@ -236,6 +237,12 @@ pub fn run() {
             conductor::conductor_set_default_tier,
             daily::daily_append,
             handoff::handoff_write,
+            todoist::todoist_status,
+            todoist::todoist_set_token,
+            todoist::todoist_remove_token,
+            todoist::todoist_projects,
+            todoist::todoist_sections,
+            todoist::todoist_create_task,
             handoff::handoff_collect,
             handoff::journal_append,
             handoff::journal_path,

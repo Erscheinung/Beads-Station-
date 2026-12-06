@@ -6,7 +6,8 @@
 import { openSessionSearch } from '../SessionSearch'
 import { isBeadId, linkSession, ticketsForSession, useTicketLinks } from '../../state/ticketLinks'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { TurnView } from './ConversationView'
+import { ChatThread, TurnView } from './ConversationView'
+import { cleanTitle, windowTurns } from './chatModel'
 import { ConversationSearch, useConversationFind } from './ConversationSearch'
 import { addShelfItem } from './shelf'
 import { openInEditor } from '../../lib/openInEditor'
@@ -96,8 +97,7 @@ export function HistoryView({ project, sessionRunning, onResume, onGoToSession, 
 
   const [onlyMatching, setOnlyMatching] = useState(false)
   const visible = useMemo(() => transcript ? (onlyMatching ? filterTurns(transcript.turns, query) : transcript.turns) : [], [transcript, query, onlyMatching])
-  const shown = showAll || query ? visible : visible.slice(-SHOWN_TURNS)
-  const folded = visible.length - shown.length
+  const { shown, folded, offset } = windowTurns(visible, { limit: SHOWN_TURNS, showAll, searching: Boolean(query) })
   const find = useConversationFind(scroller, query, shown.length)
 
   // A session opens at its end, where the work is. Scrolling up stops following.
@@ -141,7 +141,7 @@ export function HistoryView({ project, sessionRunning, onResume, onGoToSession, 
           const active = selected?.id === item.id
           return <li key={`${item.provider}:${item.id}`}>
             <button style={{ ...styles.item, ...(active ? styles.itemActive : null) }} aria-current={active} onClick={() => choose(item)}>
-              <span style={styles.itemTitle}>{item.title}</span>
+              <span style={styles.itemTitle}>{cleanTitle(item.title)}</span>
               <span style={styles.meta}>{PROVIDER_LABEL[item.provider]} · {relativeTime(item.modifiedMs)}</span>
             </button>
           </li>
@@ -161,7 +161,7 @@ export function HistoryView({ project, sessionRunning, onResume, onGoToSession, 
       {selected && <>
         <header style={styles.readerHeader}>
           <div style={{ minWidth: 0 }}>
-            <h2 style={{ ...styles.title, ...styles.ellipsis }} title={selected.title}>{selected.title}</h2>
+            <h2 style={{ ...styles.title, ...styles.ellipsis }} title={cleanTitle(selected.title)}>{cleanTitle(selected.title)}</h2>
             <p style={styles.meta} data-testid="history-usage">{PROVIDER_LABEL[selected.provider]} · {transcript ? usageLine(transcript.usage) : 'Loading…'}
               {transcript && lastTurnLabel(transcript.turns, modifiedMs, now) && <span data-testid="history-last-turn"> · {lastTurnLabel(transcript.turns, modifiedMs, now)}</span>}
               {running && <span data-testid="history-running" style={styles.running}><span className="bs-pulse-dot" style={styles.runningDot} aria-hidden />running</span>}</p>
@@ -187,7 +187,7 @@ export function HistoryView({ project, sessionRunning, onResume, onGoToSession, 
           {transcript?.truncated && <p style={styles.note}>This session is large; the most recent part is shown.</p>}
           {folded > 0 && <button style={styles.quiet} onClick={() => setShowAll(true)}>Show {folded} earlier turn{folded === 1 ? '' : 's'}</button>}
           {transcript && (visible.length === 0 || (query && find.count === 0)) && <p style={styles.meta}>{query ? 'No turn matches that search.' : 'Nothing readable in this session yet.'}</p>}
-          {shown.map((turn, index) => <TurnView key={`${turn.at ?? ''}:${index}:${turn.role}`} turn={turn} pinned={pinned === index} onPin={() => pin(turn, index)} agentLabel={selected.provider === 'claude' ? 'Claude' : selected.provider === 'qwen' ? 'Qwen' : 'Codex'} highlight={find.words} onFork={canFork(selected.provider) ? () => { forkSession({ cwd: project.path, provider: selected.provider, sessionId: selected.id, showTerminal: true }) } : undefined} onOpenFile={file => { void openInEditor({ path: file }, { cwd: project.path }) }} />)}
+          <ChatThread turns={shown} firstIndex={offset} lazy={!query && shown.length > 30} renderTurn={(turn, index) => <TurnView turn={turn} pinned={pinned === index} onPin={() => pin(turn, index)} provider={selected.provider} agentLabel={selected.provider === 'claude' ? 'Claude' : selected.provider === 'qwen' ? 'Qwen' : selected.provider === 'gemini' ? 'Gemini' : 'Codex'} highlight={find.words} onFork={canFork(selected.provider) ? () => { forkSession({ cwd: project.path, provider: selected.provider, sessionId: selected.id, showTerminal: true }) } : undefined} onOpenFile={file => { void openInEditor({ path: file }, { cwd: project.path }) }} onOpenPath={(path, line, col) => { void openInEditor({ path, line, col }, { cwd: project.path }) }} />} />
         </div>
         </div>
       </>}

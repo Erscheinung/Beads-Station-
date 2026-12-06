@@ -11,12 +11,13 @@ async function mount() {
   // Their initial snapshots then see the same preferences after a DMG upgrade,
   // even when WebKit assigned the installed app a fresh localStorage origin.
   await hydrateDurableUserConfig()
-  const [{ default: App }, { InvokeErrorBoundary }, { AppCloseGuard }, { WhatsNew }, { NotificationPanel }] = await Promise.all([
+  const [{ default: App }, { InvokeErrorBoundary }, { AppCloseGuard }, { WhatsNew }, { NotificationPanel }, { TodoistDialog }] = await Promise.all([
     import("./App"),
     import("./lib/invokeErrorBoundary"),
     import("./components/AppCloseGuard"),
     import("./components/WhatsNew"),
     import("./components/NotificationPanel"),
+    import("./components/TodoistDialog"),
   ])
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
@@ -25,6 +26,7 @@ async function mount() {
         <AppCloseGuard />
         <WhatsNew />
         <NotificationPanel />
+        <TodoistDialog />
       </InvokeErrorBoundary>
     </React.StrictMode>,
   );

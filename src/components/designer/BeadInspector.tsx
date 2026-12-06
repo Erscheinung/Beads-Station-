@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { bdShow, type Issue } from '../../types/issue'
 import { classifyBead, type BeadRelations } from './beadMap'
 import { PRIORITY_LABEL, StatePill } from './beadPresentation'
+import { beadToDraft, openTodoistDraft, useTodoistPreferences } from '../../lib/todoist'
 
 /** Links from one bead to its neighbours, shared by the inspector and the request page. */
 export function BeadLinks({ issue, issues, relations, readyIds, onSelect }: {
@@ -51,6 +52,7 @@ export function BeadInspector({ repoPath, issue, issues, relations, readyIds, on
 }) {
   // The list carries a summary; notes and acceptance criteria come from `bd show`.
   const [detail, setDetail] = useState<Issue | null>(null)
+  const todoist = useTodoistPreferences()
   const id = issue?.id ?? null
   useEffect(() => {
     setDetail(null)
@@ -74,6 +76,7 @@ export function BeadInspector({ repoPath, issue, issues, relations, readyIds, on
     <div className="du-inspector__actions">
       <button className="du-btn du-btn--primary" onClick={() => onOpen(issue)}>Open</button>
       {onOpenSession && state !== 'closed' && <button className="du-btn" onClick={() => onOpenSession(issue)}>Live session</button>}
+      {todoist.enabled && <button className="du-btn" onClick={() => { openTodoistDraft(beadToDraft(full)) }}>Add to Todoist</button>}
     </div>
     {full.description && <section><h4>Description</h4><p className="du-prose">{full.description}</p></section>}
     {full.acceptance_criteria && <section><h4>Acceptance</h4><p className="du-prose">{full.acceptance_criteria}</p></section>}

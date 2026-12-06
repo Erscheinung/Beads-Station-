@@ -22,12 +22,14 @@ const DURABLE_EXACT_KEYS = new Set([
   'beads-station.view-themes.v1',
   'beads-station.match-system-theme.v1',
   'beads-station.theme-toggle.v1',
+  'beads-station.custom-themes.v1',
   'beads-station.skin',
   'beads-station.command-bindings.v1',
   'beads-station.recipe-bindings.v1',
   'beads-station.recipes.v1',
   'beads-station.session-preferences',
   'beads-station.notification-preferences',
+  'beads-station.charm-preferences',
   'beads-station.update-preferences',
   'beads-station.workspace-order.v1',
   'beads-station.workspaces.v2',
@@ -40,6 +42,7 @@ const DURABLE_EXACT_KEYS = new Set([
   'beads-station.beads-setup-dismissed.v1',
   'beads-station.ticket-links.v1',
   'beads-station.designer-right-rail.v1',
+  'beads-station.todoist-preferences',
 ])
 
 // Pinned items per workspace (bs.shelf.<workspace id>): references and text the user pinned, kept across updates.

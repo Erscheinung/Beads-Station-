@@ -48,6 +48,7 @@ function useGatewaySpend(): GatewaySpend | null {
   useEffect(() => {
     let alive = true
     const load = () => {
+      if (document.visibilityState !== 'visible') return
       invoke<GatewaySpend>('gateway_spending')
         .then(s => { if (alive) setSpend(s) })
         .catch(() => { if (alive) setSpend(null) })

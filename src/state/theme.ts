@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { type ThemePalette, applyPaletteToCSS, paletteAppearance } from '../lib/themeImport'
-import { BUNDLED_THEMES, DEFAULT_THEME_ID, DEFAULT_LIGHT_THEME_ID, DEFAULT_DARK_THEME_ID } from '../themes/index'
+import { BUNDLED_THEMES, DEFAULT_LIGHT_THEME_ID, DEFAULT_DARK_THEME_ID, DEFAULT_TERMINAL_THEME_ID, DEFAULT_DESIGNER_THEME_ID } from '../themes/index'
+import { initialViewThemes } from './themeDefaults'
 
 import { getSkin, subscribeSkin, type Skin } from './skin'
 import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
@@ -15,30 +16,43 @@ const MATCH_KEY = 'beads-station.match-system-theme.v1'
 /** "Match system appearance": follow prefers-color-scheme with a chosen light and dark theme. */
 export interface MatchSystem { enabled: boolean; light: string; dark: string }
 
-function loadPersisted(): Theme {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === 'light' ? 'light' : 'dark'
-  } catch {
-    return 'dark'
-  }
-}
+const CUSTOM_KEY = 'beads-station.custom-themes.v1'
+let preview: ThemePalette | null = null
 
-function loadPersistedPaletteId(): string {
-  try {
-    return localStorage.getItem(PALETTE_KEY) ?? DEFAULT_THEME_ID
-  } catch {
-    return DEFAULT_THEME_ID
-  }
-}
-
-const legacyId = loadPersisted() === 'light' ? DEFAULT_LIGHT_THEME_ID : loadPersistedPaletteId()
-const valid = (id: unknown): id is string => typeof id === 'string' && BUNDLED_THEMES.some(t => t.name === id)
-const initialId = valid(legacyId) ? legacyId : DEFAULT_THEME_ID
-let viewThemes: Record<Skin, string> = { terminal: initialId, designer: initialId }
+/**
+ * Themes picked from the full catalogue, saved as parsed palettes so startup
+ * never has to load the catalogue chunk. Bundled themes are never stored here.
+ */
+let customThemes: Record<string, ThemePalette> = {}
 try {
-  const saved = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}')
-  for (const skin of ['terminal', 'designer'] as const) if (valid(saved[skin])) viewThemes[skin] = saved[skin]
+  const saved = JSON.parse(localStorage.getItem(CUSTOM_KEY) || '{}')
+  for (const [id, p] of Object.entries(saved)) if (isStoredPalette(id, p)) customThemes[id] = p
 } catch { /* optional storage */ }
+
+function isStoredPalette(id: string, p: unknown): p is ThemePalette {
+  if (!p || typeof p !== 'object') return false
+  const o = p as Record<string, unknown>
+  return o.name === id && !BUNDLED_THEMES.some(t => t.name === id)
+    && ['background', 'foreground', 'cursor', 'accent', 'orange', 'red', 'green', 'blue', 'brightWhite'].every(k => typeof o[k] === 'string')
+}
+
+/** A bundled theme or a saved catalogue theme, by id. */
+export function findPalette(id: string | null | undefined): ThemePalette | undefined {
+  if (!id) return undefined
+  return BUNDLED_THEMES.find(t => t.name === id) ?? customThemes[id]
+}
+const valid = (id: unknown): id is string => typeof id === 'string' && findPalette(id) !== undefined
+
+function readJson(key: string): unknown {
+  try { return JSON.parse(localStorage.getItem(key) || '{}') } catch { return {} }
+}
+function readRaw(key: string): string | null {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+let viewThemes: Record<Skin, string> = initialViewThemes(
+  { view: readJson(VIEW_KEY), palette: readRaw(PALETTE_KEY), mode: readRaw(STORAGE_KEY) },
+  valid,
+)
 let matchSystem: MatchSystem = { enabled: false, light: DEFAULT_LIGHT_THEME_ID, dark: DEFAULT_DARK_THEME_ID }
 try {
   const saved = JSON.parse(localStorage.getItem(MATCH_KEY) || '{}')
@@ -48,7 +62,7 @@ try {
 } catch { /* optional storage */ }
 
 function themeAppearance(id: string): Theme {
-  const p = BUNDLED_THEMES.find(t => t.name === id)
+  const p = findPalette(id)
   return p ? paletteAppearance(p) : 'dark'
 }
 
@@ -98,9 +112,9 @@ try {
   /* noop */
 }
 
-// Apply persisted palette on load (non-default only — default matches stylesheet).
+// Always apply the effective palette on load: the stylesheet baseline is not any bundled theme.
 {
-  const p = BUNDLED_THEMES.find(t => t.name === paletteId)
+  const p = findPalette(paletteId)
   if (p) {
     try { applyPaletteToCSS(p) } catch { /* non-browser */ }
   }
@@ -108,6 +122,11 @@ try {
 
 export function useTheme(): Theme {
   return useSyncExternalStore(subscribeTheme, getSnapshot, getSnapshot)
+}
+
+/** The palette in use right now (a preview counts). Stable between changes. */
+export function useActivePalette(): ThemePalette | undefined {
+  return useSyncExternalStore(subscribeTheme, getActivePalette, getActivePalette)
 }
 
 export function useThemePaletteId(): string {
@@ -123,7 +142,51 @@ export function getThemePaletteId(): string {
 }
 
 export function getActivePalette(): ThemePalette | undefined {
-  return BUNDLED_THEMES.find(t => t.name === paletteId)
+  return preview ?? findPalette(paletteId)
+}
+
+/** The palette a pane draws with: its own theme when it has a usable one, otherwise the app's. */
+export function resolvePanePalette(paneThemeId: string | null | undefined): ThemePalette | undefined {
+  return findPalette(paneThemeId) ?? getActivePalette()
+}
+
+/** The default theme for a view, used by "Reset this view's theme". */
+export function defaultThemeFor(skin: Skin): string {
+  return skin === 'designer' ? DEFAULT_DESIGNER_THEME_ID : DEFAULT_TERMINAL_THEME_ID
+}
+
+/**
+ * Show a catalogue theme live without saving it. Pass null to go back to the chosen theme.
+ * Every terminal and the interface follow, because they all read `getActivePalette`.
+ */
+export function setThemePreview(p: ThemePalette | null): void {
+  preview = p
+  if (p) {
+    state = paletteAppearance(p)
+    try { applyPaletteToCSS(p) } catch { /* non-browser */ }
+    emit()
+  } else applyCurrentView()
+}
+
+/** Save a theme picked from the catalogue (or any palette not yet known) so it can be chosen and restored. */
+export function registerTheme(p: ThemePalette): void {
+  if (BUNDLED_THEMES.some(t => t.name === p.name) || customThemes[p.name]) return
+  customThemes = { ...customThemes, [p.name]: p }
+  try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(customThemes)) } catch { /* optional storage */ }
+  persistDurableUserConfigKey(CUSTOM_KEY)
+  emit()
+}
+
+export function getCustomThemes(): Record<string, ThemePalette> { return customThemes }
+export function useCustomThemes(): Record<string, ThemePalette> {
+  return useSyncExternalStore(subscribeTheme, getCustomThemes, getCustomThemes)
+}
+
+/** Register a catalogue palette and make it the theme of `skin`. */
+export function applyCatalogueTheme(p: ThemePalette, skin: Skin = getSkin()): void {
+  registerTheme(p)
+  preview = null
+  setThemePalette(p.name, skin)
 }
 
 export function setTheme(t: Theme): void {
@@ -200,16 +263,21 @@ export function useViewThemes(): Record<Skin, string> {
 }
 
 function applyCurrentView(): void {
+  preview = null
   paletteId = effectiveId(getSkin())
   state = themeAppearance(paletteId)
   try {
     // Keep legacy readers compatible; view-themes is authoritative on reload.
     localStorage.setItem(PALETTE_KEY, paletteId)
     localStorage.setItem(STORAGE_KEY, state)
+    // The legacy keys above would make the next launch read as an older install that
+    // wants one theme for both views, so the per-view choice is written alongside them.
+    localStorage.setItem(VIEW_KEY, JSON.stringify(viewThemes))
+    persistDurableUserConfigKey(VIEW_KEY)
     persistDurableUserConfigKey(PALETTE_KEY)
     persistDurableUserConfigKey(STORAGE_KEY)
   } catch { /* optional storage */ }
-  try { applyPaletteToCSS(BUNDLED_THEMES.find(t => t.name === paletteId)!) } catch { /* non-browser */ }
+  try { applyPaletteToCSS(findPalette(paletteId)!) } catch { /* non-browser */ }
   emit()
 }
 const releaseSkin = subscribeSkin(applyCurrentView)

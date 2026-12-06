@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { MarkdownText } from '../RenderItems'
+import { MarkdownText } from '../LazyMarkdown'
 import { filterNotes, listVault, notePath, prepareNote, readVaultNote, type VaultNote, type VaultNoteContent } from './vault'
 import { relativeTime } from './transcripts'
 

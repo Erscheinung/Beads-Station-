@@ -7,12 +7,11 @@
 // wrapper is promoted to position:absolute/inset:0 over the region while
 // siblings are visually hidden. Nothing unmounts.
 
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import './TerminalPanes.css'
 import { invoke } from '@tauri-apps/api/core'
 import { Terminal } from './Terminal'
 import { FindBar } from './FindBar'
-import { ClaudeChat } from './ClaudeChat'
 import { FileTree } from './FileTree'
 import { BrowserPane } from './BrowserPane'
 import { HeadlessAgentPane } from './HeadlessAgentView'
@@ -30,6 +29,7 @@ import {
   switchTab, reorderTab,
   typeIntoActiveShell,
   spawnBrowser,
+  paneThemeId,
   type Node,
   type Leaf,
 } from '../state/termPanes'
@@ -37,7 +37,7 @@ import { setFocused } from '../state/vim'
 import { observedProviderSession } from '../state/sessionPreferences'
 import { requestDestructiveAction, useClosingPaneId } from '../state/destructiveActions'
 import { clearPaneNotification, usePaneNotifications, type PaneNotification } from '../state/paneNotifications'
-import { runInTerminalSession, setSplitDragging } from '../lib/terminalSessions'
+import { paneCapturesMouse, runInTerminalSession, setSplitDragging } from '../lib/terminalSessions'
 import { configureHeadlessSplitHandlers, noteHeadlessSplitClosed } from '../state/headlessWatch'
 import { startPointerDrag, startPointerReorder } from '../lib/pointerDrag'
 import { PaneBoundary } from './PaneBoundary'
@@ -46,6 +46,11 @@ import { RestoredPane } from './RestoredPane'
 import { PaneTranscript } from './PaneTranscript'
 import { transcriptTarget, useTranscriptPane, toggleTranscript, setTranscriptRatio, setTranscriptOpen, MIN_TRANSCRIPT_RATIO, MAX_TRANSCRIPT_RATIO } from '../state/paneTranscript'
 import { RestoredChatPane } from './RestoredChatPane'
+import { PaneThemeContext, panePaletteStyle, useOwnPalette } from '../lib/paneTheme'
+import { openPaneThemeMenu } from '../state/paneThemeMenu'
+import { PaneThemeMenu } from './PaneThemeMenu'
+// Chat panes are rare; their markdown pipeline loads with the first one.
+const ClaudeChat = lazy(() => import('./ClaudeChat').then(module => ({ default: module.ClaudeChat })))
 
 function onSpawn(paneId: string, ptyId: number) {
   registerPty(paneId, ptyId)
@@ -117,11 +122,17 @@ function HeadlessPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
   const isClosing = leaf.paneId === ctx.closingPaneId
   const isZoomed = ctx.zoomed === leaf.paneId
   const hiddenByZoom = ctx.zoomed !== null && !isZoomed
+  // The watcher sits beside the pane it watches and wears that pane's theme.
+  const themeId = paneThemeId(leaf.headlessWatch!.parentPaneId) ?? leaf.theme ?? null
+  const ownPalette = useOwnPalette(themeId)
   return (
+    <PaneThemeContext.Provider value={themeId}>
     <div
+      data-pane-id={leaf.paneId}
       data-closing-pane={isClosing ? 'true' : undefined}
       onMouseDown={() => { focusPane(leaf.paneId); setFocused('terminal') }}
       style={{
+        ...panePaletteStyle(ownPalette),
         width: '100%',
         height: '100%',
         minWidth: 0,
@@ -138,6 +149,7 @@ function HeadlessPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
       {isClosing && <ClosingPaneOverlay />}
       <HeadlessAgentPane runId={leaf.headlessWatch!.runId} />
     </div>
+    </PaneThemeContext.Provider>
   )
 }
 
@@ -152,10 +164,19 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
   const target = transcriptTarget(leaf)
   const transcript = useTranscriptPane(paneId)
   const rowRef = useRef<HTMLDivElement>(null)
+  const ownPalette = useOwnPalette(leaf.theme)
   return (
+    <PaneThemeContext.Provider value={ownPalette ? leaf.theme ?? null : null}>
     <div
       ref={rowRef}
+      data-pane-id={paneId}
       data-closing-pane={isClosing ? 'true' : undefined}
+      data-pane-theme={ownPalette ? ownPalette.name : undefined}
+      onContextMenu={event => {
+        // A mouse-aware program (nvim, a TUI) owns right-click; Option+right-click still opens the menu there.
+        if (paneCapturesMouse(paneId) && !event.altKey) return
+        event.preventDefault(); focusPane(paneId); openPaneThemeMenu(paneId, event.clientX, event.clientY)
+      }}
       onMouseDown={() => {
         focusPane(paneId)
         setFocused('terminal')
@@ -172,6 +193,7 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
         zIndex: isZoomed ? 5 : undefined,
         display: 'flex',
         background: 'var(--bs-bg)',
+        ...panePaletteStyle(ownPalette),
         // A zoomed pane covers the whole region; siblings stay mounted but
         // hidden so their shells (and running processes) keep going.
         visibility: hiddenByZoom ? 'hidden' : 'visible',
@@ -184,7 +206,7 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
         // the active pane AND the terminal region holds vim focus.
         boxShadow: isClosing
           ? 'inset 0 0 0 2px var(--bs-red)'
-          : isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : undefined,
+          : isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : ownPalette ? 'inset 0 0 0 1px var(--bs-border)' : undefined,
       }}>
           {isClosing && <ClosingPaneOverlay />}
           {notification && <PaneNotificationChip notification={notification} />}
@@ -194,6 +216,7 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
           {leaf.restored ? <RestoredPane leaf={leaf} focused={isActive && ctx.termFocused} /> : <Terminal
             paneId={paneId}
             cwd={leaf.cwd}
+            theme={ownPalette ? leaf.theme : undefined}
             onSpawn={onSpawn}
             onScreen={onScreen}
             focused={isActive && ctx.termFocused}
@@ -220,6 +243,7 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
           </div>
       </>}
     </div>
+    </PaneThemeContext.Provider>
   )
 }
 
@@ -287,7 +311,7 @@ function AgentPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
         <button className="bs-pane-close" aria-label="Close agent pane" title="Stop this agent and close the pane" onClick={closeFocusedPane}><span className="codicon codicon-close" aria-hidden /></button>
       </div>
       <div style={{ flex: 1, minHeight: 0 }}>
-        {leaf.restored ? <RestoredChatPane leaf={leaf} provider={provider} observedId={observedId} focused={isActive && ctx.termFocused} /> : <ClaudeChat
+        {leaf.restored ? <RestoredChatPane leaf={leaf} provider={provider} observedId={observedId} focused={isActive && ctx.termFocused} /> : <Suspense fallback={null}><ClaudeChat
           projectId={a.projectId}
           bridgeId={a.bridgeId}
           cwd={leaf.cwd}
@@ -295,7 +319,7 @@ function AgentPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
           permissionMode={a.permissionMode}
           provider={provider}
           active={isActive && ctx.termFocused}
-        />}
+        /></Suspense>}
       </div>
     </div>
   )
@@ -499,6 +523,8 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
   const isSplit = tab.root.kind !== 'leaf'
   const hasRestore = canRestoreSplit()
   const hasMultipleTabs = tabs.length >= 2
+  const activeLeaf = leavesOf(tab.root).find(l => l.paneId === tab.activePaneId)
+  const activeIsShell = Boolean(activeLeaf && !activeLeaf.agent && !activeLeaf.fileNav && !activeLeaf.browser && !activeLeaf.headlessWatch)
   const ctx: RenderCtx = {
     activePaneId: tab.activePaneId,
     closingPaneId,
@@ -546,6 +572,12 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
           <button className="bs-pane-btn" onClick={() => { spawnBrowser(''); setFocused('terminal') }} title="Open a web page beside this pane">
             <span className="codicon codicon-globe" aria-hidden />
             <span>Browser</span>
+          </button>
+          <button className={`bs-pane-btn${activeIsShell ? '' : ' bs-pane-btn--quiet'}`} disabled={!activeIsShell} aria-label="Pane theme"
+            onClick={event => { const box = event.currentTarget.getBoundingClientRect(); openPaneThemeMenu(tab.activePaneId, box.left, box.bottom + 6) }}
+            title="Give this pane its own colour theme, or make it follow the app theme again">
+            <span className="codicon codicon-symbol-color" aria-hidden />
+            <span>Pane theme</span>
           </button>
         </div>
         <button className="bs-pane-btn bs-pane-btn--danger" onClick={closeFocusedPane} title="Close the focused pane and stop its shell or agent">
@@ -621,6 +653,7 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
       )}
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>{renderNode(tab.root, ctx)}</div>
       <FindBar />
+      <PaneThemeMenu />
     </div>
   )
 }

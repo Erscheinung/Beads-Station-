@@ -119,3 +119,29 @@ test('a restored chat pane shows its conversation from the transcript and starts
   await pane.getByRole('button', { name: 'Continue' }).click()
   await expect(page.locator('[data-restored-provider="agent802"]')).toHaveCount(0)
 })
+
+test('History draws a native chat: bubbles, folded injected context, tool pills, a clean title, and windows a long session', async ({ page }) => {
+  await openDesigner(page)
+  const turns = [
+    { role: 'user', at: '2026-12-05T09:00:00', blocks: [{ kind: 'text', text: 'This session is being continued from a previous conversation. Summary: ...' }], files: [], thinking: 0 },
+    { role: 'user', at: '2026-12-06T09:00:00', blocks: [{ kind: 'text', text: 'make the header **bold**' }], files: [], thinking: 0 },
+    { role: 'assistant', at: '2026-12-06T09:01:00', blocks: [
+      { kind: 'tool', name: 'Bash', summary: 'npm test', result: 'exit code 0' }, { kind: 'tool', name: 'Read', summary: 'a.ts', result: null }, { kind: 'tool', name: 'Edit', summary: 'a.ts', result: 'updated' },
+      { kind: 'text', text: '## Done\n\n```ts\nconst a = 1\n```' }], files: [], thinking: 1 },
+    ...Array.from({ length: 60 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', at: '2026-12-06T10:00:00', blocks: [{ kind: 'text', text: `filler ${i}\n\n${'line\n\n'.repeat(8)}` }], files: [], thinking: 0 })),
+  ]
+  await page.evaluate(([t]) => {
+    const w = window as any
+    w.__bsMockOverride = { ...(w.__bsMockOverride ?? {}), transcript_read: t }
+  }, [{ id: SESSION, provider: 'claude', truncated: false, usage: null, turns }] as const)
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await page.getByRole('button', { name: /Fix the header spacing/ }).click()
+  const scroll = page.getByTestId('history-scroll')
+  await expect(scroll).toContainText('filler 59')
+  await page.getByRole('button', { name: 'Top' }).click()
+  await expect(scroll.getByTestId('chat-meta').first()).toContainText('Continued from an earlier conversation')
+  await expect(scroll.getByTestId('chat-day')).toHaveCount(2)
+  await expect(scroll.locator('.bs-chat-bubble strong')).toHaveText('bold')
+  await expect(scroll.getByTestId('tool-run')).toContainText('3 tool calls')
+  await expect(scroll.locator('.bs-md-copy')).toHaveCount(1)
+})

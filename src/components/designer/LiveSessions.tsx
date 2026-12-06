@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { ProviderMark } from '../ProviderMark'
-import { TurnView } from './ConversationView'
+import { ChatThread, TurnView } from './ConversationView'
 import { isLive, type SessionNode, type SessionStatus } from './activity'
 import { useSessionTree } from './useSessionTree'
 import { readTranscript, relativeTime, requestHistoryFocus, type Transcript } from './transcripts'
@@ -96,7 +96,7 @@ function LiveTail({ project, node }: { project: { id: string; path: string }; no
     <div ref={scroller} style={styles.tailBody}>
       {!transcript && !error && <p style={styles.meta}>Reading…</p>}
       {transcript && turns.length === 0 && <p style={styles.meta}>Nothing readable yet.</p>}
-      {turns.map((turn, index) => <TurnView key={`${turn.at ?? ''}:${index}`} turn={turn} agentLabel={summary.provider === 'claude' ? 'Claude' : summary.provider === 'qwen' ? 'Qwen' : 'Codex'} />)}
+      <ChatThread turns={turns} renderTurn={turn => <TurnView turn={turn} provider={summary.provider} agentLabel={summary.provider === 'claude' ? 'Claude' : summary.provider === 'qwen' ? 'Qwen' : summary.provider === 'gemini' ? 'Gemini' : 'Codex'} />} />
     </div>
   </div>
 }

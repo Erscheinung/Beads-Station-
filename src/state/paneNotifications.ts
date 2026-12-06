@@ -14,6 +14,7 @@ import { getSkin, setSkin, subscribeSkin } from './skin'
 import { setFocused } from './vim'
 import { sendSystemNotification } from '../lib/systemNotifications'
 import { classifySoundEvent, requestSound } from '../lib/sounds'
+import { noteAgentEvent } from './charmSignals'
 
 export type PaneNotificationSource = 'bell' | 'osc' | 'quiet' | 'agent'
 
@@ -73,6 +74,8 @@ export function notifyPane(paneId: string, source: PaneNotificationSource, messa
   // not depend on the ring being enabled.
   const soundEvent = classifySoundEvent(source, message)
   requestSound(paneId, soundEvent, isAttended(paneId))
+  // The status-bar face and the cat react to this even for the pane being watched.
+  if (soundEvent !== 'subagent') noteAgentEvent(paneId, soundEvent === 'waiting' ? 'waiting' : /error/i.test(message) ? 'error' : 'done')
   // A subagent finishing is only worth a sound, not a ring on the pane.
   if (soundEvent === 'subagent' || !preferences.enabled || isAttended(paneId)) return
   const text = (message.trim() || DEFAULT_MESSAGE[source]).slice(0, MESSAGE_LIMIT)

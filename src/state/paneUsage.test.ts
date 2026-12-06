@@ -137,11 +137,58 @@ describe('status bar limits', () => {
   })
 
   it('marks a passed reset and an old reading as stale, and shows nothing when unknown', () => {
-    expect(limitsText(usage({ fiveHour: { usedPercent: 90, windowMinutes: 300, resetsAt: NOW - 10 }, weekly: { usedPercent: 50, windowMinutes: 10080, resetsAt: NOW + 999 } }), NOW)?.text).toMatch(/^5h reset · wk 50% · resets/)
-    expect(limitsText(usage({ fiveHour: { usedPercent: 90, windowMinutes: 300, resetsAt: NOW - 10 } }), NOW)).toEqual({ text: '5h reset', stale: true })
+    expect(limitsText(usage({ fiveHour: { usedPercent: 90, windowMinutes: 300, resetsAt: NOW - 10 }, weekly: { usedPercent: 50, windowMinutes: 10080, resetsAt: NOW + 999 } }), NOW)?.text).toMatch(/^5h reset since last reading · wk 50% · resets/)
+    expect(limitsText(usage({ fiveHour: { usedPercent: 90, windowMinutes: 300, resetsAt: NOW - 10 } }), NOW)).toEqual({ text: '5h reset since last reading', stale: true })
     expect(limitsText(usage({ weekly: { usedPercent: 50, windowMinutes: 10080, resetsAt: NOW + 999 }, limitsAt: (NOW - 3600) * 1000 }), NOW)?.stale).toBe(true)
     expect(limitsText(usage({}), NOW)).toBeNull()
     expect(limitsText(null, NOW)).toBeNull()
+  })
+})
+
+describe('stale limit readings (Code-r5t.2)', () => {
+  const five = (used: number, resetsAt = NOW + 3 * 3600) => ({ usedPercent: used, windowMinutes: 300, resetsAt })
+  const hhmm = (ms: number) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
+
+  it('dims a 20-minute-old reading and shows when it was read', () => {
+    const t0 = NOW * 1000
+    const r = limitsText(usage({ fiveHour: five(77), limitsAt: t0 }), NOW + 20 * 60)!
+    expect(r.stale).toBe(true)
+    expect(r.text).toContain('5h 77%')
+    expect(r.text).toContain(`as of ${hhmm(t0)}`)
+    expect(limitsText(usage({ fiveHour: five(77), limitsAt: t0 }), NOW + 60)).toMatchObject({ stale: false })
+    expect(limitsText(usage({ fiveHour: five(77), limitsAt: t0 }), NOW + 60)!.text).not.toContain('as of')
+  })
+
+  it('a newer reading from another pane wins, an older file reading does not replace it', () => {
+    vi.useFakeTimers(); vi.setSystemTime(NOW * 1000)
+    try {
+      const report = (used: number) => ({ provider: 'claude' as const, sessionId: null, contextPercent: 41, contextWindow: null, fiveHour: five(used), weekly: null })
+      notePaneAgent('a', 'claude'); notePaneAgent('b', 'claude')
+      applyStatuslineUsage('a', report(77))
+      vi.setSystemTime((NOW + 1200) * 1000)
+      applyStatuslineUsage('b', report(92))
+      expect(getPaneUsage('a')?.fiveHour?.usedPercent).toBe(92)
+      expect(getPaneUsage('a')?.limitsAt).toBe((NOW + 1200) * 1000)
+      // A file reading observed earlier than the pane's own must be ignored.
+      applyFileUsage('a', { provider: 'claude', sessionId: null, usage: null, subagents: 0, subagentUsage: null, contextTokens: null, contextWindow: null,
+        limits: { primary: five(50), secondary: null, observedAt: new Date(NOW * 1000).toISOString() } })
+      expect(getPaneUsage('a')?.fiveHour?.usedPercent).toBe(92)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a window past its reset is not shown as a percentage', () => {
+    const r = limitsText(usage({ fiveHour: five(77, NOW + 600), limitsAt: NOW * 1000 }), NOW + 1200)!
+    expect(r.text).toContain('5h reset since last reading')
+    expect(r.text).not.toContain('77%')
+    expect(r.stale).toBe(true)
+  })
+
+  it('the same treatment applies to Codex and Gemini', () => {
+    for (const provider of ['codex', 'gemini'] as const) {
+      const r = statusbarUsage(usage({ provider, fiveHour: five(40), limitsAt: NOW * 1000 }), NOW + 1200)!
+      expect(r.stale).toBe(true)
+      expect(r.text).toContain('as of')
+    }
   })
 })
 

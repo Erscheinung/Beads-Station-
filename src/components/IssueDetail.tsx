@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { bdShow, type Issue } from '../types/issue'
 import { BeadActions } from './BeadActions'
+import { beadToDraft, openTodoistDraft, useTodoistPreferences } from '../lib/todoist'
 
 interface Props {
   repoPath: string
@@ -32,6 +33,7 @@ interface OpenState {
 export function IssueDetail({ repoPath }: Props) {
   const [open, setOpen] = useState<OpenState | null>(null)
   const card = useRef<HTMLDivElement>(null)
+  const todoist = useTodoistPreferences()
   useEffect(() => { setOpen(null) }, [repoPath])
   useEffect(() => {
     if (!open) return
@@ -152,6 +154,7 @@ export function IssueDetail({ repoPath }: Props) {
               deps={open.issue.dependency_count} · dependents=
               {open.issue.dependent_count} · comments={open.issue.comment_count}
             </div>
+            {todoist.enabled && <button onClick={() => { openTodoistDraft(beadToDraft(open.issue!)) }}>Add to Todoist</button>}
             <BeadActions key={open.id} repoPath={repoPath} id={open.id} onChanged={() => setOpen(current => current ? { ...current, loading: true, error: null } : current)} />
           </div>
         )}

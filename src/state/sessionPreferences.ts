@@ -30,6 +30,8 @@ export interface SessionPreferences {
   journalPrompts: boolean
   /** Automatically watch headless child agents (codex exec, claude -p, agy -p) in a split/floating live viewer. */
   watchHeadlessAgents: boolean
+  /** Keep finished headless agents in the dock until dismissed (default: they clear a few seconds after exit). */
+  keepFinishedHeadless: boolean
   /**
    * Opt-in exception: automatically send the continue prompt when a 5-hour
    * session limit resets, capped at `autoContinueMaxTurns` per session.
@@ -66,6 +68,7 @@ const DEFAULTS: SessionPreferences = {
   handoffThreshold: 95,
   journalPrompts: true,
   watchHeadlessAgents: true,
+  keepFinishedHeadless: false,
   autoContinueAtReset: false,
   autoContinuePrompt: 'continue',
   autoContinueMaxTurns: 3,
@@ -90,6 +93,7 @@ function load(): SessionPreferences {
       handoffThreshold: typeof parsed.handoffThreshold === 'number' && Number.isFinite(parsed.handoffThreshold) ? Math.min(100, Math.max(0, Math.round(parsed.handoffThreshold))) : DEFAULTS.handoffThreshold,
       journalPrompts: parsed.journalPrompts !== false,
       watchHeadlessAgents: parsed.watchHeadlessAgents !== false,
+      keepFinishedHeadless: parsed.keepFinishedHeadless === true,
       autoContinueAtReset: parsed.autoContinueAtReset === true,
       autoContinuePrompt: typeof parsed.autoContinuePrompt === 'string' && parsed.autoContinuePrompt.trim() ? parsed.autoContinuePrompt : DEFAULTS.autoContinuePrompt,
       autoContinueMaxTurns: typeof parsed.autoContinueMaxTurns === 'number' && Number.isFinite(parsed.autoContinueMaxTurns) ? Math.min(20, Math.max(1, Math.round(parsed.autoContinueMaxTurns))) : DEFAULTS.autoContinueMaxTurns,
@@ -156,6 +160,10 @@ export function shouldJournalPrompts(): boolean {
 
 export function shouldWatchHeadlessAgents(): boolean {
   return state.watchHeadlessAgents
+}
+
+export function shouldKeepFinishedHeadless(): boolean {
+  return state.keepFinishedHeadless
 }
 
 export function autoContinueConfig(): { enabled: boolean; prompt: string; maxTurns: number } {

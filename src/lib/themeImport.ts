@@ -190,28 +190,34 @@ export function deriveChrome(p: ThemePalette): ChromeColors {
     orange: ensureContrast(p.orange, surfaces, 3),
   }
 }
+/** The interface custom properties a palette produces, by name. Used page-wide and per pane. */
+export function paletteCssVars(p: ThemePalette): Record<string, string> {
+  const c = deriveChrome(p)
+  return {
+    '--bs-bg': c.bg,
+    '--bs-bg-dark': c.bg,
+    '--bs-fg': c.fg,
+    '--bs-bg-elev': c.bgElev,
+    '--bs-bg-float': c.bgFloat,
+    '--bs-border': c.border,
+    '--bs-border-faint': c.borderFaint,
+    '--bs-fg-muted': c.fgMuted,
+    '--bs-fg-faint': c.fgFaint,
+    '--bs-red': p.red,
+    '--bs-green': p.green,
+    '--bs-yellow': p.yellow,
+    '--bs-cyan': p.cyan,
+    '--bs-magenta': p.magenta,
+    '--bs-purple': p.magenta,
+    '--bs-blue': c.accent,
+    '--bs-accent': c.accent,
+    'color-scheme': paletteAppearance(p),
+    '--bs-orange': c.orange,
+  }
+}
 export function applyPaletteToCSS(p: ThemePalette): void {
   const r = document.documentElement.style
-  const c = deriveChrome(p)
-  r.setProperty('--bs-bg',       c.bg)
-  r.setProperty('--bs-bg-dark',  c.bg)
-  r.setProperty('--bs-fg',       c.fg)
-  r.setProperty('--bs-bg-elev',  c.bgElev)
-  r.setProperty('--bs-bg-float', c.bgFloat)
-  r.setProperty('--bs-border',   c.border)
-  r.setProperty('--bs-border-faint', c.borderFaint)
-  r.setProperty('--bs-fg-muted', c.fgMuted)
-  r.setProperty('--bs-fg-faint', c.fgFaint)
-  r.setProperty('--bs-red',      p.red)
-  r.setProperty('--bs-green',    p.green)
-  r.setProperty('--bs-yellow',   p.yellow)
-  r.setProperty('--bs-cyan',     p.cyan)
-  r.setProperty('--bs-magenta',  p.magenta)
-  r.setProperty('--bs-purple',   p.magenta)
-  r.setProperty('--bs-blue',     c.accent)
-  r.setProperty('--bs-accent',   c.accent)
-  r.setProperty('color-scheme', paletteAppearance(p))
-  r.setProperty('--bs-orange',   c.orange)
+  for (const [name, value] of Object.entries(paletteCssVars(p))) r.setProperty(name, value)
 }
 
 /** Reset CSS custom properties to stylesheet defaults (empty string). */

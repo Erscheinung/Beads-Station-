@@ -66,7 +66,10 @@ export function TabBar({ projects, activeId, onSelect, onReorder, onOpen, onClos
     const el = strip.current
     if (el) setOverflowing(el.scrollWidth > el.clientWidth + 1)
   }
-  useLayoutEffect(measure, [projects, onClose, onOpen])
+  // Keyed on what changes the strip's content width, not on callback identities:
+  // the parent passes fresh handlers every render, and each run forces a layout.
+  const stripKey = projects.map(project => `${project.id}:${project.name}`).join('|') + (onClose ? '|x' : '') + (onOpen ? '|+' : '')
+  useLayoutEffect(measure, [stripKey])
   useEffect(() => {
     const el = strip.current
     if (!el || typeof ResizeObserver === 'undefined') return

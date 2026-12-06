@@ -7,10 +7,11 @@ import type { SearchAddon } from '@xterm/addon-search'
 import type { FindOptions } from './find'
 import { invoke } from '@tauri-apps/api/core'
 import { safeListen as listen } from './listenerRegistry'
-import { getActivePalette, subscribeTheme } from '../state/theme'
+import { resolvePanePalette, subscribeTheme } from '../state/theme'
 import { getTerminalAppearance, resolveCmdColor, subscribeTerminalAppearance } from '../state/terminalAppearance'
 import { matchedCommand } from '../state/commands'
 import { notifyPane } from '../state/paneNotifications'
+import { noteTerminalOutput } from '../state/charmSignals'
 import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
 import { findFilePaths, isOpenableWebUrl } from './terminalLinks'
 import { openInEditor } from './openInEditor'
@@ -315,6 +316,7 @@ export class TerminalSession {
   private replaying = false
   private unacknowledged = 0
   private ackTimer: ReturnType<typeof setTimeout> | null = null
+  /** Hash of the last saved screen: a 140 KB copy per pane only to detect redraws was the largest per-pane string. */
   private lastCheckpoint = ''
 
   constructor(
@@ -402,6 +404,11 @@ export class TerminalSession {
     // palette switch updates every live xterm, including those detached DOM
     // nodes, and repaints after WebKit moves the canvas.
     this.releases.push(subscribeTheme(() => {
+      // A parked session (another tab, the other view) is themed when it is
+      // attached again: re-theming every hidden xterm on each Terminal/Designer
+      // flip was the main cost of that switch, since the views default to
+      // different themes.
+      if (!this.attachedHost) return
       this.applyTheme()
       this.repaint()
       this.scheduleRepaint(this.attachment)
@@ -735,7 +742,7 @@ export class TerminalSession {
     const buffer = this.terminal.buffer.active
     const { lines, ansiLines } = serializeBufferWithAnsi(buffer, 200, 64 * 1024, 140 * 1024)
     // A redraw of the same screen is not worth another store write.
-    const fingerprint = ansiLines.join('\n')
+    const fingerprint = screenFingerprint(ansiLines)
     if (fingerprint !== this.lastCheckpoint) {
       this.lastCheckpoint = fingerprint
       this.onScreen(this.paneId, {
@@ -864,6 +871,7 @@ export class TerminalSession {
           else if (data) this.terminal.write(data, () => this.acknowledge(ack, event.payload.id))
           else this.acknowledge(ack, event.payload.id)
           this.sawOutput = true
+          noteTerminalOutput(this.paneId)
           this.noteOutput()
           this.flushStartupCommand()
         }
@@ -978,8 +986,19 @@ export class TerminalSession {
     this.lastBaseY = buffer.baseY
     this.lastViewportY = buffer.viewportY
   }
+  /** Theme id this pane was given, or null to follow the app theme. Set by the view before it attaches. */
+  private paneThemeId: string | null = null
+  setPaneTheme(id: string | null) {
+    if (id === this.paneThemeId) return
+    this.paneThemeId = id
+    if (!this.closed) this.applyTheme()
+  }
+  /** The palette object last handed to xterm; re-applying the same one costs a CSS injection and an atlas rebuild. */
+  private appliedPalette: object | null | undefined = undefined
   applyTheme() {
-    const palette = getActivePalette()
+    const palette = resolvePanePalette(this.paneThemeId)
+    if ((palette ?? null) === this.appliedPalette) return
+    this.appliedPalette = palette ?? null
     // Pass a fresh complete object. xterm compares option objects by identity;
     // cloning also prevents a renderer or an OSC color mutation from changing
     // the shared bundled palette used by the next session.
@@ -1193,6 +1212,18 @@ export function copyText(text: string) {
   navigator.clipboard.writeText(text).catch(fallback)
 }
 
+/** FNV-1a over every line plus the total length: enough to tell "same screen redrawn" from a change. */
+export function screenFingerprint(lines: readonly string[]): string {
+  let hash = 0x811c9dc5
+  let length = 0
+  for (const line of lines) {
+    length += line.length + 1
+    for (let i = 0; i < line.length; i++) { hash ^= line.charCodeAt(i); hash = Math.imul(hash, 0x01000193) }
+    hash ^= 10; hash = Math.imul(hash, 0x01000193)
+  }
+  return `${lines.length}:${length}:${(hash >>> 0).toString(36)}`
+}
+
 const sessions = new Map<string, TerminalSession>()
 export function getTerminalSession(
   paneId: string,
@@ -1203,6 +1234,12 @@ export function getTerminalSession(
   let session = sessions.get(paneId)
   if (!session) { session = new TerminalSession(paneId, cwd, onSpawn, onScreen); sessions.set(paneId, session) }
   return session
+}
+/** True while the program in this pane reports mouse events (nvim, htop, Claude Code): its right-click is its own. */
+export function paneCapturesMouse(paneId: string): boolean {
+  const session = sessions.get(paneId) as unknown as { terminal?: { modes?: { mouseTrackingMode?: string } } } | undefined
+  const mode = session?.terminal?.modes?.mouseTrackingMode ?? 'none'
+  return mode !== 'none'
 }
 /** The live session whose xterm screen contains `node`, if any. */
 export function terminalSessionForNode(node: Node): TerminalSession | null {
@@ -1231,6 +1268,21 @@ export function findTerminalSession(paneId: string): TerminalSession | undefined
 export function terminalSelection(paneId: string): string {
   const session = sessions.get(paneId)
   return session && session.terminal.hasSelection() ? session.terminal.getSelection() : ''
+}
+/**
+ * The last non-empty lines drawn in a pane, read-only (nothing is sent to the shell).
+ * The headless watcher shows these when a provider writes no log we can read.
+ */
+export function terminalTailLines(paneId: string, count = 6): string[] {
+  const session = sessions.get(paneId)
+  if (!session) return []
+  const buffer = session.terminal.buffer.active
+  const out: string[] = []
+  for (let y = buffer.length - 1; y >= 0 && out.length < count; y--) {
+    const text = buffer.getLine(y)?.translateToString(true).trimEnd()
+    if (text) out.unshift(text.length > 200 ? `${text.slice(0, 199)}…` : text)
+  }
+  return out
 }
 export function hasTerminalSession(paneId: string) {
   return sessions.has(paneId)

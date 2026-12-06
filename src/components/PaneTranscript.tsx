@@ -59,7 +59,7 @@ export function PaneTranscript({ paneId, cwd, cli, sessionId }: { paneId: string
         {error && !transcript && <p className="bs-restored__note" role="alert">{error}</p>}
         {transcript?.truncated && <p className="bs-restored__note">This session is large; the most recent part is shown.</p>}
         {transcript && turns.length === 0 && <p className="bs-restored__note">{query ? 'No turn matches that search.' : 'Nothing readable in this session yet.'}</p>}
-        {turns.map((turn, index) => <TurnView key={`${turn.at ?? ''}:${index}:${turn.role}`} turn={turn} agentLabel={label} highlight={find.words}
+        {turns.map((turn, index) => <TurnView key={`${turn.at ?? ''}:${index}:${turn.role}`} turn={turn} agentLabel={label} provider={cli} highlight={find.words}
           pinned={pinned === index} onPin={() => pin(turn, index)}
           onFork={canFork(cli) ? () => { forkSession({ cwd, provider: cli, sessionId }) } : undefined} />)}
       </div>

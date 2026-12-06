@@ -48,6 +48,8 @@ export interface Leaf {
   /** Names this pane's shell in the terminal host, so a later launch can
    *  attach to the same running process. Random; never derived from anything. */
   hostKey?: string
+  /** This pane's own theme id (bundled or saved catalogue theme). Absent => follows the app theme. */
+  theme?: string
   /**
    * RV2 — additive agent-pane payload. Absent/undefined => legacy shell leaf.
    * Present => this leaf hosts a Claude agent session (ClaudeChat) instead of
@@ -812,6 +814,30 @@ export function setPaneAgentCli(paneId: string, agentCli: AgentCli | null): void
     const next = update(project)
     if (next !== project) { PROJECTS.set(projectId, next); schedulePersist(); return }
   }
+}
+
+/** Give one pane its own theme, or null to follow the app theme again. Saved with the layout. */
+export function setPaneTheme(paneId: string, theme: string | null): void {
+  const update = (source: TermPanesState): TermPanesState => {
+    const tab = source.tabs.find(candidate => findLeaf(candidate.root, paneId))
+    if (!tab) return source
+    if ((findLeaf(tab.root, paneId)!.theme ?? null) === theme) return source
+    return replaceTab(source, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, leaf => ({ ...leaf, theme: theme ?? undefined })) })
+  }
+  const before = state
+  state = update(state)
+  if (state !== before) { emit(); return }
+  for (const [projectId, project] of PROJECTS) {
+    if (projectId === activeProjectId) continue
+    const next = update(project)
+    if (next !== project) { PROJECTS.set(projectId, next); schedulePersist(); return }
+  }
+}
+
+/** The theme a pane was given, or null when it follows the app. */
+export function paneThemeId(paneId: string): string | null {
+  const tab = state.tabs.find(candidate => findLeaf(candidate.root, paneId))
+  return (tab ? findLeaf(tab.root, paneId)?.theme : undefined) ?? null
 }
 
 /** Closed panes give up their kept shells, including ones never shown this launch. */

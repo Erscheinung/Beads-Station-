@@ -7,6 +7,16 @@
 
 import { useSyncExternalStore } from 'react'
 import { invoke } from '@tauri-apps/api/core'
+import { shouldKeepFinishedHeadless } from './sessionPreferences'
+import {
+  CPU_ACTIVE_WINDOW_MS,
+  EVENT_CAP,
+  capEvents,
+  msUntilAutoClear,
+  nextRunState,
+  type PolicyActivity,
+  type PolicyEvent,
+} from './headlessPolicy'
 
 export type HeadlessProvider = 'claude' | 'codex' | 'gemini'
 export type HeadlessDisplayMode = 'split' | 'floating' | 'minimized'
@@ -18,14 +28,12 @@ export interface HeadlessAgentInfo {
   commandSummary: string
   logPath: string | null
   sessionId: string | null
+  /** Process start (ms since epoch) from the backend; guards against a reused pid. */
+  startedAtMs?: number | null
+  commandLine?: string
 }
 
-export interface HeadlessEvent {
-  kind: 'text' | 'thinking' | 'tool' | 'result' | 'ansi' | 'status'
-  label?: string
-  text: string
-  at?: string
-}
+export type HeadlessEvent = PolicyEvent
 
 export interface HeadlessRun {
   /** Stable key per process instance: `pid:<pid>` */
@@ -46,15 +54,28 @@ export interface HeadlessRun {
   dismissed: boolean
   /** Pane id when docked into a split tab. */
   splitPaneId: string | null
+  startedAtMs: number | null
+  commandLine: string
+  /** Events that fell off the bounded buffer ("N earlier steps"). */
+  droppedEvents: number
+  lastEventAt: number | null
+  activity: PolicyActivity | null
+  lastCpuMs: number | null
+  cpuActiveAt: number | null
+  /** The user touched this run after it finished, so it will not auto-clear. */
+  pinned: boolean
 }
 
-const MAX_EVENTS_PER_RUN = 400
 const TAIL_INTERVAL_MS = 1200
+/** A pill nobody is looking at is read every Nth tick. */
+const HIDDEN_TICK_EVERY = 4
 
 let runs: HeadlessRun[] = []
 const listeners = new Set<() => void>()
 const pollTimers = new Map<string, ReturnType<typeof setInterval>>()
 const inFlight = new Set<string>()
+const clearTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const tickCounts = new Map<string, number>()
 let onAutoSplit: ((run: HeadlessRun) => string | null) | null = null
 let onCloseSplit: ((paneId: string) => void) | null = null
 
@@ -108,35 +129,74 @@ function stopPolling(id: string) {
     clearInterval(timer)
     pollTimers.delete(id)
   }
+  tickCounts.delete(id)
 }
 
-async function pollTail(id: string) {
+function cancelAutoClear(id: string) {
+  const timer = clearTimers.get(id)
+  if (timer !== undefined) {
+    clearTimeout(timer)
+    clearTimers.delete(id)
+  }
+}
+
+/** A finished run clears itself shortly after exit unless the user keeps finished agents or touched it. */
+function scheduleAutoClear(id: string) {
+  cancelAutoClear(id)
   const run = runs.find(r => r.id === id)
-  if (!run || !run.alive || inFlight.has(id)) return
+  if (!run) return
+  const wait = msUntilAutoClear(run, Date.now(), { keepFinished: shouldKeepFinishedHeadless() })
+  if (wait === null) return
+  clearTimers.set(id, setTimeout(() => {
+    clearTimers.delete(id)
+    const current = runs.find(r => r.id === id)
+    if (current && msUntilAutoClear(current, Date.now(), { keepFinished: shouldKeepFinishedHeadless() }) === 0) {
+      dismissHeadlessRun(id)
+    }
+  }, wait + 20))
+}
+
+async function pollTail(id: string, final = false) {
+  const run = runs.find(r => r.id === id)
+  if (!run || (!run.alive && !final) || inFlight.has(id)) return
   inFlight.add(id)
   try {
-    const chunk = await invoke<{ alive: boolean; offset: number; events: HeadlessEvent[]; logPath: string | null }>('headless_agent_tail', {
+    const chunk = await invoke<{ alive: boolean; offset: number; events: HeadlessEvent[]; logPath: string | null; activity?: PolicyActivity | null }>('headless_agent_tail', {
       pid: run.pid,
       logPath: run.logPath,
       provider: run.provider,
       cwd: run.cwd,
       offset: run.offset,
+      startedAtMs: run.startedAtMs,
+      // Process facts are only worth reading while there is nothing else to show.
+      wantActivity: run.events.length === 0,
     })
+    let finishedNow = false
     updateRun(id, current => {
-      const mergedEvents = chunk.events.length > 0
-        ? [...current.events, ...chunk.events].slice(-MAX_EVENTS_PER_RUN)
-        : current.events
-      const stillAlive = chunk.alive
+      const now = Date.now()
+      const state = nextRunState(current, chunk.alive, now)
+      finishedNow = current.alive && !state.alive
+      const merged = capEvents(current.events, chunk.events ?? [], EVENT_CAP)
+      const cpu = chunk.activity?.cpuMs ?? null
+      const grew = cpu !== null && current.lastCpuMs !== null && cpu > current.lastCpuMs
       return {
         ...current,
-        alive: stillAlive,
-        endedAt: !stillAlive && current.endedAt === null ? Date.now() : current.endedAt,
+        alive: state.alive,
+        endedAt: state.endedAt,
         offset: chunk.offset,
         logPath: chunk.logPath ?? current.logPath,
-        events: mergedEvents,
+        events: merged.events,
+        droppedEvents: current.droppedEvents + merged.dropped,
+        lastEventAt: chunk.events?.length ? now : current.lastEventAt,
+        activity: chunk.activity ?? current.activity,
+        lastCpuMs: cpu ?? current.lastCpuMs,
+        cpuActiveAt: grew ? now : (now - (current.cpuActiveAt ?? 0) > CPU_ACTIVE_WINDOW_MS ? null : current.cpuActiveAt),
       }
     })
-    if (!chunk.alive) stopPolling(id)
+    if (!chunk.alive) {
+      stopPolling(id)
+      if (finishedNow) scheduleAutoClear(id)
+    }
   } catch {
     // Mock IPC or temporary file unavailability — ignore until next tick.
   } finally {
@@ -147,7 +207,15 @@ async function pollTail(id: string) {
 function ensurePolling(id: string) {
   if (pollTimers.has(id)) return
   void pollTail(id)
-  pollTimers.set(id, setInterval(() => { void pollTail(id) }, TAIL_INTERVAL_MS))
+  pollTimers.set(id, setInterval(() => {
+    // Read less while nobody can see the run: a minimized pill or a hidden window.
+    const run = runs.find(r => r.id === id)
+    const tick = (tickCounts.get(id) ?? 0) + 1
+    tickCounts.set(id, tick)
+    const unseen = (typeof document !== 'undefined' && document.hidden) || run?.mode === 'minimized'
+    if (unseen && tick % HIDDEN_TICK_EVERY !== 0) return
+    void pollTail(id)
+  }, TAIL_INTERVAL_MS))
 }
 
 /**
@@ -158,11 +226,13 @@ function ensurePolling(id: string) {
 export function noteHeadlessAgents(parentPaneId: string, discovered: HeadlessAgentInfo[]): void {
   const livePids = new Set(discovered.map(d => d.pid))
   let mutated = false
+  const vanished: string[] = []
   let next = runs.map(run => {
     if (run.parentPaneId === parentPaneId && run.alive && !livePids.has(run.pid)) {
       stopPolling(run.id)
       mutated = true
-      return { ...run, alive: false, endedAt: run.endedAt ?? Date.now() }
+      vanished.push(run.id)
+      return { ...run, ...nextRunState(run, false, Date.now()) }
     }
     return run
   })
@@ -196,6 +266,14 @@ export function noteHeadlessAgents(parentPaneId: string, discovered: HeadlessAge
       mode: 'floating',
       dismissed: false,
       splitPaneId: null,
+      startedAtMs: item.startedAtMs ?? null,
+      commandLine: item.commandLine ?? item.commandSummary,
+      droppedEvents: 0,
+      lastEventAt: null,
+      activity: null,
+      lastCpuMs: null,
+      cpuActiveAt: null,
+      pinned: false,
     }
     next = [...next, run]
     newlyAdded.push(run)
@@ -205,6 +283,11 @@ export function noteHeadlessAgents(parentPaneId: string, discovered: HeadlessAge
   if (mutated) {
     runs = next
     emit()
+  }
+
+  // The process left the tree: read what it wrote last, then start the clear-out clock.
+  for (const id of vanished) {
+    void pollTail(id, true).finally(() => scheduleAutoClear(id))
   }
 
   for (const run of newlyAdded) {
@@ -220,6 +303,11 @@ export function noteHeadlessAgents(parentPaneId: string, discovered: HeadlessAge
 export function setHeadlessRunMode(id: string, mode: HeadlessDisplayMode): void {
   const run = runs.find(r => r.id === id)
   if (!run) return
+  // Opening or moving a finished run means the user wants to read it: stop the clear-out clock.
+  if (!run.alive) {
+    cancelAutoClear(id)
+    updateRun(id, r => (r.pinned ? r : { ...r, pinned: true }))
+  }
   if (mode === 'split') {
     const splitPaneId = run.splitPaneId ?? (onAutoSplit?.(run) ?? null)
     updateRun(id, r => ({ ...r, mode: splitPaneId ? 'split' : 'floating', splitPaneId, dismissed: false }))
@@ -248,12 +336,19 @@ export function dismissHeadlessRun(id: string): void {
   if (!run) return
   if (run.splitPaneId) onCloseSplit?.(run.splitPaneId)
   stopPolling(id)
+  cancelAutoClear(id)
   runs = runs.filter(r => r.id !== id)
   emit()
 }
 
+/** Dismiss every finished run from the dock ("Clear finished"). Docked splits are closed too. */
+export function clearFinishedHeadlessRuns(): void {
+  for (const run of runs.filter(r => !r.alive)) dismissHeadlessRun(run.id)
+}
+
 export function __resetHeadlessWatchForTest(): void {
   for (const id of [...pollTimers.keys()]) stopPolling(id)
+  for (const id of [...clearTimers.keys()]) cancelAutoClear(id)
   inFlight.clear()
   runs = []
   onAutoSplit = null
