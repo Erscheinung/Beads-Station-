@@ -3,7 +3,7 @@
 A local macOS workspace for terminals, Neovim/LazyVim, tickets, and coding agents, built with Tauri 2, Rust, React, and xterm. The conductor and designer workspace are evolving toward a shared request → implementation → review workflow.
 
 
-> **Early preview — v0.2.4.** The Developer workspace is usable for local evaluation on macOS (with CI builds for Windows and Linux AppImage). The Designer Desk and v0.2.4 additions are covered by automated unit, Rust, and Chromium browser tests; packaged-app checks are listed in `docs/roadmap-0.2/prompts/HANDS-ON-0.2.4.md`.
+> **Early preview — v0.2.5.** The Developer workspace is usable for local evaluation on macOS (with CI builds for Windows and Linux AppImage). The Designer Desk and v0.2.5 additions are covered by automated unit, Rust, and Chromium browser tests; packaged-app checks are listed in `docs/roadmap-0.2/prompts/HANDS-ON-0.2.5.md`.
 
 ## Preview
 
