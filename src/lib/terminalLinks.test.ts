@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editorOpenCommand, findFilePaths, findMarkdownPaths, isOpenableWebUrl, isViEditor, markdownDirectory, resolveLinkedPath, viEditKeys } from './terminalLinks'
+import { editorOpenCommand, findFilePaths, findMarkdownPaths, findMediaPaths, mediaKind, isOpenableWebUrl, isViEditor, markdownDirectory, resolveLinkedPath, viEditKeys } from './terminalLinks'
 
 describe('isOpenableWebUrl', () => {
   it('accepts http and https only', () => {
@@ -91,5 +91,31 @@ describe('viEditKeys', () => {
   it('leaves any mode first, escapes the name for the command line, and never ends without Enter', () => {
     expect(viEditKeys('/p/a.ts', 12, 5)).toBe('\x1b:edit +12 /p/a.ts\r5|')
     expect(viEditKeys('/p/my notes/a%b.md')).toBe('\x1b:edit /p/my\\ notes/a\\%b.md\r')
+  })
+})
+
+describe('media links', () => {
+  it('finds images and videos, relative and absolute', () => {
+    const line = 'saved shots/demo.png and ./a/b.JPG, ../c.mov /tmp/x.webm ~/pics/d.svg'
+    expect(findMediaPaths(line).map(m => m.path)).toEqual(['shots/demo.png', './a/b.JPG', '../c.mov', '/tmp/x.webm', '~/pics/d.svg'])
+  })
+  it('drops trailing punctuation and keeps a line suffix out of the path', () => {
+    const [a] = findMediaPaths('wrote shots/demo.png.')
+    expect(a.path).toBe('shots/demo.png')
+    const [b] = findMediaPaths('see shots/demo.png:12')
+    expect(b.path).toBe('shots/demo.png')
+    expect(b.line).toBe(12)
+  })
+  it('skips URLs and non-media files; bare image names count', () => {
+    expect(findMediaPaths('https://example.com/a/pic.png')).toEqual([])
+    expect(findMediaPaths('src/main.ts notes.md')).toEqual([])
+    expect(findMediaPaths('e.g example.com v0.2')).toEqual([])
+    expect(findMediaPaths('pic.png').map(m => m.path)).toEqual(['pic.png'])
+  })
+  it('classifies by ending', () => {
+    expect(mediaKind('a/b.HEIC')).toBe('image')
+    expect(mediaKind('a/b.m4v')).toBe('video')
+    expect(mediaKind('a/b.rs')).toBeNull()
+    expect(mediaKind('png')).toBeNull()
   })
 })

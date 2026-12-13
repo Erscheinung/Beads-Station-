@@ -7,6 +7,15 @@ import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 export const LAST_SEEN_VERSION_KEY = 'beads-station.last-seen-version'
 
 export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
+  '0.2.6': [
+    'A new icon: a prompt chevron strung from beads, with an amber cursor.',
+    'Text rewraps while you drag a split, not only when you let go. The shell still hears only the final size, so Claude and Codex do not reprint.',
+    'Cmd+click an image or video path in a terminal, the Explorer or the Session changes to peek at it over the pane: zoom, pan, play, then Open in Preview, Quick Look or Reveal in Finder.',
+    'Headless agents read better: what the agent is doing right now, files read and edited, tool calls folded into steps, and a Result card at the end. An exit without a result is never shown as success.',
+    'The cat faces where it walks, climbs split seams to sit on top of a pane, watches you type, startles when a pane splits, yawns, pounces and chases its tail. Seven new idle scenes, and an option to keep them off the pane you were reading.',
+    'Designer: a Needs Your Eye inbox, grouped views, a right rail that folds away on wide views, Gemini in Session with one Run Bar, a unified or split diff viewer, and quick capture with Cmd Shift N.',
+    'Settings has a search that jumps to the right section, grouped sections and Reset this section. In Cmd+K, commands and Settings always come before files, tabs and conversations.',
+  ],
   '0.2.5': [
     'Headless agents you start from Claude, Codex or Gemini now show their work as it happens: an ordered step strip, a live "now" line, tool results with exit codes and edit diffs. Gemini -p runs are found, and runs with no log say so and show process activity.',
     'Finished headless agents clear themselves after a few seconds. Flick a pill away or press its x, and several pills fold into one stack instead of covering the terminal.',

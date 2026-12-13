@@ -99,3 +99,26 @@ test('fullscreen terminal focus is discoverable and executable from Commands', a
   await page.getByText('Fullscreen terminal focus', { exact: true }).click()
   await expect(page.locator('[data-terminal-focus]')).toHaveAttribute('data-terminal-focus', 'false')
 })
+
+test('commands and Settings rank above workspaces, tabs and conversations', async ({ page }) => {
+  await boot(page)
+  await page.keyboard.press('Meta+k')
+  const input = page.getByPlaceholder(/Search commands/)
+  await input.fill('terminal')
+  // The first group shown is a top-tier one, whatever else also matches.
+  const firstHeading = page.locator('[cmdk-group]:not([hidden]) [cmdk-group-heading]').first()
+  await expect(firstHeading).toHaveText(/^(Commands|Settings)$/)
+  await input.fill('cat')
+  // Every visible top-tier item (Commands, Settings) comes before any other group's items.
+  await expect.poll(() => page.evaluate(() => {
+    const groups = [...document.querySelectorAll('[cmdk-group]:not([hidden])')]
+      .filter(group => group.querySelector('[cmdk-item]'))
+      .map(group => group.querySelector('[cmdk-group-heading]')?.textContent ?? '')
+    const firstOther = groups.findIndex(name => name !== 'Commands' && name !== 'Settings')
+    return firstOther === -1 || groups.slice(firstOther).every(name => name !== 'Commands' && name !== 'Settings')
+  })).toBe(true)
+  const charm = page.locator('[cmdk-item]', { hasText: 'Settings: Charm' })
+  await expect(charm).toBeVisible()
+  await charm.click()
+  await expect(page.getByLabel('Walking cat')).toBeVisible()
+})

@@ -11,7 +11,10 @@ import { Terminal } from '../Terminal'
 import { SessionUsageChip } from '../SessionUsageChip'
 import { disposeTerminalSession, hasTerminalSession, pasteIntoTerminalSession, runInTerminalSession } from '../../lib/terminalSessions'
 import { agentStartCommand } from '../../state/agentHooks'
+import { ProviderMarkPath, type ProviderMarkId } from '../ProviderMark'
 import { openInEditor } from '../../lib/openInEditor'
+import { mediaKind } from '../../lib/terminalLinks'
+import { peekTerminalPath } from '../../state/mediaPeek'
 import { openDesignerView } from '../../state/designerNav'
 import { setFocused } from '../../state/vim'
 import { setInsert } from '../../state/termPanes'
@@ -21,9 +24,26 @@ import { approveArtifact, captureArtifact, requestArtifactChanges, useArtifactRe
 import { submitSessionAttempt } from './nativeRuns'
 import { bdCloseIssue } from '../../types/issue'
 import { fileChanges, formatBytes, ticketPrompt, type FileChange } from './sessionChanges'
+import { DiffViewer } from './DiffViewer'
+import { addShelfItem } from './shelf'
 
-type SessionKind = 'claude' | 'codex' | 'shell'
-const KIND_LABEL: Record<SessionKind, string> = { claude: 'Claude Code', codex: 'Codex', shell: 'Shell' }
+export type SessionKind = 'claude' | 'codex' | 'gemini' | 'shell'
+export const SESSION_KINDS: readonly SessionKind[] = ['claude', 'codex', 'gemini', 'shell']
+const KIND_LABEL: Record<SessionKind, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', shell: 'Shell' }
+const KIND_GLYPH_COLOR: Partial<Record<SessionKind, string>> = {
+  claude: 'var(--bs-orange)',
+  codex: 'var(--bs-green)',
+  gemini: 'var(--bs-blue)',
+}
+
+function SessionKindIcon({ kind, onPrimary = false }: { kind: SessionKind; onPrimary?: boolean }) {
+  if (kind === 'shell') return <span className="codicon codicon-terminal" aria-hidden style={{ fontSize: 13 }} />
+  return (
+    <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden style={{ flexShrink: 0, color: onPrimary ? 'currentColor' : KIND_GLYPH_COLOR[kind] }}>
+      <ProviderMarkPath id={kind as ProviderMarkId} />
+    </svg>
+  )
+}
 
 // A new shell runs its command once it has printed a prompt. Keyed by pane so
 // a StrictMode remount cannot run it twice.
@@ -102,6 +122,8 @@ export function SessionView({ project, issue, onClearIssue }: {
   const paneId = designerSessionPaneId(project.id)
   const [running, setRunning] = useState(() => hasTerminalSession(paneId))
   const [open, setOpen] = useState<string | null>(null)
+  const [copiedPath, setCopiedPath] = useState<string | null>(null)
+  const [pinnedPath, setPinnedPath] = useState<string | null>(null)
   const { changes, error, refresh } = useWorkspaceChanges(project.path, running)
   const [work, setWorkState] = useState<SessionWork | null>(() => sessionWork.get(project.id) ?? null)
   const setWork = (next: SessionWork | null) => {
@@ -171,8 +193,9 @@ export function SessionView({ project, issue, onClearIssue }: {
           {running
             ? <button style={styles.primary} onClick={() => { if (pasteIntoTerminalSession(paneId, ticketPrompt(issue))) { workOn(issue); onClearIssue(); typeHere() } }}>Paste ticket into session</button>
             : <>
-              <button style={styles.primary} onClick={() => start('claude', true)}>Start Claude Code on it</button>
-              <button style={styles.quiet} onClick={() => start('codex', true)}>Start Codex on it</button>
+              <button style={styles.primary} onClick={() => start('claude', true)}><SessionKindIcon kind="claude" onPrimary /> Start Claude Code on it</button>
+              <button style={styles.quiet} onClick={() => start('codex', true)}><SessionKindIcon kind="codex" /> Start Codex on it</button>
+              <button style={styles.quiet} onClick={() => start('gemini', true)}><SessionKindIcon kind="gemini" /> Start Gemini on it</button>
             </>}
           <button style={styles.quiet} onClick={onClearIssue}>Dismiss</button>
         </div>
@@ -192,8 +215,11 @@ export function SessionView({ project, issue, onClearIssue }: {
           <p style={styles.meta}>Start a session in {project.name}. The real CLI runs here, with your own login. Nothing runs until you choose.</p>
           <p style={styles.meta}>To pick up an earlier conversation instead, open <button style={{ border: 'none', background: 'transparent', padding: 0, font: 'inherit', color: 'var(--bs-orange)', textDecoration: 'underline', cursor: 'pointer' }} onClick={() => openDesignerView('history')}>History</button> and press “Resume in Session”.</p>
           <div style={styles.actions}>
-            {(['claude', 'codex', 'shell'] as const).map(kind =>
-              <button key={kind} style={kind === 'claude' ? styles.primary : styles.quiet} onClick={() => start(kind, false)}>{kind === 'shell' ? 'Plain shell' : `Start ${KIND_LABEL[kind]}`}</button>)}
+            {SESSION_KINDS.map(kind =>
+              <button key={kind} style={kind === 'claude' ? styles.primary : styles.quiet} onClick={() => start(kind, false)}>
+                <SessionKindIcon kind={kind} onPrimary={kind === 'claude'} />
+                {kind === 'shell' ? 'Plain shell' : `Start ${KIND_LABEL[kind]}`}
+              </button>)}
           </div>
         </div>}
     </section>
@@ -209,17 +235,62 @@ export function SessionView({ project, issue, onClearIssue }: {
       {error && <p role="alert" style={{ ...styles.meta, color: 'var(--bs-red)' }}>{error}</p>}
       <ul style={styles.files}>
         {(changes ?? []).map(change => <li key={change.path}>
-          <button style={styles.file} aria-expanded={open === change.path} onClick={() => setOpen(current => current === change.path ? null : change.path)}>
+          <button style={styles.file} aria-expanded={open === change.path} onClick={() => { if (change.kind !== 'gone' && mediaKind(change.path)) void peekTerminalPath(change.path, { cwd: project.path }); else setOpen(current => current === change.path ? null : change.path) }}>
             <span style={{ ...styles.kind, color: KIND_COLOR[change.kind] }}>{change.kind}</span>
             <span style={styles.path} title={change.path}>{change.path}</span>
             {change.binary
               ? <span style={styles.counts} data-testid="binary-file">binary file · {formatBytes(change.size)}</span>
               : <span style={styles.counts}><span style={{ color: 'var(--bs-green)' }}>+{change.added}</span> <span style={{ color: 'var(--bs-red)' }}>−{change.removed}</span></span>}
           </button>
-          {open === change.path && <>
-            {change.kind !== 'gone' && !change.binary && <button style={{ ...styles.quiet, margin: '6px 0', fontSize: 12, padding: '4px 9px' }} title="Opens the file in your editor in a Terminal pane (Settings → Sessions → Editor command)" onClick={() => { void openInEditor({ path: change.path }, { cwd: project.path }) }}>Open in editor</button>}
-            <pre style={styles.diff}>{change.binary ? `Binary file (${formatBytes(change.size)}). No text preview.` : change.diff ?? change.content ?? 'No preview for this file.'}</pre>
-          </>}
+          {open === change.path && (
+            <DiffViewer
+              diff={change.diff}
+              content={change.content}
+              path={change.path}
+              workspacePath={project.path}
+              binary={change.binary}
+              size={change.size}
+              actions={
+                <>
+                  {change.kind !== 'gone' && !change.binary && (
+                    <button
+                      type="button"
+                      className="du-diff__action"
+                      title="Opens the file in your editor in a Terminal pane (Settings → Sessions → Editor command)"
+                      onClick={() => { void openInEditor({ path: change.path }, { cwd: project.path }) }}
+                    >
+                      Open in editor
+                    </button>
+                  )}
+                  {!change.binary && (change.diff || change.content) && (
+                    <button
+                      type="button"
+                      className="du-diff__action"
+                      onClick={() => {
+                        const text = change.diff ?? change.content ?? ''
+                        void navigator.clipboard?.writeText(text).catch(() => {})
+                        setCopiedPath(change.path)
+                        setTimeout(() => setCopiedPath(c => (c === change.path ? null : c)), 1500)
+                      }}
+                    >
+                      {copiedPath === change.path ? 'Copied' : 'Copy diff'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="du-diff__action"
+                    onClick={() => {
+                      addShelfItem(project.id, { kind: 'file', value: change.path, source: 'Session' })
+                      setPinnedPath(change.path)
+                      setTimeout(() => setPinnedPath(p => (p === change.path ? null : p)), 1500)
+                    }}
+                  >
+                    {pinnedPath === change.path ? 'Pinned' : 'Pin file'}
+                  </button>
+                </>
+              }
+            />
+          )}
         </li>)}
       </ul>
       <SnapshotTimeline workspace={project.path} />
@@ -315,8 +386,8 @@ const styles: Record<string, React.CSSProperties> = {
   ticket: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '10px 12px', border: '1px solid var(--bs-border)', borderRadius: 10, background: 'var(--bs-bg)' },
   ticketTitle: { margin: '2px 0 0', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   actions: { display: 'flex', gap: 8, flexWrap: 'wrap' },
-  primary: { padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: '#fff', fontWeight: 600, cursor: 'pointer' },
-  quiet: { padding: '7px 12px', borderRadius: 8, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)', cursor: 'pointer' },
+  primary: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: '#fff', fontWeight: 600, cursor: 'pointer' },
+  quiet: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)', cursor: 'pointer' },
   // The terminal keeps its own dark palette; the frame gives it a paper edge.
   terminal: { flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', borderRadius: 10, border: '1px solid var(--bs-border)', background: 'var(--bs-terminal-bg, #1f2335)' },
   terminalFill: { position: 'absolute', inset: 6 },

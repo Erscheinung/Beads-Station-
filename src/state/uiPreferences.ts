@@ -41,3 +41,4 @@ export function setBeadsView(view: BeadsView) {
   }
 }
 export function toggleSidebarPreference() { setUiPreferences({ sidebarCollapsed: !state.sidebarCollapsed }) }
+export function resetUiPreferences() { state = { ...DEFAULTS }; emit() }

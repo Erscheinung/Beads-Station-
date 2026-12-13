@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSettingsOpen } from '../state/settings'
-import { Command } from 'cmdk'
+import { Command, defaultFilter } from 'cmdk'
+import { SETTINGS_SECTIONS, SECTION_KEYWORDS } from './settingsSearch'
 import { usePalette, closePalette, openPalette } from '../state/palette'
 import { useProjects } from '../state/projects'
 import { useBdSnapshot } from '../lib/bdCache'
@@ -34,6 +35,7 @@ import { stepInterfaceScale } from '../state/uiCustomization'
 import { AgentConfigExplorer, openAgentConfig } from './AgentConfigExplorer'
 import { SessionSearch, openSessionSearch } from './SessionSearch'
 import { pinSelectionNow } from '../lib/pinSelection'
+import { NewRequestModal, openNewRequestModal } from './designer/NewRequestModal'
 // Settings is the largest single component; it loads on first open and then stays mounted so its section and search survive.
 const SettingsPanel = lazy(() => import('./SettingsPanel').then(module => ({ default: module.SettingsPanel })))
 function LazySettingsPanel() {
@@ -55,6 +57,22 @@ function LazySettingsPanel() {
 // repo, so App mounts it inside the shell where `active` is known.
 
 type View = 'root' | 'projects' | 'ready' | 'grep' | 'newIssue' | 'themes' | 'layout' | 'external'
+
+// Commands, their shortcuts and Settings always rank above workspaces, tabs,
+// conversations and the rest: cmdk orders groups by their best item, so a
+// conversation title could otherwise outrank the command you were typing.
+const TOP_TIER = '\u0001'
+function paletteFilter(value: string, search: string, keywords?: string[]): number {
+  const top = value.startsWith(TOP_TIER)
+  const text = top ? value.slice(1) : value
+  const score = defaultFilter(text, search, keywords)
+  if (score <= 0) return 0
+  // A word that starts with what was typed beats letters scattered through a label.
+  const query = search.trim().toLowerCase()
+  const words = `${text} ${(keywords ?? []).join(' ')}`.toLowerCase().split(/[^a-z0-9]+/)
+  const bonus = query && words.some(word => word.startsWith(query)) ? 0.5 : 0
+  return (top ? 2 : 0) + score + bonus
+}
 
 export function CommandPalette({ repoPath }: { repoPath: string }) {
   const { open } = usePalette()
@@ -215,6 +233,7 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
     switch (id) {
       case 'palette': openPalette(); break
       case 'settings': openSettings(); break
+      case 'quickRequest': openNewRequestModal(); break
       case 'workspace': window.dispatchEvent(new Event('workspace:open')); break
       case 'toggleTheme': onToggleTheme(); break
       case 'designer': onSwitchToDesigner(); break
@@ -287,11 +306,13 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
   return (
     <>
     <LazySettingsPanel />
+    <NewRequestModal repoPath={repoPath} />
     <ShortcutSheet />
     <AgentConfigExplorer />
     <SessionSearch />
     <Command.Dialog
       open={open}
+      filter={paletteFilter}
       onOpenChange={onOpenChange}
       label="Command palette"
       className="bs-palette"
@@ -328,8 +349,17 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
             {view === 'root' && (
               <Command.Group heading="Commands">
                 {COMMANDS.filter(c => c.id !== 'palette').map(c => (
-                  <Command.Item key={c.id} value={c.label} disabled={'repo' in c && c.repo && !repoPath} onSelect={() => execute(c.id)}>
+                  <Command.Item key={c.id} value={`${TOP_TIER}${c.label}`} keywords={[c.id]} disabled={'repo' in c && c.repo && !repoPath} onSelect={() => execute(c.id)}>
                     <span>{c.label}</span><kbd>{bindings[c.id] ? shortcutLabel(bindings[c.id]) : '—'}</kbd>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
+            {view === 'root' && (
+              <Command.Group heading="Settings">
+                {SETTINGS_SECTIONS.map(section => (
+                  <Command.Item key={`settings-${section}`} value={`${TOP_TIER}Settings: ${section}`} keywords={SECTION_KEYWORDS[section].split(' ')} onSelect={() => { dismiss(); openSettings(section) }}>
+                    <span>Settings: {section}</span>
                   </Command.Item>
                 ))}
               </Command.Group>

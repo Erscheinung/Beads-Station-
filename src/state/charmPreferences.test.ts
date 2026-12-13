@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { charmEnabled, DEFAULT_CHARM, normalizeCharm } from './charmPreferences'
+import { charmEnabled, DEFAULT_CHARM, normalizeCharm, SCENE_IDS, SCENE_LABEL } from './charmPreferences'
 
 describe('charm preferences', () => {
   it('defaults: cat, mascot and idle scenes on, master off', () => {
@@ -28,5 +28,16 @@ describe('charm preferences', () => {
       expect(charmEnabled('idle', DEFAULT_CHARM)).toBe(false)
       expect(charmEnabled('mascot', DEFAULT_CHARM)).toBe(true)
     } finally { window.matchMedia = original }
+  })
+  it('idle area defaults to the full window and migrates unknown values', () => {
+    expect(DEFAULT_CHARM.idleArea).toBe('full')
+    expect(normalizeCharm({}).idleArea).toBe('full')
+    expect(normalizeCharm({ idleArea: 'empty' }).idleArea).toBe('empty')
+    expect(normalizeCharm({ idleArea: 'sideways' }).idleArea).toBe('full')
+  })
+  it('old saved scene ids keep working and a removed one falls back to rotate', () => {
+    for (const id of ['aquarium', 'rain', 'stars', 'bonsai'] as const) expect(normalizeCharm({ scene: id }).scene).toBe(id)
+    expect(normalizeCharm({ scene: 'tetris' }).scene).toBe('rotate')
+    for (const id of SCENE_IDS) { expect(normalizeCharm({ scene: id }).scene).toBe(id); expect(SCENE_LABEL[id].length).toBeGreaterThan(0) }
   })
 })

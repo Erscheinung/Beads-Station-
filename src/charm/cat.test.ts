@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityCat, CAT_DEFAULTS, catConfig, createCat, dragCat, dropCat, isMoving, nextWake, notifyCat, petCat, tickCat, type CatState } from './cat'
+import { activityCat, activityWeights, CAT_DEFAULTS, catConfig, createCat, dragCat, dropCat, isAloft, isMoving, nextWake, notifyCat, pickActivity, petCat, startleCat, tickCat, typingCat, type CatState, type CatWorld } from './cat'
 import { seededRng } from './rng'
 
 const cfg = CAT_DEFAULTS
@@ -34,16 +34,29 @@ describe('cat schedule', () => {
     expect(cat.nextVisitAt).toBeGreaterThan(start + 3 * 60_000 - 1)
   })
 
-  it('sometimes sits and grooms during a stroll', () => {
+  it('sits during a stroll and then does a varied mix of things across visits', () => {
     const seen = new Set<string>()
-    for (let seed = 1; seed <= 12; seed++) {
+    const config = { ...cfg, sitChance: 1, peekChance: 0 }
+    for (let seed = 1; seed <= 40; seed++) {
       const rng = seededRng(seed)
-      let cat = createCat(0, rng, { ...cfg, sitChance: 1 })
-      cat = tickCat(cat, cat.nextVisitAt, rng, { ...cfg, sitChance: 1 })
-      for (let t = cat.nextVisitAt; t < 200_000 && cat.mode !== 'away'; t += 100) { cat = tickCat(cat, t + cat.lastTickAt, rng, { ...cfg, sitChance: 1 }); seen.add(cat.mode) }
+      let cat = createCat(0, rng, config)
+      let t = cat.nextVisitAt
+      for (let i = 0; i < 4000 && !(cat.mode === 'away' && i > 5); i++, t += 100) { cat = tickCat(cat, t, rng, config); seen.add(cat.mode) }
     }
-    expect(seen.has('sit')).toBe(true)
-    expect(seen.has('groom')).toBe(true)
+    for (const mode of ['sit', 'groom', 'yawn', 'flick', 'lookup', 'loaf', 'chase', 'pounce']) expect(seen.has(mode), mode).toBe(true)
+  })
+
+  it('peeks from a seam or an edge on some visits, then ducks away and schedules the next', () => {
+    const world: CatWorld = { seams: [{ x: 0.5, height: 300 }] }
+    const rng = seededRng(21)
+    const config = { ...cfg, peekChance: 1 }
+    let cat = createCat(0, rng, config)
+    cat = tickCat(cat, cat.nextVisitAt, rng, config, world)
+    expect(cat.mode).toBe('peek')
+    expect(cat.x).toBeCloseTo(0.5, 5)
+    cat = tickCat(cat, cat.lastTickAt + config.peekMs + 1, rng, config, world)
+    expect(cat.mode).toBe('away')
+    expect(cat.nextVisitAt).toBeGreaterThan(cat.lastTickAt)
   })
 
   it('never moves in steps bigger than 500 ms of travel after a long pause', () => {
@@ -148,5 +161,160 @@ describe('petting and dragging', () => {
     expect(cat.mode).toBe('drag')
     cat = dropCat(cat, 1000, rng)
     expect(cat.mode).toBe('sit')
+  })
+})
+
+function sitting(rng = seededRng(30)): CatState {
+  const cat = tickCat(createCat(0, rng), 10 * 60_000, rng)
+  return { ...cat, mode: 'sit', x: 0.4, until: 10 * 60_000 + 5000, lastActivityAt: 0 }
+}
+
+describe('cat chooses by weight', () => {
+  const world: CatWorld = { seams: [{ x: 0.6, height: 320 }] }
+  const weightOf = (state: CatState, now: number, w: CatWorld, name: string) => activityWeights(state, now, cfg, w).find(entry => entry[0] === name)![1]
+
+  it('only climbs when there is a seam tall enough and the user has been quiet', () => {
+    const cat = sitting()
+    expect(weightOf(cat, 100_000, { seams: [] }, 'climb')).toBe(0)
+    expect(weightOf(cat, 100_000, { seams: [{ x: 0.5, height: 40 }] }, 'climb')).toBe(0)
+    expect(weightOf(cat, 100_000, world, 'climb')).toBeGreaterThan(0)
+    expect(weightOf({ ...cat, lastActivityAt: 99_000 }, 100_000, world, 'climb')).toBe(0)
+  })
+
+  it('leaves more readily after several activities', () => {
+    const cat = sitting()
+    expect(weightOf({ ...cat, chain: 2 }, 0, world, 'leave')).toBeGreaterThan(weightOf(cat, 0, world, 'leave'))
+  })
+
+  it('picks different things for different seeds', () => {
+    const modes = new Set<string>()
+    for (let seed = 1; seed <= 60; seed++) modes.add(pickActivity(sitting(), 100_000, seededRng(seed), cfg, world).mode)
+    expect(modes.size).toBeGreaterThanOrEqual(6)
+  })
+})
+
+describe('cat climbs a split seam', () => {
+  const world: CatWorld = { seams: [{ x: 0.6, height: 300 }] }
+
+  function climbStart(): { cat: CatState; rng: ReturnType<typeof seededRng> } {
+    const rng = seededRng(40)
+    let cat = sitting(rng)
+    // Force the choice: walk to the seam, then climb.
+    cat = { ...cat, mode: 'walk', dir: 1, until: null, goal: { x: 0.6, then: 'climb', height: 300 } }
+    return { cat, rng }
+  }
+
+  it('walks to the seam, climbs up, perches for a while, climbs down and sits', () => {
+    const { rng } = climbStart()
+    let { cat } = climbStart()
+    const seen: string[] = []
+    let t = cat.lastTickAt
+    let peak = 0
+    for (let i = 0; i < 6000; i++, t += 100) {
+      cat = tickCat(cat, t, rng, cfg, world)
+      if (seen[seen.length - 1] !== cat.mode) seen.push(cat.mode)
+      peak = Math.max(peak, cat.y)
+      if (cat.mode === 'sit' && seen.includes('descend')) break
+    }
+    expect(seen).toEqual(expect.arrayContaining(['walk', 'climb', 'perch', 'descend', 'sit']))
+    expect(seen.indexOf('climb')).toBeLessThan(seen.indexOf('perch'))
+    expect(seen.indexOf('perch')).toBeLessThan(seen.indexOf('descend'))
+    expect(peak).toBe(300)
+    expect(cat.y).toBe(0)
+  })
+
+  it('moves at the configured climb speed and uses frames while on the wall', () => {
+    let { cat } = climbStart()
+    const rng = seededRng(41)
+    cat = tickCat({ ...cat, x: 0.59 }, cat.lastTickAt + 500, rng, cfg, world)
+    expect(cat.mode).toBe('climb')
+    expect(isMoving(cat)).toBe(true)
+    expect(nextWake(cat).kind).toBe('frames')
+    const y0 = cat.y
+    cat = tickCat(cat, cat.lastTickAt + 400, rng, cfg, world)
+    expect(cat.y - y0).toBeCloseTo(cfg.climbSpeed * 0.4, 5)
+  })
+
+  it('a perched cat waits on a timer, not frames', () => {
+    const { cat } = climbStart()
+    const perched = { ...cat, mode: 'perch' as const, y: 300, until: 9_000_000 }
+    expect(nextWake(perched)).toEqual({ kind: 'at', at: 9_000_000 })
+    expect(isAloft(perched)).toBe(true)
+  })
+
+  it('does not climb a seam that is too short, and starts nothing without a seam', () => {
+    const rng = seededRng(42)
+    let { cat } = climbStart()
+    cat = { ...cat, x: 0.599, goal: { x: 0.6, then: 'climb', height: 30 } }
+    cat = tickCat(cat, cat.lastTickAt + 500, rng, cfg, world)
+    expect(cat.mode).toBe('sit')
+    expect(cat.y).toBe(0)
+    for (let seed = 1; seed <= 80; seed++) expect(pickActivity(sitting(), 100_000, seededRng(seed), cfg).goal?.then).not.toBe('climb')
+  })
+
+  it('comes down at once when startled, and a trot to a pane puts it on the floor', () => {
+    const { cat } = climbStart()
+    const perched = { ...cat, mode: 'perch' as const, y: 300, until: 9_000_000 }
+    expect(startleCat(perched, 5).mode).toBe('descend')
+    const trotting = notifyCat(perched, 'done', 0.2, seededRng(43))
+    expect(trotting.y).toBe(0)
+    expect(trotting.mode).toBe('trot')
+    expect(dragCat(perched, 0.3).y).toBe(0)
+  })
+
+  it('cannot be petted halfway up, but can be petted on its perch and goes back to perching', () => {
+    const { cat } = climbStart()
+    const climbing = { ...cat, mode: 'climb' as const, y: 120 }
+    expect(petCat(climbing, 1)).toBe(climbing)
+    const perched = { ...cat, mode: 'perch' as const, y: 300, until: 9_000_000 }
+    const petted = petCat(perched, 1000)
+    expect(petted.mode).toBe('purr')
+    expect(petted.y).toBe(300)
+    expect(tickCat(petted, 1000 + cfg.purrMs + 1, seededRng(44), cfg).mode).toBe('perch')
+  })
+})
+
+describe('cat reacts to what happens in the terminal', () => {
+  it('sits up and watches during a typing burst, then settles', () => {
+    const rng = seededRng(50)
+    let cat = typingCat(sitting(rng), 1000)
+    expect(cat.mode).toBe('watch')
+    expect(cat.until).toBe(1000 + cfg.watchMs)
+    cat = tickCat({ ...cat, lastTickAt: 1000 }, 1000 + cfg.watchMs + 1, rng, cfg)
+    expect(cat.mode).toBe('sit')
+  })
+
+  it('ignores typing while walking, sleeping, perched or away', () => {
+    const base = sitting()
+    for (const mode of ['walk', 'trot', 'sleep', 'perch', 'climb', 'drag', 'purr'] as const) {
+      const state = { ...base, mode }
+      expect(typingCat(state, 5)).toBe(state)
+    }
+    const gone = createCat(0, seededRng(1))
+    expect(typingCat(gone, 5)).toBe(gone)
+  })
+
+  it('hops, startled, when a pane is split or closed, then sits or leaves', () => {
+    const rng = seededRng(51)
+    let cat = startleCat(sitting(rng), 2000)
+    expect(cat.mode).toBe('startle')
+    cat = tickCat({ ...cat, lastTickAt: 2000 }, 2000 + cfg.startleMs + 1, rng, cfg)
+    expect(['sit', 'walk']).toContain(cat.mode)
+  })
+
+  it('is not startled when away, being dragged or being petted', () => {
+    const gone = createCat(0, seededRng(1))
+    expect(startleCat(gone, 1)).toBe(gone)
+    const dragged = dragCat(sitting(), 0.5)
+    expect(startleCat(dragged, 1)).toBe(dragged)
+    const petted = petCat(sitting(), 5)
+    expect(startleCat(petted, 6)).toBe(petted)
+  })
+
+  it('stops a stroll to be startled', () => {
+    const walking: CatState = { ...sitting(), mode: 'walk', until: null }
+    const cat = startleCat(walking, 3000)
+    expect(cat.mode).toBe('startle')
+    expect(isMoving(cat)).toBe(false)
   })
 })

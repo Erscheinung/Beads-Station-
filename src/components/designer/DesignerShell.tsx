@@ -23,9 +23,10 @@ import { openFolder, useProjects } from '../../state/projects'
 import { conductorSetDefaultTier } from '../../lib/conductorBridge'
 import { useConductorStatus, statusPresentation } from '../../lib/useConductorStatus'
 import { bdCreate, bdNote, bdShow, type Issue } from '../../types/issue'
-import { cancelNativeRun, reconcileNativeRuns, startNativeRun, useNativeRun, type NativeProvider } from './nativeRuns'
+import { cancelNativeRun, reconcileNativeRuns, startNativeRun, useAllNativeRuns, useNativeRun, type NativeProvider } from './nativeRuns'
 import { approveArtifact, captureArtifact, requestArtifactChanges, useArtifactReview, type ArtifactRevision } from './artifacts'
 import { TopBar } from '../TopBar'
+import { ProviderMarkPath, type ProviderMarkId } from '../ProviderMark'
 import { designerViewInfo, openDesignerView, setDesignerView, useDesignerView, type DesignerView } from '../../state/designerNav'
 import { dispatchSemanticCommand } from '../../state/recipeIntegration'
 import { abbreviatePath } from '../../lib/abbreviatePath'
@@ -35,7 +36,13 @@ import { listTranscripts, mentionsBead, relativeTime, requestHistoryFocus, type 
 import { ShelfView } from './ShelfView'
 import { agentResumeCommand } from '../../state/agentHooks'
 import { linksForTicket, useTicketLinks } from '../../state/ticketLinks'
-import { UsageCard, RAIL_WIDTH, setRightRailCollapsed, useRightRailCollapsed } from './DesignerSideCards'
+import { GlanceStrip, UsageCard, RAIL_WIDTH, setRightRailCollapsed, useRightRailCollapsed } from './DesignerSideCards'
+import { NeedsYourEyeCard } from './NeedsYourEyeCard'
+import { DiffViewer } from './DiffViewer'
+import { consumePendingSessionTicket, openNewRequestModal, subscribePendingSessionTicket } from './NewRequestModal'
+import { HeadlessWatcherDock } from '../HeadlessAgentView'
+import { gateList, type Gate } from '../../lib/gateBridge'
+import { safeListen } from '../../lib/safeListen'
 import { notifiedWorkspaceIds, usePaneNotifications } from '../../state/paneNotifications'
 
 type Tier = 'everyday' | 'heavy'
@@ -65,11 +72,21 @@ export function DesignerShell() {
   const setNav = setDesignerView
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null)
   // The ticket handed to the live session; starting anything on it is a separate click there.
-  const [sessionIssue, setSessionIssue] = useState<Issue | null>(null)
+  const [sessionIssue, setSessionIssue] = useState<Issue | null>(() => consumePendingSessionTicket())
+  useEffect(() => {
+    const pick = () => {
+      const next = consumePendingSessionTicket()
+      if (next) setSessionIssue(next)
+    }
+    pick()
+    return subscribePendingSessionTicket(pick)
+  }, [])
   const openSession = useCallback((issue: Issue) => { setSessionIssue(issue); setNav('session') }, [])
   const [layout, setLayout] = useState<DesignerLayout>(loadDesignerLayout)
-  const railCollapsed = useRightRailCollapsed()
+  const railCollapsed = useRightRailCollapsed(nav)
   const waiting = notifiedWorkspaceIds(usePaneNotifications())
+  const allRuns = useAllNativeRuns()
+  const [gates, setGates] = useState<Gate[]>([])
   const resizeColumn = useCallback((side: keyof DesignerLayout, width: number) => {
     setLayout(current => (current[side] === width ? current : { ...current, [side]: width }))
   }, [])
@@ -86,6 +103,37 @@ export function DesignerShell() {
   // machine (or a rejected projects_list), with no path forward. Show one
   // purposeful first-run / error panel instead.
   const { projects, activeId, loaded, error: projectsError } = useProjects()
+  const activeProject = projects.find(p => p.id === activeId) ?? projects[0] ?? null
+  const activeRepoPath = activeProject?.path ?? ''
+
+  useEffect(() => {
+    if (!activeRepoPath) { setGates([]); return }
+    const ctrl = new AbortController()
+    const fetchGates = () => {
+      void gateList(activeRepoPath)
+        .then(list => { if (!ctrl.signal.aborted) setGates(Array.isArray(list) ? list : []) })
+        .catch(() => { if (!ctrl.signal.aborted) setGates([]) })
+    }
+    fetchGates()
+    void safeListen(`bd_changed:${activeRepoPath}`, fetchGates, ctrl.signal)
+    return () => ctrl.abort()
+  }, [activeRepoPath])
+
+  const railBadgeCount = useMemo(() => {
+    let running = 0
+    for (const run of allRuns.values()) {
+      if (run.status === 'running' || run.status === 'starting') running++
+    }
+    return gates.length + running
+  }, [allRuns, gates.length])
+
+  const openTicketById = useCallback((ticketId: string) => {
+    setNav('requests')
+    if (!activeRepoPath) return
+    void bdShow(activeRepoPath, ticketId)
+      .then(issue => setSelectedIssue(issue))
+      .catch(() => { /* stay on Requests board if ticket cannot be loaded */ })
+  }, [activeRepoPath, setNav])
 
   const meta = TIER_META[tier]
 
@@ -133,6 +181,14 @@ export function DesignerShell() {
       <div style={{ ...styles.body, gridTemplateColumns: `${layout.left}px 1fr ${railCollapsed ? RAIL_WIDTH : layout.right}px` }}>
         {/* Left sidebar */}
         <aside style={styles.sidebar}>
+          <NeedsYourEyeCard
+            gates={gates}
+            activeWorkspaceId={activeProject?.id ?? null}
+            onOpenGate={() => setRightRailCollapsed(false, nav)}
+            onOpenTicket={openTicketById}
+            style={{ ...styles.tierCard, marginTop: 0, marginBottom: 14 }}
+            labelStyle={styles.tierCardLabel}
+          />
           {/* The views live in the top bar; this column says where you are. */}
           <nav style={styles.nav} aria-label="Workspaces">
             <p style={styles.navGroup}>WORKSPACE</p>
@@ -159,6 +215,7 @@ export function DesignerShell() {
               <p style={styles.tierCardHint}>{ticket.title}</p>
             </div>
           })()}
+          <GlanceStrip repoPath={activeRepoPath} onNewRequest={openNewRequestModal} style={styles.tierCard} labelStyle={styles.tierCardLabel} />
           <UsageCard style={styles.tierCard} labelStyle={styles.tierCardLabel} />
         </aside>
 
@@ -192,13 +249,14 @@ export function DesignerShell() {
         {/* Right — gate cockpit (RV5.0) + sensors (RV5.1) + conductor (Code-9ud) + agents placeholder (DU3) */}
         {railCollapsed
           ? <aside style={styles.rail} data-testid="designer-right-rail">
-            <button style={styles.railButton} onClick={() => setRightRailCollapsed(false)} aria-label="Show gates and agents" title="Show gates, sensors, conductor and agents">
+            <button style={styles.railButton} onClick={() => setRightRailCollapsed(false, nav)} aria-label="Show gates and agents" title="Show gates, sensors, conductor and agents">
               <span aria-hidden>‹</span>
+              {railBadgeCount > 0 && <span style={styles.railBadge} data-testid="designer-rail-badge" aria-label={`${railBadgeCount} active`}>{railBadgeCount}</span>}
               <span style={styles.railText}>Gates · Agents</span>
             </button>
           </aside>
           : <aside style={styles.rightPanel}>
-          <button style={styles.railHide} onClick={() => setRightRailCollapsed(true)} aria-label="Fold the gates and agents panel" title="Fold this panel into a thin rail">›</button>
+          <button style={styles.railHide} onClick={() => setRightRailCollapsed(true, nav)} aria-label="Fold the gates and agents panel" title="Fold this panel into a thin rail">›</button>
           <GateCockpit />
           <div style={styles.panelDivider} />
           <SensorsPanel />
@@ -214,6 +272,7 @@ export function DesignerShell() {
 
       {/* ── Footer — live conductor status (Code-9ud) ── */}
       <ConductorFooter />
+      <HeadlessWatcherDock />
     </div>
   )
 }
@@ -335,7 +394,7 @@ function RequestBrowser({ onSelect }: { onSelect: (issue: Issue) => void }) {
   return <div style={styles.requestBrowser}>
     <div style={styles.requestBrowserHeader}>
       <div style={{ minWidth: 0, flex: '1 1 260px' }}><h2 style={{ ...styles.requestTitle, lineHeight: 1.25 }}>Requests</h2><p style={styles.requestMeta}>Open anything to read it or start work, or capture a new outcome.</p></div>
-      <button style={styles.primaryBtn} onClick={() => setCreating(v => !v)}>New request</button>
+      <button style={styles.primaryBtn} onClick={openNewRequestModal}>New request</button>
     </div>
     {creating && <div style={styles.reviewBox}>
       <input value={title} onChange={e => setTitle(e.target.value)} placeholder="What outcome do you need?" style={styles.providerSelect} />
@@ -365,6 +424,8 @@ function TicketRun({ issue: summary, onBack, onOpenSession, onSelectIssue, onRea
   const beadState = classifyBead(snap.all.find(item => item.id === summary.id) ?? summary, readyIds)
   const [provider, setProvider] = useState<NativeProvider>('claude')
   const [providers, setProviders] = useState<ProviderAvailability[]>([])
+  const [useWorktree, setUseWorktree] = useState(false)
+  const [worktreeError, setWorktreeError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState('')
   const [artifactBusy, setArtifactBusy] = useState(false)
   const [artifactError, setArtifactError] = useState<string | null>(null)
@@ -398,6 +459,24 @@ function TicketRun({ issue: summary, onBack, onOpenSession, onSelectIssue, onRea
 
   const start = async (revisionFeedback?: string) => {
     if (!project || availability?.available !== true || status === 'starting' || status === 'running' || status === 'unknown') return
+    setWorktreeError(null)
+    let targetCwd = project.path
+    if (useWorktree) {
+      try {
+        const branch = `bead/${issue.id.toLowerCase()}`
+        const trees = await invoke<{ path: string; branch: string | null }[]>('worktree_list', { workspacePath: project.path }).catch(() => [])
+        const existing = trees.find(tree => tree.branch === branch)
+        if (existing) {
+          targetCwd = existing.path
+        } else {
+          const created = await invoke<{ path: string; branch: string | null }>('worktree_create', { workspacePath: project.path, ticket: issue.id })
+          targetCwd = created.path
+        }
+      } catch (err) {
+        setWorktreeError(String(err))
+        return
+      }
+    }
     const attemptId = crypto.randomUUID()
     const nextRunId = `${project.id}:${issue.id}:${attemptId}`
     await startNativeRun(runKey, {
@@ -406,7 +485,7 @@ function TicketRun({ issue: summary, onBack, onOpenSession, onSelectIssue, onRea
         ticketId: issue.id,
         attemptId,
         provider,
-        cwd: project.path,
+        cwd: targetCwd,
         prompt: revisionFeedback ? `${prompt}\n\nRequested revision:\n${revisionFeedback}` : prompt,
     })
   }
@@ -457,28 +536,46 @@ function TicketRun({ issue: summary, onBack, onOpenSession, onSelectIssue, onRea
       </div>
       <BeadLinks issue={summary} issues={snap.all} relations={relations} readyIds={readyIds} onSelect={id => { const next = snap.all.find(item => item.id === id); if (next) onSelectIssue(next) }} />
       {beadState === 'blocked' && <p style={styles.requestMeta}>This request is waiting on the items above. You can still start it, but they may need to land first.</p>}
-      <div style={styles.providerRow}>
-        <label htmlFor="designer-provider">Run with</label>
-        <select id="designer-provider" disabled={status === 'running' || status === 'starting'} value={status === 'running' || status === 'starting' ? run.provider : provider} onChange={e => setProvider(e.target.value as NativeProvider)} style={styles.providerSelect}>
-          {RUN_OPTIONS.map(option => {
-            const known = providers.find(p => p.provider === option.value)
-            return <option key={option.value} value={option.value} disabled={known ? !known.available : false}>{option.label}</option>
-          })}
-        </select>
-        <span style={styles.requestMeta}>{availability?.detail ?? 'Checking installation…'}</span>
-        <span style={styles.requestMeta}>Effective model and usage: unknown until reported by the CLI.</span>
-      </div>
-      <div style={styles.runActions}>
-        <button style={styles.primaryBtn} disabled={!availability?.available || status === 'running' || status === 'starting' || status === 'unknown'} onClick={() => start()}>
-          {status === 'idle' ? 'Start work' : status === 'failed' || status === 'cancelled' ? 'Try again' : 'Run started'}
-        </button>
-        {(status === 'running' || status === 'unknown') && <button style={styles.skinBtn} onClick={() => void reconcileNativeRuns(project?.id ?? 'missing')}>Check run status</button>}
-        {(status === 'running' || status === 'starting' || status === 'unknown') && run.runId && <button style={styles.skinBtn} onClick={cancel}>Cancel</button>}
-        <span style={styles.requestMeta}>Status: {status.replace('_', ' ')}</span>
-        <button style={styles.skinBtn} onClick={() => onOpenSession(issue)} title="Work on this ticket with the interactive CLI and watch the changed files">Open in a live session</button>
-      </div>
+      {(() => {
+        const activeProvider = status === 'running' || status === 'starting' ? run.provider : provider
+        const markId: ProviderMarkId = activeProvider === 'codex' || activeProvider === 'codex-orchestrator' ? 'codex' : activeProvider === 'opus-conductor' ? 'conductor' : 'claude'
+        return <div style={styles.runBar} data-testid="designer-run-bar">
+          <div style={styles.runBarTop}>
+            <div style={styles.providerRow}>
+              <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden style={{ color: markId === 'codex' ? 'var(--bs-green)' : 'var(--bs-orange)', flexShrink: 0 }}>
+                <ProviderMarkPath id={markId} />
+              </svg>
+              <label htmlFor="designer-provider" style={{ fontSize: 12, fontWeight: 600 }}>Run with</label>
+              <select id="designer-provider" disabled={status === 'running' || status === 'starting'} value={activeProvider} onChange={e => setProvider(e.target.value as NativeProvider)} style={styles.providerSelect}>
+                {RUN_OPTIONS.map(option => {
+                  const known = providers.find(p => p.provider === option.value)
+                  return <option key={option.value} value={option.value} disabled={known ? !known.available : false}>{option.label}</option>
+                })}
+              </select>
+              <label style={styles.worktreeToggle} title="Run this ticket in an isolated git worktree branch (bead/<id>)">
+                <input type="checkbox" checked={useWorktree} disabled={status === 'running' || status === 'starting'} onChange={e => setUseWorktree(e.target.checked)} />
+                <span>Run in git worktree</span>
+              </label>
+            </div>
+            <div style={styles.runActions}>
+              <button style={styles.primaryBtn} disabled={!availability?.available || status === 'running' || status === 'starting' || status === 'unknown'} onClick={() => void start()}>
+                {status === 'idle' ? 'Start work' : status === 'failed' || status === 'cancelled' ? 'Try again' : 'Run started'}
+              </button>
+              <button style={styles.skinBtn} onClick={() => onOpenSession(issue)} title="Work on this ticket with the interactive CLI and watch the changed files">Open in a live session</button>
+              {(status === 'running' || status === 'unknown') && <button style={styles.skinBtn} onClick={() => void reconcileNativeRuns(project?.id ?? 'missing')}>Check run status</button>}
+              {(status === 'running' || status === 'starting' || status === 'unknown') && run.runId && <button style={styles.skinBtn} onClick={cancel}>Cancel</button>}
+            </div>
+          </div>
+          <div style={styles.runBarMeta}>
+            <span style={styles.requestMeta}>Status: <strong>{status.replace('_', ' ')}</strong></span>
+            <span style={styles.requestMeta}>{availability?.detail ?? 'Checking installation…'}</span>
+            <span style={styles.requestMeta}>Effective model and usage: unknown until reported by the CLI.</span>
+          </div>
+          {worktreeError && <span role="alert" style={{ fontSize: 12, color: 'var(--bs-red)' }}>{worktreeError}</span>}
+          {project && <TicketWorktree workspacePath={project.path} issueId={issue.id} />}
+        </div>
+      })()}
       <TicketSessions workspaceId={project?.id ?? ''} workspacePath={project?.path ?? ''} issueId={issue.id} onRead={onReadSession} />
-      {project && <TicketWorktree workspacePath={project.path} issueId={issue.id} />}
       {status === 'unknown' && <span style={styles.requestMeta}>Backend state unavailable; no new run will start automatically.</span>}
       <div style={styles.runOutput} aria-live="polite">
         {output.length === 0 ? 'Provider output will appear here. No work starts until you choose Start work.' : output.map((line, i) => <p key={i}>{line}</p>)}
@@ -566,7 +663,7 @@ function ArtifactReview({ revision, approval }: { revision: ArtifactRevision; ap
     <p style={styles.requestMeta}>Captured {new Date(revision.capturedAt).toLocaleString()} · {revision.files.length} changed file{revision.files.length === 1 ? '' : 's'}{revision.sourceRevision ? ` · source ${revision.sourceRevision.slice(0, 12)}` : ''}</p>
     <ul style={styles.artifactManifest}>{revision.files.map(file => <li key={file.path}><code>{file.status || 'changed'}</code> <span>{file.path}</span>{file.truncated && <em> (preview truncated)</em>}</li>)}</ul>
     <div style={styles.validationList}><strong>Validation evidence</strong>{revision.validation.length > 0 ? revision.validation.map((item, index) => <span key={index}>{item}</span>) : <span>No independent checks were captured for this revision.</span>}</div>
-    {revision.diff && <details><summary>Diff preview</summary><pre style={styles.artifactPreview}>{revision.diff}</pre></details>}
+    {revision.diff && <details open><summary>Diff preview</summary><DiffViewer diff={revision.diff} /></details>}
     {!revision.diff && revision.files.map(file => file.content != null && <details key={file.path}><summary>{file.path} preview{file.binary ? ' (binary)' : ''}</summary><pre style={styles.artifactPreview}>{file.content}</pre></details>)}
   </div>
 }
@@ -669,9 +766,10 @@ const styles: Record<string, React.CSSProperties> = {
     borderRight: '1px solid var(--bs-border)',
     display: 'flex',
     flexDirection: 'column',
-    padding: '20px 0',
+    padding: '16px 0',
     gap: 0,
-    overflow: 'hidden',
+    overflowY: 'auto',
+    overflowX: 'hidden',
   },
   purpose: { margin: 0, padding: '7px 16px', fontSize: 12, color: 'var(--bs-fg-muted)', borderBottom: '1px solid var(--bs-border)', display: 'flex', gap: 8, alignItems: 'baseline', flexShrink: 0 },
   nav: {
@@ -764,7 +862,11 @@ const styles: Record<string, React.CSSProperties> = {
   requestMeta: { fontSize: 12, color: 'var(--bs-fg-muted)' },
   providerRow: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   providerSelect: { padding: '7px 10px', borderRadius: 7, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)' },
-  runActions: { display: 'flex', alignItems: 'center', gap: 10 },
+  runBar: { display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', borderRadius: 10, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)' },
+  runBarTop: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
+  runBarMeta: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontVariantNumeric: 'tabular-nums' },
+  worktreeToggle: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--bs-fg-muted)', cursor: 'pointer', userSelect: 'none' },
+  runActions: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   primaryBtn: { padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: '#fff', fontWeight: 600, cursor: 'pointer' },
   runOutput: { minHeight: 160, maxHeight: 360, overflow: 'auto', padding: 16, borderRadius: 10, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg-muted)', whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.55 },
   reviewBox: { display: 'flex', flexDirection: 'column', gap: 10, padding: 16, borderRadius: 10, border: '1px solid var(--bs-yellow)', color: 'var(--bs-fg)' },
@@ -800,6 +902,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   rail: { borderLeft: '1px solid var(--bs-border)', background: 'var(--bs-bg-dark)', display: 'flex', justifyContent: 'center', paddingTop: 8 },
   railButton: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, border: 'none', background: 'transparent', color: 'var(--bs-fg-muted)', cursor: 'pointer', padding: '4px 0', fontSize: 11 },
+  railBadge: { minWidth: 16, height: 16, padding: '0 4px', borderRadius: 999, background: 'var(--bs-orange)', color: '#fff', fontSize: 10, fontWeight: 700, fontVariantNumeric: 'tabular-nums', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
   railText: { writingMode: 'vertical-rl', letterSpacing: '.08em' },
   railHide: { position: 'absolute', top: 4, right: 6, border: 'none', background: 'transparent', color: 'var(--bs-fg-muted)', cursor: 'pointer', fontSize: 14, zIndex: 1 },
   waitingDot: { display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: 'var(--bs-orange)', marginLeft: 6, verticalAlign: 'middle' },

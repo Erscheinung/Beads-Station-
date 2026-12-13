@@ -3,9 +3,15 @@
 // workspaces), the agents' usage limits and the ticket handed to Session; the
 // right column (gates, sensors, conductor, agents) can fold into a thin rail.
 
-import { useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { limitsText, paneUsageEntries, subscribePaneUsage, USAGE_PROVIDER_LABEL, contextPercent, type PaneUsage, type UsageProvider } from '../../state/paneUsage'
 import { persistDurableUserConfigKey } from '../../lib/durableUserConfig'
+import { openDesignerView, type DesignerView } from '../../state/designerNav'
+import { setSkin } from '../../state/skin'
+import { useBdSnapshot } from '../../lib/bdCache'
+import { fileChanges } from './sessionChanges'
+import type { ArtifactRevision } from './artifacts'
 
 /** The newest reading per provider across every pane: limits are per account, so one line each. Pure, for tests. */
 export function latestByProvider(entries: [string, PaneUsage][]): PaneUsage[] {
@@ -43,18 +49,152 @@ export function UsageCard({ style, labelStyle }: { style: React.CSSProperties; l
   </div>
 }
 
+export function GlanceStrip({
+  repoPath,
+  onNewRequest,
+  style,
+  labelStyle,
+}: {
+  repoPath: string
+  onNewRequest: () => void
+  style: React.CSSProperties
+  labelStyle: React.CSSProperties
+}) {
+  const snap = useBdSnapshot(repoPath)
+  const [diffSummary, setDiffSummary] = useState<{ files: number; added: number; removed: number } | null>(null)
+
+  useEffect(() => {
+    if (!repoPath) { setDiffSummary(null); return }
+    let cancelled = false
+    invoke<ArtifactRevision | null>('artifact_preview', { workspacePath: repoPath })
+      .then(rev => {
+        if (cancelled) return
+        if (!rev) { setDiffSummary({ files: 0, added: 0, removed: 0 }); return }
+        const changes = fileChanges(rev)
+        const totals = changes.reduce((acc, c) => ({ added: acc.added + c.added, removed: acc.removed + c.removed }), { added: 0, removed: 0 })
+        setDiffSummary({ files: changes.length, ...totals })
+      })
+      .catch(() => { if (!cancelled) setDiffSummary(null) })
+    return () => { cancelled = true }
+  }, [repoPath])
+
+  return (
+    <section style={style} data-testid="designer-glance-strip" aria-label="Workspace glance">
+      <p style={labelStyle}>AT A GLANCE</p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2 }}>
+        <button
+          type="button"
+          style={glanceBtn}
+          onClick={() => openDesignerView('requests')}
+          title="Open the Requests board"
+        >
+          <span>Ready tickets</span>
+          <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{snap.ready.length}</strong>
+        </button>
+        <button
+          type="button"
+          style={glanceBtn}
+          onClick={() => openDesignerView('session')}
+          title="Review changed files in Session"
+        >
+          <span>Changed files</span>
+          <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {diffSummary === null
+              ? '—'
+              : diffSummary.files === 0
+                ? 'clean'
+                : `${diffSummary.files} (+${diffSummary.added} −${diffSummary.removed})`}
+          </strong>
+        </button>
+      </div>
+      <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+        <button type="button" style={glancePill} onClick={onNewRequest}>Quick capture</button>
+        <button type="button" style={glancePill} onClick={() => setSkin('terminal')}>Back to Terminal</button>
+      </div>
+    </section>
+  )
+}
+
+const glanceBtn: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 8,
+  width: '100%',
+  padding: '4px 6px',
+  border: 'none',
+  borderRadius: 6,
+  background: 'transparent',
+  color: 'var(--bs-fg-muted)',
+  fontSize: 12,
+  cursor: 'pointer',
+  textAlign: 'left',
+}
+
+const glancePill: React.CSSProperties = {
+  flex: 1,
+  padding: '4px 8px',
+  borderRadius: 6,
+  border: '1px solid var(--bs-border)',
+  background: 'var(--bs-bg)',
+  color: 'var(--bs-fg)',
+  fontSize: 11.5,
+  cursor: 'pointer',
+}
+
 // ---------- right column rail ----------
 
 export const RIGHT_RAIL_KEY = 'beads-station.designer-right-rail.v1'
-let railCollapsed = (() => { try { return localStorage.getItem(RIGHT_RAIL_KEY) === 'collapsed' } catch { return false } })()
+
+/** Wide analytical views fold the right rail by default so diffs, prose and the graph have room. */
+export const DEFAULT_COLLAPSED_VIEWS: ReadonlySet<DesignerView> = new Set(['session', 'history', 'graph'])
+
+type RailOverrides = Partial<Record<DesignerView, boolean>>
+
+function loadRailOverrides(): RailOverrides {
+  try {
+    const raw = localStorage.getItem(RIGHT_RAIL_KEY)
+    if (!raw) return {}
+    if (raw === 'collapsed') return { requests: true, session: true, history: true, shelf: true, graph: true, agents: true, timeline: true }
+    if (raw === 'open') return { requests: false, session: false, history: false, shelf: false, graph: false, agents: false, timeline: false }
+    const parsed = JSON.parse(raw) as unknown
+    if (parsed && typeof parsed === 'object') {
+      const next: RailOverrides = {}
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === 'boolean') next[k as DesignerView] = v
+      }
+      return next
+    }
+  } catch { /* in memory only */ }
+  return {}
+}
+
+let railOverrides: RailOverrides = loadRailOverrides()
 const railListeners = new Set<() => void>()
-export function setRightRailCollapsed(collapsed: boolean): void {
-  railCollapsed = collapsed
-  try { localStorage.setItem(RIGHT_RAIL_KEY, collapsed ? 'collapsed' : 'open') } catch { /* in memory only */ }
+
+export function isRightRailCollapsed(view: DesignerView = 'requests'): boolean {
+  const override = railOverrides[view]
+  return typeof override === 'boolean' ? override : DEFAULT_COLLAPSED_VIEWS.has(view)
+}
+
+export function setRightRailCollapsed(collapsed: boolean, view: DesignerView = 'requests'): void {
+  railOverrides = { ...railOverrides, [view]: collapsed }
+  try { localStorage.setItem(RIGHT_RAIL_KEY, JSON.stringify(railOverrides)) } catch { /* in memory only */ }
   persistDurableUserConfigKey(RIGHT_RAIL_KEY)
   railListeners.forEach(listener => listener())
 }
-export function useRightRailCollapsed(): boolean {
-  return useSyncExternalStore(listener => { railListeners.add(listener); return () => { railListeners.delete(listener) } }, () => railCollapsed, () => false)
+
+export function __resetRightRailForTest(): void {
+  railOverrides = {}
+  try { localStorage.removeItem(RIGHT_RAIL_KEY) } catch { /* ignore */ }
+  railListeners.forEach(listener => listener())
+}
+
+export function useRightRailCollapsed(view: DesignerView = 'requests'): boolean {
+  return useSyncExternalStore(
+    listener => { railListeners.add(listener); return () => { railListeners.delete(listener) } },
+    () => isRightRailCollapsed(view),
+    () => DEFAULT_COLLAPSED_VIEWS.has(view),
+  )
 }
 export const RAIL_WIDTH = 28

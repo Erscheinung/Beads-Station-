@@ -20,7 +20,19 @@
 .bs-settings__row input[type=number] { width: 75px; }
 .bs-settings__row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--bs-blue); flex-shrink: 0; }
 .bs-settings__note { color: var(--bs-fg-muted); font-size: 12px; margin-top: 20px; }
-.bs-settings__search { width: 100%; margin-bottom: 10px; }
+.bs-settings__search { width: 100%; margin-bottom: 10px; box-sizing: border-box; }
+.bs-settings__search-wrap { position: relative; margin-bottom: 8px; }
+.bs-settings__search-wrap .bs-settings__search { margin-bottom: 0; padding-right: 26px; }
+.bs-settings__search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: 0 !important; background: transparent !important; padding: 2px 6px !important; font-size: 14px; color: var(--bs-fg-muted); }
+.bs-settings__nav-groups { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.bs-settings__nav-group { display: flex; flex-direction: column; gap: 2px; }
+.bs-settings__nav-group-label { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-fg-faint); padding: 2px 9px 3px; }
+.bs-settings__header-actions { display: flex; align-items: center; gap: 8px; }
+.bs-settings__reset-btn { font-size: 12px; color: var(--bs-fg-muted); }
+.bs-settings__reset-btn:hover { color: var(--bs-fg); }
+.bs-settings__reset-notice { margin: 0 0 12px; padding: 7px 10px; border-radius: 6px; font-size: 12px; color: var(--bs-green); background: color-mix(in srgb, var(--bs-green) 12%, transparent); border: 1px solid color-mix(in srgb, var(--bs-green) 35%, transparent); }
+.bs-settings__search-banner { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--bs-border); background: var(--bs-bg-elev); font-size: 12px; color: var(--bs-fg-muted); }
+.bs-settings__search-jumps { display: flex; flex-wrap: wrap; gap: 6px; }
 .bs-settings__binding { display: flex; gap: 5px; flex-shrink: 0; }
 .bs-settings__binding kbd { font-size: 11px; }
 .bs-settings__binding > button:first-child { display: inline-flex; align-items: center; gap: 8px; }

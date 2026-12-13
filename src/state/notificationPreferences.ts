@@ -96,3 +96,16 @@ export function setNotificationPreferences(next: Partial<NotificationPreferences
   persistDurableUserConfigKey(STORAGE_KEY)
   listeners.forEach(listener => listener())
 }
+
+export function resetNotificationPreferences(): void {
+  setNotificationPreferences({
+    ...DEFAULTS,
+    sounds: {
+      waiting: { ...DEFAULT_SOUNDS.waiting },
+      responded: { ...DEFAULT_SOUNDS.responded },
+      subagent: { ...DEFAULT_SOUNDS.subagent },
+      volume: DEFAULT_SOUNDS.volume,
+      onlyWhenAway: DEFAULT_SOUNDS.onlyWhenAway,
+    },
+  })
+}

@@ -10,6 +10,7 @@ export const COMMANDS = [
   { id: 'initializeBeads', label: 'Initialize Beads in workspace', repo: true },
   { id: 'projects', label: 'Switch project' },
   { id: 'newIssue', label: 'New issue', repo: true },
+  { id: 'quickRequest', label: 'New request (quick capture)', binding: 'Mod+Shift+N', repo: true },
   { id: 'ready', label: 'Claim ready', repo: true },
   { id: 'grep', label: 'Search beads / issue explorer', repo: true },
   { id: 'toggleTheme', label: 'Toggle theme' },

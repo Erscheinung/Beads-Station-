@@ -6,9 +6,14 @@
 import { useSyncExternalStore } from 'react'
 import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 
-export type SceneId = 'aquarium' | 'rain' | 'stars' | 'bonsai'
-export const SCENE_IDS: readonly SceneId[] = ['aquarium', 'rain', 'stars', 'bonsai']
-export const SCENE_LABEL: Record<SceneId, string> = { aquarium: 'Aquarium', rain: 'Rain and lightning', stars: 'Night sky', bonsai: 'Growing bonsai' }
+export type SceneId = 'aquarium' | 'rain' | 'stars' | 'bonsai' | 'warp' | 'beadrain' | 'life' | 'city' | 'lighthouse' | 'fireflies' | 'orbits'
+export const SCENE_IDS: readonly SceneId[] = ['aquarium', 'rain', 'stars', 'bonsai', 'warp', 'beadrain', 'life', 'city', 'lighthouse', 'fireflies', 'orbits']
+export const SCENE_LABEL: Record<SceneId, string> = {
+  aquarium: 'Aquarium', rain: 'Rain and lightning', stars: 'Night sky', bonsai: 'Bonsai through the seasons',
+  warp: 'Warp speed', beadrain: 'Falling beads', life: 'Game of life', city: 'Night city', lighthouse: 'Lighthouse and sea', fireflies: 'Fireflies', orbits: 'Orbiting planets',
+}
+/** Where an idle scene may appear: over the whole window, or only where you are not working. */
+export type IdleArea = 'full' | 'empty'
 
 export interface CharmPreferences {
   /** Master switch: when on, nothing below shows or runs. */
@@ -20,9 +25,11 @@ export interface CharmPreferences {
   idleMinutes: number
   /** One scene, or rotate through all of them. */
   scene: SceneId | 'rotate'
+  /** Full window, or only in empty areas and over panes that are not focused. */
+  idleArea: IdleArea
 }
 
-export const DEFAULT_CHARM: CharmPreferences = { reduceAll: false, cat: true, mascot: true, idle: true, idleMinutes: 10, scene: 'rotate' }
+export const DEFAULT_CHARM: CharmPreferences = { reduceAll: false, cat: true, mascot: true, idle: true, idleMinutes: 10, scene: 'rotate', idleArea: 'full' }
 export const IDLE_MINUTES_RANGE = { min: 1, max: 120 } as const
 
 const STORAGE_KEY = 'beads-station.charm-preferences'
@@ -37,6 +44,7 @@ export function normalizeCharm(value: unknown): CharmPreferences {
     idle: raw.idle !== false,
     idleMinutes: Math.min(IDLE_MINUTES_RANGE.max, Math.max(IDLE_MINUTES_RANGE.min, minutes)),
     scene: raw.scene === 'rotate' || SCENE_IDS.includes(raw.scene as SceneId) ? (raw.scene as CharmPreferences['scene']) : 'rotate',
+    idleArea: raw.idleArea === 'empty' ? 'empty' : 'full',
   }
 }
 
@@ -63,6 +71,10 @@ export function setCharmPreferences(next: Partial<CharmPreferences>): void {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)) } catch { /* optional */ }
   persistDurableUserConfigKey(STORAGE_KEY)
   listeners.forEach(listener => listener())
+}
+
+export function resetCharmPreferences(): void {
+  setCharmPreferences({ ...DEFAULT_CHARM })
 }
 
 export function __resetCharmPreferencesForTest(): void {

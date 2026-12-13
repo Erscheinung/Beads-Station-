@@ -65,6 +65,40 @@ export function subscribePaneEvents(listener: (event: PaneEvent) => void): () =>
   return () => { eventListeners.delete(listener) }
 }
 
+// ---- Events the cat watches: typing bursts and pane layout changes. ----
+// A burst is BURST_KEYS key presses within BURST_WINDOW_MS; after one fires
+// there is a cool-down so a long session of typing is one event per spell.
+
+export type CharmEventKind = 'typing' | 'split' | 'close'
+const BURST_KEYS = 8
+const BURST_WINDOW_MS = 2000
+const BURST_COOLDOWN_MS = 6000
+let burstStart = 0
+let burstCount = 0
+let burstFiredAt = -Infinity
+const charmListeners = new Set<(kind: CharmEventKind) => void>()
+
+/** One key press. Two compares and an increment; listeners run only when a burst completes. */
+export function noteKeyPress(now: number = performance.now()): void {
+  if (now - burstStart > BURST_WINDOW_MS) { burstStart = now; burstCount = 0 }
+  burstCount++
+  if (burstCount >= BURST_KEYS && now - burstFiredAt > BURST_COOLDOWN_MS) {
+    burstFiredAt = now
+    burstCount = 0
+    charmListeners.forEach(listener => listener('typing'))
+  }
+}
+
+/** A pane was split or closed (called by the pane state, once per action). */
+export function noteLayoutEvent(kind: 'split' | 'close'): void {
+  if (charmListeners.size > 0) charmListeners.forEach(listener => listener(kind))
+}
+
+export function subscribeCharmEvents(listener: (kind: CharmEventKind) => void): () => void {
+  charmListeners.add(listener)
+  return () => { charmListeners.delete(listener) }
+}
+
 export function forgetPane(paneId: string): void {
   outputByPane.delete(paneId)
   lastEventByPane.delete(paneId)
@@ -73,10 +107,12 @@ export function forgetPane(paneId: string): void {
 export function __resetCharmSignalsForTest(): void {
   lastOutputAt = 0; lastInputAt = 0; windowStart = 0; windowCount = 0; previousCount = 0; lastPulseAt = 0
   outputByPane.clear(); lastEventByPane.clear(); pulseListeners.clear(); eventListeners.clear()
+  burstStart = 0; burstCount = 0; burstFiredAt = -Infinity; charmListeners.clear()
 }
 
 if (typeof window !== 'undefined') {
   const input = () => { lastInputAt = performance.now() }
-  window.addEventListener('keydown', input, { capture: true, passive: true })
+  const key = (event: KeyboardEvent) => { lastInputAt = performance.now(); if (!event.repeat && !event.metaKey && !event.ctrlKey) noteKeyPress(lastInputAt) }
+  window.addEventListener('keydown', key, { capture: true, passive: true })
   window.addEventListener('pointerdown', input, { capture: true, passive: true })
 }

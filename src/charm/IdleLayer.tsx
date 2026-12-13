@@ -4,11 +4,12 @@
 // so the keystroke that wakes the app still reaches the terminal.
 
 import { useEffect, useRef, useState } from 'react'
-import { charmTimeScale, SCENE_LABEL, type CharmPreferences, type SceneId } from '../state/charmPreferences'
+import { charmTimeScale, SCENE_LABEL, type CharmPreferences, type IdleArea, type SceneId } from '../state/charmPreferences'
 import { isHeavyOutput, lastAnyOutputAt, subscribeOutputPulse } from '../state/charmSignals'
 import { getHeadlessRuns } from '../state/headlessWatch'
-import { createIdle, dismissesIdle, idleActivity, idleTick, nextIdleCheck, setThreshold, type IdleContext, type IdleState } from './idle'
-import { chooseScene, createScene, SCENE_FPS, type Scene } from './scenes'
+import { activePaneId } from '../state/termPanes'
+import { createIdle, dismissesIdle, idleActivity, idleTick, nextIdleCheck, pickRegion, setThreshold, type IdleContext, type IdleState, type Region } from './idle'
+import { chooseScene, createScene, frameHtml, SCENE_FPS, type Scene } from './scenes'
 
 const BUSY_OUTPUT_MS = 15_000
 const CHAR_WIDTH_PX = 8.4
@@ -26,16 +27,36 @@ function context(): IdleContext {
   }
 }
 
-export function IdleLayer({ minutes, choice }: { minutes: number; choice: CharmPreferences['scene'] }) {
+const rectOf = (element: Element | null | undefined): Region | null => {
+  if (!element) return null
+  const rect = element.getBoundingClientRect()
+  return rect.width > 0 && rect.height > 0 ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
+}
+
+/** Reads the pane layout once, when a scene is about to appear. */
+function regionFor(area: IdleArea): Region | null | 'none' {
+  if (area === 'full') return null
+  const panes = Array.from(document.querySelectorAll('[data-pane-id]'))
+  const focusedElement = document.activeElement?.closest('[data-pane-id]') ?? panes.find(pane => pane.getAttribute('data-pane-id') === activePaneId())
+  const focused = rectOf(focusedElement)
+  const others = panes.filter(pane => pane !== focusedElement).map(rectOf).filter((rect): rect is Region => rect !== null)
+  return pickRegion(area, { width: window.innerWidth, height: window.innerHeight }, focused, others)
+}
+
+export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number; choice: CharmPreferences['scene']; area?: IdleArea }) {
   const thresholdMs = (minutes * 60_000) / charmTimeScale()
   const stateRef = useRef<IdleState>(createIdle(performance.now(), thresholdMs))
   const timer = useRef<number | null>(null)
-  const [scene, setScene] = useState<SceneId | null>(null)
+  const [shown, setShown] = useState<{ id: SceneId; region: Region | null | 'none' } | null>(null)
+  const scene = shown?.id ?? null
+  const setScene = (value: SceneId | null) => setShown(value === null ? null : { id: value, region: regionFor(areaRef.current) })
   const preRef = useRef<HTMLPreElement>(null)
   const layerRef = useRef<HTMLDivElement>(null)
   const armRef = useRef<(() => void) | null>(null)
   const choiceRef = useRef(choice)
   choiceRef.current = choice
+  const areaRef = useRef(area)
+  areaRef.current = area
 
   // Keep the threshold current without losing the last-activity time.
   useEffect(() => { stateRef.current = setThreshold(stateRef.current, thresholdMs) }, [thresholdMs])
@@ -88,10 +109,12 @@ export function IdleLayer({ minutes, choice }: { minutes: number; choice: CharmP
     if (!scene) return
     const pre = preRef.current, layer = layerRef.current
     if (!pre || !layer) return
-    const cols = Math.floor(window.innerWidth / CHAR_WIDTH_PX)
-    const rows = Math.floor(window.innerHeight / LINE_HEIGHT_PX)
+    const region = shown?.region
+    const cols = Math.floor((region && region !== 'none' ? region.width : window.innerWidth) / CHAR_WIDTH_PX)
+    const rows = Math.floor((region && region !== 'none' ? region.height : window.innerHeight) / LINE_HEIGHT_PX)
     const generator: Scene = createScene(scene, cols, rows, Math.floor(Math.random() * 2 ** 31))
-    pre.textContent = generator.render()
+    const paint = () => { pre.innerHTML = frameHtml(generator.render(), generator.tones()) }
+    paint()
     let raf = 0, last = 0, accumulated = 0
     const interval = 1000 / SCENE_FPS
     const loop = (time: number) => {
@@ -103,7 +126,7 @@ export function IdleLayer({ minutes, choice }: { minutes: number; choice: CharmP
       const steps = Math.min(3, Math.floor(accumulated / interval))
       accumulated = 0
       for (let i = 0; i < steps; i++) generator.step()
-      pre.textContent = generator.render()
+      paint()
       layer.classList.toggle('bs-idle--flash', generator.flash)
     }
     raf = requestAnimationFrame(loop)
@@ -120,11 +143,13 @@ export function IdleLayer({ minutes, choice }: { minutes: number; choice: CharmP
   // A scene dismissed because work arrived (not input) starts the wait again.
   useEffect(() => { if (scene === null) armRef.current?.() }, [scene])
 
-  if (!scene) return null
+  if (!shown || shown.region === 'none') return null
+  const region = shown.region
   return (
-    <div ref={layerRef} className="bs-idle" data-testid="charm-idle" data-scene={scene} aria-hidden>
+    <div ref={layerRef} className={`bs-idle${region ? ' bs-idle--region' : ''}`} data-testid="charm-idle" data-scene={scene ?? undefined} data-area={region ? 'region' : 'full'}
+      style={region ? { left: region.left, top: region.top, width: region.width, height: region.height } : undefined} aria-hidden>
       <pre ref={preRef} className="bs-idle__scene" />
-      <span className="bs-idle__label">{SCENE_LABEL[scene]} - move the mouse or press a key</span>
+      <span className="bs-idle__label">{SCENE_LABEL[shown.id]} - move the mouse or press a key</span>
     </div>
   )
 }

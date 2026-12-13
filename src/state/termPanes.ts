@@ -19,6 +19,7 @@
 // The R3.5 render-loop was an uncached getSnapshot; do not repeat it.
 
 import { useSyncExternalStore } from 'react'
+import { noteLayoutEvent } from './charmSignals'
 import { isOpenableWebUrl } from '../lib/terminalLinks'
 import { shouldKeepTerminalsRunning, shouldRestoreContextOnLaunch, type ObservedProvider } from './sessionPreferences'
 import { agentResumeCommand, isAgentSessionId, type AgentCli } from './agentHooks'
@@ -1041,6 +1042,7 @@ function splitBeside(besidePaneId: string | null, dir: SplitDir, cwd?: string): 
   }
   state = replaceTab(state, tab.id, next)
   emit()
+  noteLayoutEvent('split')
   return leaf.paneId
 }
 
@@ -1297,6 +1299,7 @@ export function closeActivePane(): { killPtyId: number | null; killBridgeId: str
     state = replaceTab(state, tab.id, { ...tab, root: newRoot, activePaneId: survivor.paneId })
   }
   emit()
+  noteLayoutEvent('close')
   return { killPtyId, killBridgeId }
 }
 

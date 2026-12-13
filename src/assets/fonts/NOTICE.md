@@ -1,6 +1,6 @@
 # Bundled font
 
-`JetBrainsMonoNerdFont-Regular.ttf` is JetBrains Mono patched by the
+`JetBrainsMonoNerdFont-Regular.woff2` (WOFF2 of the release TTF, converted losslessly with fontTools) is JetBrains Mono patched by the
 [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts) project (the
 "JetBrainsMono Nerd Font" family). Terminal panes use it as a fallback so icon
 glyphs render inside the app's WebView, which cannot see user-installed fonts.

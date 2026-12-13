@@ -205,3 +205,108 @@ test('capture usage chip and find bar', async ({ page }) => {
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${out}/find-bar.png` })
 })
+
+// v0.2.6: headless agent view, Peek, idle scene, the cat, searchable Settings, quick capture.
+async function fahrenheitTerminal(page: import('@playwright/test').Page, charm: Record<string, unknown> = { cat: false, idle: false }, scale = 1) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(([prefs, factor]) => {
+    localStorage.setItem('beads-station.themePaletteId', 'fahrenheit')
+    localStorage.setItem('beads-station.charm-preferences', JSON.stringify(prefs))
+    ;(window as any).__bsCharmTimeScale = factor
+  }, [charm, scale] as const)
+  await seedConfirmed(page)
+}
+
+test('capture the headless agent view', async ({ page }) => {
+  await fahrenheitTerminal(page)
+  await page.addInitScript(() => {
+    const w = window as any
+    w.__hwFeed = { events: [] as unknown[], released: 0, alive: true }
+    w.__bsMockOverride = { ...(w.__bsMockOverride ?? {}), headless_agent_tail: (args: { offset: number }) => ({ alive: w.__hwFeed.alive, offset: w.__hwFeed.released, events: w.__hwFeed.events.slice(args.offset, w.__hwFeed.released), logPath: null }) }
+  })
+  await page.goto('/')
+  await page.waitForFunction(() => (window as any).__bsMockReady === true)
+  await page.evaluate(() => (window as any).__bsHeadlessNote('shots-pane', [{ pid: 777, provider: 'claude', cwd: '/mock/proj-a', commandSummary: 'claude -p', logPath: null, sessionId: null, startedAtMs: Date.now() - 94_000, commandLine: 'claude -p make the pricing table responsive --output-format stream-json' }]))
+  const tool = (toolId: string, label: string, input: object, text: string) => ({ kind: 'tool', label, toolId, text, input: JSON.stringify(input, null, 2) })
+  const done = (toolId: string, text = 'ok') => ({ kind: 'tool_result', toolId, text })
+  const events = [
+    { kind: 'text', label: 'Claude', text: 'I will look at how the pricing table is laid out first.' },
+    tool('a', 'Read', { file_path: 'src/pricing/Table.tsx' }, 'src/pricing/Table.tsx'), done('a'),
+    tool('b', 'Read', { file_path: 'src/pricing/table.css' }, 'src/pricing/table.css'), done('b'),
+    tool('c', 'Grep', { pattern: 'grid-template-columns' }, 'grid-template-columns'), done('c'),
+    { kind: 'thinking', label: 'Thinking', text: 'Three fixed columns overflow below 720 px; stack them and keep the recommended plan first.' },
+    tool('d', 'Edit', { file_path: 'src/pricing/table.css', old_string: 'a', new_string: 'b' }, 'src/pricing/table.css'), done('d'),
+    tool('e', 'Edit', { file_path: 'src/pricing/Table.tsx', old_string: 'a', new_string: 'b' }, 'src/pricing/Table.tsx'), done('e'),
+    tool('f', 'Bash', { command: 'npm test -- pricing' }, 'npm test -- pricing'),
+  ]
+  await page.evaluate(evs => { const feed = (window as any).__hwFeed; feed.events.push(...evs); feed.released = feed.events.length }, events)
+  const card = page.getByTestId('headless-viewer-floating')
+  await expect(card.getByTestId('headless-now')).toContainText('Running')
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${out}/headless-view.png` })
+})
+
+test('capture Peek over a pane', async ({ page }) => {
+  await fahrenheitTerminal(page)
+  await page.addInitScript(() => {
+    const w = window as any
+    w.__bsMockOverride = { ...(w.__bsMockOverride ?? {}), media_peek_allow: (args: { path: string }) => ({ path: `/mock/proj-a/${args.path}`, bytes: 231742, kind: 'image', src: '/app-icon.svg' }) }
+  })
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  const spawn = await page.evaluate(() => (window as any).__bsInvokeLog.find((e: any) => e.cmd === 'pty_spawn').args.eventKey)
+  await emit(page, `pty_data:${spawn}`, { id: 1, data: '$ npm run icon\r\nrendered design/icon/app-icon.png\r\n' })
+  const row = page.locator('.xterm-rows > div', { hasText: 'app-icon.png' }).first()
+  const box = (await row.boundingBox())!
+  const cell = box.width / 80
+  await page.keyboard.down('Meta')
+  await page.mouse.click(box.x + cell * 20, box.y + box.height / 2)
+  await page.keyboard.up('Meta')
+  await expect(page.getByTestId('media-peek')).toBeVisible()
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${out}/peek.png` })
+})
+
+for (const scene of ['city', 'lighthouse', 'orbits'] as const) {
+  test(`capture the ${scene} idle scene`, async ({ page }) => {
+    await fahrenheitTerminal(page, { cat: false, mascot: false, idleMinutes: 1, scene }, 1000)
+    await page.goto('/')
+    await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+    await page.locator('.xterm-helper-textarea').first().focus()
+    await expect(page.getByTestId('charm-idle')).toBeVisible({ timeout: 15_000 })
+    await page.waitForTimeout(2500)
+    await page.screenshot({ path: `${out}/idle-${scene}.png` })
+  })
+}
+
+test('capture the cat on a split', async ({ page }) => {
+  await fahrenheitTerminal(page, { mascot: true, idle: false, cat: true }, 1000)
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Split right', exact: true }).click()
+  const cat = page.getByTestId('charm-cat')
+  await expect(cat).toBeVisible({ timeout: 15_000 })
+  // Let it settle somewhere visible on screen before the picture.
+  await expect.poll(async () => cat.evaluate(el => { const r = el.getBoundingClientRect(); return r.left > 40 && r.right < window.innerWidth - 40 }), { timeout: 15_000 }).toBe(true)
+  await page.screenshot({ path: `${out}/cat.png`, clip: { x: 0, y: 700, width: 1440, height: 200 } })
+})
+
+test('capture Settings search and quick capture', async ({ page }) => {
+  await fahrenheitTerminal(page)
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  await page.keyboard.press('Meta+,')
+  await page.getByLabel('Search settings', { exact: true }).fill('cat')
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${out}/settings-search.png` })
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Meta+Shift+N')
+  const modal = page.getByTestId('new-request-modal')
+  await expect(modal).toBeVisible()
+  await modal.getByPlaceholder('What outcome do you need?').fill('Make the pricing table readable on phones')
+  await page.waitForTimeout(200)
+  await page.screenshot({ path: `${out}/quick-capture.png` })
+})

@@ -331,6 +331,14 @@ export async function cancelNativeRun(key: string) {
   await reconcileNativeRunsFresh(run.workspaceId)
 }
 
+export function useAllNativeRuns(): ReadonlyMap<string, NativeRunState> {
+  return useSyncExternalStore(
+    listener => { listeners.add(listener); return () => listeners.delete(listener) },
+    () => states,
+    () => states,
+  )
+}
+
 export function useNativeRun(key: string, workspaceId: string, ticketId: string): NativeRunState {
   let empty = emptyStates.get(key)
   if (!empty) {

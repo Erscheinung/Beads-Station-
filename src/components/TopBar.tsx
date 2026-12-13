@@ -81,7 +81,7 @@ function LauncherMenu({ id, x, y, onClose }: { id: LauncherId; x: number; y: num
   return <div className="bs-launcher-menu" role="menu" aria-label={`${label} launcher`} style={{ left: x, top: y }} data-testid="launcher-menu">
     {item(`Start ${label} in a new pane`, () => startLauncher(id))}
     {item(`${label} configuration…`, () => openAgentConfig(id))}
-    {item(`Change the ${label} command…`, openSettings)}
+    {item(`Change the ${label} command…`, () => openSettings())}
   </div>
 }
 
@@ -117,15 +117,19 @@ export function TopBar({ skin, context, status, launchers }: {
       </button>
       <span className="bs-topbar__sep" aria-hidden />
       <button className="bs-topbar__place bs-topbar__place--group" aria-pressed={skin === 'designer'} onClick={() => openDesignerView(getDesignerView())} title={`Designer: back to the view you last used${hint('toggleSkin')}`}>Designer</button>
-      {DESIGNER_VIEWS.map(item => (
-        <button
-          key={item.id}
-          className="bs-topbar__place bs-topbar__place--view"
-          aria-pressed={skin === 'designer' && view === item.id}
-          title={`${item.purpose}${hint(`designer.${item.id}`)}`}
-          onClick={() => openDesignerView(item.id)}
-        >{item.label}</button>
-      ))}
+      {DESIGNER_VIEWS.map((item, index) => {
+        const prev = index > 0 ? DESIGNER_VIEWS[index - 1] : null
+        const divider = prev && prev.group !== item.group
+        return <span key={item.id} className="bs-topbar__view-slot">
+          {divider && <span className="bs-topbar__cluster-sep" aria-hidden />}
+          <button
+            className="bs-topbar__place bs-topbar__place--view"
+            aria-pressed={skin === 'designer' && view === item.id}
+            title={`${item.purpose}${hint(`designer.${item.id}`)}`}
+            onClick={() => openDesignerView(item.id)}
+          >{item.label}</button>
+        </span>
+      })}
     </nav>
     {context && <div className="bs-topbar__context">{context}</div>}
     <span className="bs-topbar__spacer" />
@@ -148,6 +152,6 @@ export function TopBar({ skin, context, status, launchers }: {
     {status}
     <button className="bs-topbar__icon" aria-label="Commands" title="Open command palette" onClick={openPalette}><span className="codicon codicon-search" aria-hidden /><kbd>{shortcutLabel(bindings.palette)}</kbd></button>
     <button className="bs-topbar__icon" aria-label="Shortcut cheat sheet" title={`Every keyboard shortcut on one screen${hint("shortcuts")}`} onClick={() => window.dispatchEvent(new Event('shortcuts:open'))}><span className="codicon codicon-keyboard" aria-hidden /></button>
-    <button className="bs-topbar__icon" aria-label="Settings" title="Open settings" onClick={openSettings}><span className="codicon codicon-settings-gear" aria-hidden /></button>
+    <button className="bs-topbar__icon" aria-label="Settings" title="Open settings" onClick={() => openSettings()}><span className="codicon codicon-settings-gear" aria-hidden /></button>
   </header>
 }

@@ -14,11 +14,33 @@
 .bs-cat__nose { fill: #e0808f; }
 .bs-cat--sleep .bs-cat__sprite { transform-origin: 50% 100%; animation: bs-cat-breathe 3.2s ease-in-out infinite; }
 .bs-cat--groom .bs-cat__sprite, .bs-cat--purr .bs-cat__sprite { animation: bs-cat-bob 0.7s ease-in-out infinite; }
-.bs-cat--trot .bs-cat__sprite, .bs-cat--walk .bs-cat__sprite { animation: bs-cat-step 0.3s steps(2, end) infinite; }
+.bs-cat--trot .bs-cat__sprite, .bs-cat--walk .bs-cat__sprite, .bs-cat--climb .bs-cat__sprite, .bs-cat--descend .bs-cat__sprite { animation: bs-cat-step 0.3s steps(2, end) infinite; }
 .bs-cat__bang { position: absolute; top: -12px; right: 2px; font: 700 13px/1 ui-monospace, Menlo, monospace; color: var(--bs-yellow, #e0af68); animation: bs-cat-hop 0.8s ease-in-out infinite; }
 .bs-cat__heart { position: absolute; bottom: 24px; fill: #e0606f; opacity: 0; animation: bs-cat-float 1.6s ease-out infinite; }
 .bs-cat__z { position: absolute; top: -10px; right: 4px; font: 700 10px/1 ui-monospace, Menlo, monospace; color: var(--bs-fg-muted, #888); opacity: 0; animation: bs-cat-float 2.6s ease-out infinite; }
 .bs-cat__z--b { right: -2px; font-size: 13px; animation-delay: 1.3s; }
+
+/* Resting animations: stacked frames, one visible at a time (opacity only, stepped). */
+.bs-cat__f { opacity: 0; }
+.bs-cat__f[data-n='2'] { animation: bs-cat-f2 calc(var(--ft) * 2) steps(1, end) infinite; animation-delay: calc(var(--i) * var(--ft)); }
+.bs-cat__f[data-n='3'] { animation: bs-cat-f3 calc(var(--ft) * 3) steps(1, end) infinite; animation-delay: calc(var(--i) * var(--ft)); }
+.bs-cat__f[data-n='4'] { animation: bs-cat-f4 calc(var(--ft) * 4) steps(1, end) infinite; animation-delay: calc(var(--i) * var(--ft)); }
+@keyframes bs-cat-f2 { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes bs-cat-f3 { 0% { opacity: 1; } 33.4% { opacity: 0; } }
+@keyframes bs-cat-f4 { 0% { opacity: 1; } 25% { opacity: 0; } }
+.bs-cat--startle .bs-cat__sprite { animation: bs-cat-startle 0.9s ease-out; }
+.bs-cat--peek .bs-cat__sprite { animation: bs-cat-peek 3.4s ease-in-out both; }
+.bs-cat--pounce .bs-cat__sprite { animation: bs-cat-pounce 1.4s ease-in-out infinite; }
+.bs-cat--chase .bs-cat__sprite { animation: bs-cat-spin 0.9s steps(6, end) infinite; transform-origin: 40% 70%; }
+.bs-cat--watch .bs-cat__sprite { animation: bs-cat-bob 1.1s ease-in-out infinite; }
+.bs-cat--perch .bs-cat__sprite { animation: bs-cat-bob 2.4s ease-in-out infinite; }
+.bs-cat__toy { position: absolute; bottom: 1px; right: -9px; width: 6px; height: 6px; border-radius: 50%; background: var(--bs-yellow, #e0af68); animation: bs-cat-roll 1.4s ease-in-out infinite; }
+.bs-cat__eyes { position: absolute; top: -11px; right: 6px; font: 700 11px/1 ui-monospace, Menlo, monospace; color: var(--bs-fg-muted, #888); }
+@keyframes bs-cat-startle { 0% { transform: translateY(0); } 25% { transform: translateY(-12px) rotate(-6deg); } 55% { transform: translateY(0); } 70% { transform: translateY(-3px); } 100% { transform: translateY(0); } }
+@keyframes bs-cat-peek { 0% { transform: translateY(100%); } 20%, 75% { transform: translateY(0); } 100% { transform: translateY(100%); } }
+@keyframes bs-cat-pounce { 0%, 35% { transform: translateX(0); } 55% { transform: translate(7px, -6px); } 70%, 100% { transform: translateX(0); } }
+@keyframes bs-cat-roll { 0%, 35% { transform: translateX(0); opacity: 0.9; } 60% { transform: translateX(9px); } 100% { transform: translateX(0); } }
+@keyframes bs-cat-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
 
 @keyframes bs-cat-breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.06); } }
 @keyframes bs-cat-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
@@ -36,10 +58,17 @@
 .bs-idle { position: fixed; inset: 0; z-index: 30; pointer-events: none; display: flex; align-items: center; justify-content: center; overflow: hidden;
   background: color-mix(in srgb, var(--bs-bg-dark, #111) 80%, transparent); animation: bs-idle-in 0.8s ease-out; }
 .bs-idle__scene { margin: 0; font: 14px/17px 'JetBrains Mono', ui-monospace, Menlo, monospace; color: var(--bs-fg-muted, #999); white-space: pre; }
+.bs-idle--region { inset: auto; }
+.bs-idle__t-w { color: var(--bs-yellow, #e0af68); }
+.bs-idle__t-c { color: var(--bs-blue, #7aa2f7); }
+.bs-idle__t-g { color: var(--bs-green, #9ece6a); }
+.bs-idle__t-m { color: var(--bs-magenta, #bb9af7); }
+.bs-idle__t-d { color: var(--bs-fg-muted, #999); opacity: 0.55; }
 .bs-idle--flash { background: color-mix(in srgb, var(--bs-fg, #ddd) 24%, var(--bs-bg-dark, #111)); }
 .bs-idle__label { position: absolute; bottom: 30px; left: 0; right: 0; text-align: center; font: 11px ui-monospace, Menlo, monospace; color: var(--bs-fg-muted, #999); opacity: 0.6; }
 @keyframes bs-idle-in { from { opacity: 0; } to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
   .bs-cat *, .bs-cat, .bs-mascot, .bs-idle { animation: none !important; }
+  .bs-cat__f[data-i='0'] { opacity: 1; }
 }

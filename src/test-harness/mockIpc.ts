@@ -15,6 +15,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
 import { PROJECTS, SNAPSHOT } from './fixtures'
+import { noteHeadlessAgents, type HeadlessAgentInfo } from '../state/headlessWatch'
 
 declare global {
   interface Window {
@@ -31,6 +32,7 @@ declare global {
      *  string '__bsThrow' (optionally '__bsThrow:<message>') makes that cmd
      *  reject, so a test can drive the ERROR path of any surface. */
     __bsMockOverride?: Record<string, unknown>
+    __bsHeadlessNote?: (paneId: string, agents: unknown[]) => void
   }
 }
 
@@ -281,6 +283,14 @@ function route(cmd: string, args: Record<string, unknown> | undefined): unknown 
     case 'browser_probe':
       // Port 9 (discard) stands for a dev server that is not running.
       return { reachable: !String(args?.url ?? '').includes(':9/') && !String(args?.url ?? '').endsWith(':9'), refusesFraming: String(args?.url ?? '').includes('refuses') }
+    // Peek (Code-3fv.5): no asset protocol in Chromium, so a 2x1 PNG data URL stands in for the file.
+    case 'media_peek_allow': {
+      const path = String(args?.path ?? '')
+      const video = /\.(mp4|mov|m4v|webm)$/i.test(path)
+      return { path, bytes: 68, kind: video ? 'video' : 'image', src: video ? '' : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGP4z8Dwn+E/AA0CAv/pdYQ1AAAAAElFTkSuQmCC' }
+    }
+    case 'media_open':
+      return null
     case 'pty_persisted':
       return []
     case 'pty_foreground':
@@ -409,6 +419,8 @@ export function installMockIpc(): void {
         const msg = val.slice(THROW_SENTINEL.length).replace(/^:/, '') || `mock ${cmd} rejected`
         throw new Error(msg)
       }
+      // A function lets a spec answer from live state (e.g. a scripted headless event feed).
+      if (typeof val === 'function') return (val as (a: unknown) => unknown)(args)
       return cmd === 'projects_list' && Array.isArray(val) ? { projects: val, roots: [], warnings: [] } : val
     }
     return route(cmd, args as Record<string, unknown> | undefined)
@@ -420,5 +432,7 @@ export function installMockIpc(): void {
   // handlers. Expose it so Playwright can push frames (approval requests,
   // status changes) at the exact moment a test needs them.
   window.__bsMockEmit = (channel: string, payload: unknown) => emit(channel, payload)
+  // Lets a spec register a headless child agent without waiting for the foreground poll.
+  window.__bsHeadlessNote = (paneId, agents) => noteHeadlessAgents(paneId, agents as HeadlessAgentInfo[])
   window.__bsMockReady = true
 }

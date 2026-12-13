@@ -126,6 +126,8 @@
 .bs-toolbar .bs-topbar__place--group { color: var(--bs-fg-faint); text-transform: uppercase; font-size: 10px; letter-spacing: .08em; padding-inline: 6px; }
 .bs-toolbar .bs-topbar__place--group[aria-pressed="true"] { background: transparent; border-color: transparent; color: var(--bs-fg-muted); }
 .bs-topbar__sep { width: 1px; height: 16px; background: var(--bs-border); margin: 0 5px; flex-shrink: 0; }
+.bs-topbar__view-slot { display: inline-flex; align-items: center; }
+.bs-topbar__cluster-sep { width: 1px; height: 12px; background: var(--bs-border); opacity: 0.65; margin: 0 3px; flex-shrink: 0; }
 .bs-topbar__context { display: flex; align-items: center; gap: 4px; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--bs-border); flex-shrink: 0; }
 .bs-topbar__spacer { flex: 1; min-width: 4px; }
 .bs-topbar__launchers { display: flex; align-items: center; gap: 2px; flex-shrink: 0; position: relative; }
@@ -188,6 +190,25 @@
 .bs-shortcuts header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; font-size: 13px; }
 .bs-shortcuts header span { color: var(--bs-fg-muted); font-size: 11px; }
 .bs-shortcuts__grid { columns: 3 260px; column-gap: 24px; }
+
+/* Quick-capture New Request modal (shared across Terminal and Designer) */
+.du-modal__backdrop { position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, 0.52); display: grid; place-items: center; padding: 16px; }
+.du-modal__sheet { width: min(540px, 94vw); display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; border-radius: 12px; border: 1px solid var(--bs-border); background: var(--bs-bg); color: var(--bs-fg); box-shadow: var(--bs-shadow-modal, 0 20px 60px rgba(0, 0, 0, 0.45)); font-family: var(--du-font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); }
+.du-modal__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.du-modal__eyebrow { margin: 0; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: var(--bs-orange); }
+.du-modal__title { margin: 2px 0 0; font-size: 18px; font-weight: 600; color: var(--bs-fg); }
+.du-modal__field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--bs-fg-muted); }
+.du-modal__field > span { font-weight: 600; color: var(--bs-fg); }
+.du-modal__input, .du-modal__textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--bs-border); background: var(--bs-bg-dark, var(--bs-bg-elev)); color: var(--bs-fg); font: inherit; font-size: 13px; }
+.du-modal__textarea { min-height: 92px; resize: vertical; line-height: 1.5; }
+.du-modal__input:focus, .du-modal__textarea:focus { outline: 2px solid color-mix(in srgb, var(--bs-orange) 45%, transparent); outline-offset: 0; }
+.du-modal__row { display: flex; gap: 12px; flex-wrap: wrap; }
+.du-modal__actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.du-modal__error { margin: 0; font-size: 12px; color: var(--bs-red); }
+.du-modal__sheet .du-btn { padding: 6px 12px; border: 1px solid var(--bs-border); border-radius: 8px; background: transparent; color: var(--bs-fg-muted); font-size: 13px; cursor: pointer; }
+.du-modal__sheet .du-btn:hover { background: var(--bs-bg-elev); color: var(--bs-fg); }
+.du-modal__sheet .du-btn--primary { border-color: transparent; background: var(--bs-orange); color: #fff; font-weight: 600; }
+.du-modal__sheet .du-btn--primary:disabled, .du-modal__sheet .du-btn:disabled { opacity: 0.45; cursor: default; }
 .bs-shortcuts section { break-inside: avoid; margin-bottom: 12px; }
 .bs-shortcuts h4 { margin: 0 0 6px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-fg-muted); }
 .bs-shortcuts__row { display: flex; gap: 10px; align-items: baseline; font-size: 12px; padding: 2px 0; }

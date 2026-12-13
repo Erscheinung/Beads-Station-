@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { __resetCharmSignalsForTest, isHeavyOutput, lastAgentEvent, lastOutputAtOf, noteAgentEvent, noteTerminalOutput, noteUserInput, subscribeOutputPulse, subscribePaneEvents } from './charmSignals'
+import { __resetCharmSignalsForTest, isHeavyOutput, lastAgentEvent, lastOutputAtOf, noteAgentEvent, noteKeyPress, noteLayoutEvent, noteTerminalOutput, noteUserInput, subscribeCharmEvents, subscribeOutputPulse, subscribePaneEvents } from './charmSignals'
 
 beforeEach(() => __resetCharmSignalsForTest())
 
@@ -35,5 +35,33 @@ describe('charm signals', () => {
     off()
     noteAgentEvent('p1', 'done', 43)
     expect(seen).toHaveBeenCalledTimes(1)
+  })
+  it('reports a typing burst once, then waits out a cool-down', () => {
+    const seen = vi.fn()
+    subscribeCharmEvents(seen)
+    for (let i = 0; i < 7; i++) noteKeyPress(1000 + i * 100)
+    expect(seen).not.toHaveBeenCalled()
+    noteKeyPress(1700)
+    expect(seen).toHaveBeenCalledTimes(1)
+    expect(seen).toHaveBeenCalledWith('typing')
+    for (let i = 0; i < 20; i++) noteKeyPress(1800 + i * 50)
+    expect(seen).toHaveBeenCalledTimes(1)
+    for (let i = 0; i < 8; i++) noteKeyPress(9000 + i * 50)
+    expect(seen).toHaveBeenCalledTimes(2)
+  })
+  it('does not call slow typing a burst', () => {
+    const seen = vi.fn()
+    subscribeCharmEvents(seen)
+    for (let i = 0; i < 40; i++) noteKeyPress(1000 + i * 600)
+    expect(seen).not.toHaveBeenCalled()
+  })
+  it('passes on split and close events, and unsubscribes cleanly', () => {
+    const seen = vi.fn()
+    const off = subscribeCharmEvents(seen)
+    noteLayoutEvent('split'); noteLayoutEvent('close')
+    expect(seen.mock.calls).toEqual([['split'], ['close']])
+    off()
+    noteLayoutEvent('split')
+    expect(seen).toHaveBeenCalledTimes(2)
   })
 })

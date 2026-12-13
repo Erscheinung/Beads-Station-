@@ -6,22 +6,24 @@ import { useSyncExternalStore } from 'react'
 import { setSkin } from './skin'
 
 export type DesignerView = 'requests' | 'session' | 'history' | 'shelf' | 'graph' | 'agents' | 'timeline'
+export type DesignerViewGroup = 'work' | 'review' | 'memory'
 
 export interface DesignerViewInfo {
   id: DesignerView
   label: string
+  group: DesignerViewGroup
   /** One plain sentence: what this view is for. Shown at the top of the view and in the palette. */
   purpose: string
 }
 
 export const DESIGNER_VIEWS: readonly DesignerViewInfo[] = [
-  { id: 'requests', label: 'Requests', purpose: 'Your tickets as a board. Open one to run an agent on it and review what it made.' },
-  { id: 'session', label: 'Session', purpose: 'Talk to Claude or Codex on the left; the files it changes appear on the right.' },
-  { id: 'history', label: 'History', purpose: 'Read any past or running conversation in this folder, and continue one.' },
-  { id: 'shelf', label: 'Pinned', purpose: 'Text, files and notes you pinned. Type them into an agent prompt when you need them.' },
-  { id: 'graph', label: 'Bead map', purpose: 'How tickets depend on each other: lanes are parents, arrows are blockers.' },
-  { id: 'agents', label: 'Agents', purpose: 'Claude, Codex and Qwen sessions running now with their subagents, and local conductor runs.' },
-  { id: 'timeline', label: 'Timeline', purpose: 'Closed tickets and agent sessions, newest first.' },
+  { id: 'requests', label: 'Requests', group: 'work', purpose: 'Your tickets as a board. Open one to run an agent on it and review what it made.' },
+  { id: 'session', label: 'Session', group: 'work', purpose: 'Talk to Claude, Codex or Gemini on the left; the files it changes appear on the right.' },
+  { id: 'graph', label: 'Bead map', group: 'work', purpose: 'How tickets depend on each other: lanes are parents, arrows are blockers.' },
+  { id: 'agents', label: 'Agents', group: 'review', purpose: 'Claude, Codex, Gemini and Qwen sessions running now with their subagents, and local conductor runs.' },
+  { id: 'timeline', label: 'Timeline', group: 'review', purpose: 'Closed tickets and agent sessions, newest first.' },
+  { id: 'history', label: 'History', group: 'memory', purpose: 'Read any past or running conversation in this folder, and continue one.' },
+  { id: 'shelf', label: 'Pinned', group: 'memory', purpose: 'Text, files and notes you pinned. Type them into an agent prompt when you need them.' },
 ]
 
 export function designerViewInfo(id: DesignerView): DesignerViewInfo {

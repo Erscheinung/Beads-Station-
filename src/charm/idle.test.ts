@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createIdle, dismissesIdle, idleActivity, idleTick, nextIdleCheck, setThreshold } from './idle'
+import { createIdle, dismissesIdle, idleActivity, idleTick, nextIdleCheck, pickRegion, setThreshold } from './idle'
 
 const free = { busy: false, modalOpen: false, hidden: false }
 const MIN = 60_000
@@ -50,5 +50,37 @@ describe('idle timer', () => {
     expect(dismissesIdle('pointermove', 1)).toBe(false)
     expect(dismissesIdle('pointermove', 8)).toBe(true)
     expect(dismissesIdle('focus')).toBe(false)
+  })
+})
+
+describe('idle scene area', () => {
+  const win = { width: 1400, height: 900 }
+  const focusedLeft = { left: 0, top: 40, width: 600, height: 820 }
+  const rightPane = { left: 601, top: 40, width: 799, height: 820 }
+
+  it('full window ignores panes entirely', () => {
+    expect(pickRegion('full', win, focusedLeft, [rightPane])).toBeNull()
+  })
+  it('with no focused pane the whole window is free', () => {
+    expect(pickRegion('empty', win, null, [])).toBeNull()
+  })
+  it('uses the biggest free band beside the focused pane, never overlapping it', () => {
+    const focused = { left: 100, top: 60, width: 500, height: 700 }
+    const region = pickRegion('empty', win, focused, [])
+    expect(region).not.toBe('none')
+    expect(region).not.toBeNull()
+    const r = region as { left: number; top: number; width: number; height: number }
+    const overlaps = r.left < focused.left + focused.width && r.left + r.width > focused.left && r.top < focused.top + focused.height && r.top + r.height > focused.top
+    expect(overlaps).toBe(false)
+    expect(r.width).toBe(800)
+  })
+  it('falls back to the biggest unfocused pane when nothing is free', () => {
+    expect(pickRegion('empty', win, { left: 0, top: 0, width: 1400, height: 900 }, [{ left: 0, top: 0, width: 300, height: 400 }, { left: 0, top: 0, width: 700, height: 500 }])).toEqual({ left: 0, top: 0, width: 700, height: 500 })
+  })
+  it('draws nothing when the focused pane is alone and fills the window', () => {
+    expect(pickRegion('empty', win, { left: 0, top: 0, width: 1400, height: 900 }, [])).toBe('none')
+  })
+  it('ignores bands too small to be worth it', () => {
+    expect(pickRegion('empty', win, { left: 0, top: 30, width: 1400, height: 840 }, [])).toBe('none')
   })
 })

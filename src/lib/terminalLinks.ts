@@ -51,7 +51,7 @@ const FILE_PATH = /(?<![\w:/@.~-])((?:~\/|\.{1,2}\/|\/)?[\w@+.-]+(?:\/[\w@+.-]+)
 
 // A bare name with no folder is only a file when its ending says so: "e.g",
 // "example.com" and "v0.2" are not.
-const BARE_FILE_ENDINGS = new Set(('md markdown txt json jsonl yaml yml toml rs ts tsx js jsx mjs cjs css scss html svelte vue py rb go java kt swift c h cc cpp hpp cs sh zsh bash fish lua vim sql xml plist lock log conf ini csv nsh').split(' '))
+const BARE_FILE_ENDINGS = new Set(('md markdown txt json jsonl yaml yml toml rs ts tsx js jsx mjs cjs css scss html svelte vue py rb go java kt swift c h cc cpp hpp cs sh zsh bash fish lua vim sql xml plist lock log conf ini csv nsh png jpg jpeg gif webp svg avif heic bmp tiff ico mp4 mov m4v webm').split(' '))
 
 /** File paths in one line of terminal text, each with an optional `:line[:col]`. URLs are skipped. */
 export function findFilePaths(line: string): FileMatch[] {
@@ -134,4 +134,21 @@ export function viEditKeys(path: string, line: number | null = null, col: number
   const escaped = path.replace(/([\\ %#|"'$`*?\[\]{}])/g, '\\$1')
   const at = line && line > 0 ? `+${line} ` : ''
   return `\x1b:edit ${at}${escaped}\r${at && col && col > 1 ? `${col}|` : ''}`
+}
+
+// ---------- Images and videos: Command+click opens the Peek overlay ----------
+
+const IMAGE_ENDINGS = new Set('png jpg jpeg gif webp svg avif heic bmp tiff ico'.split(' '))
+const VIDEO_ENDINGS = new Set('mp4 mov m4v webm'.split(' '))
+
+/** 'image', 'video', or null for any other file name. A `:line` suffix is ignored. */
+export function mediaKind(path: string): 'image' | 'video' | null {
+  const ending = path.replace(/:\d+(?::\d+)?$/, '').split('.').pop()?.toLowerCase() ?? ''
+  if (!path.includes('.')) return null
+  return IMAGE_ENDINGS.has(ending) ? 'image' : VIDEO_ENDINGS.has(ending) ? 'video' : null
+}
+
+/** Image and video paths in one line of terminal text. URLs are skipped; a trailing `:12` stays in `text` only. */
+export function findMediaPaths(line: string): FileMatch[] {
+  return findFilePaths(line).filter(match => mediaKind(match.path) !== null)
 }

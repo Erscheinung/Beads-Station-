@@ -119,6 +119,13 @@ export function useSessionPreferences(): SessionPreferences {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
 
+export function resetSessionPreferences(): void {
+  state = { ...DEFAULTS }
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)) } catch { /* optional */ }
+  persistDurableUserConfigKey(STORAGE_KEY)
+  listeners.forEach(listener => listener())
+}
+
 export function setSessionPreferences(next: Partial<SessionPreferences>): void {
   const updated = { ...state, ...next }
   if ((Object.keys(updated) as (keyof SessionPreferences)[]).every(key => updated[key] === state[key])) return

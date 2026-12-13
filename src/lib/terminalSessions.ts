@@ -13,8 +13,9 @@ import { matchedCommand } from '../state/commands'
 import { notifyPane } from '../state/paneNotifications'
 import { noteTerminalOutput } from '../state/charmSignals'
 import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
-import { findFilePaths, isOpenableWebUrl } from './terminalLinks'
+import { findFilePaths, isOpenableWebUrl, mediaKind } from './terminalLinks'
 import { openInEditor } from './openInEditor'
+import { peekTerminalPath } from '../state/mediaPeek'
 import { macTerminalKeyAction } from './terminalKeys'
 import { shellQuote } from './shellQuote'
 import { fileUrlToPath } from './abbreviatePath'
@@ -70,9 +71,10 @@ export interface PersistedTerminalScreen {
 }
 
 /**
- * Set while the user is actively dragging a split seam: defers per-pixel
- * xterm.fit() canvas reflows so resizing stays silky-smooth without frame
- * flashing, then flushes one clean fit + native PTY resize on pointer up.
+ * Set while the user is actively dragging a split seam. The text reflows live
+ * (xterm-only, throttled to DRAG_FIT_MS), but the native PTY resize waits for
+ * pointer up: each SIGWINCH makes Claude Code and Codex reprint their screen,
+ * so only the settled size is sent (Code-xni.6).
  */
 let splitDragging = false
 export function setSplitDragging(active: boolean): void {
@@ -99,6 +101,9 @@ export function terminalFontStack(family: string): string {
 // is a SIGWINCH, and Claude Code and Codex reprint their transcript on every
 // one, which leaves repeated text in scrollback. Send only the settled size.
 const NATIVE_RESIZE_SETTLE_MS = 90
+// While a seam is dragged, reflow xterm at most this often (about 20 fps):
+// a reflow rewraps the whole scrollback, so every frame would be wasteful.
+export const DRAG_FIT_MS = 50
 
 // "Quiet after work" lives in quietWork.ts.
 // Flow control: acknowledge parsed output in batches, and promptly when it stops.
@@ -338,7 +343,8 @@ export class TerminalSession {
           range: { start: { x: match.start + 1, y: row }, end: { x: match.end, y: row } },
           activate: (event: MouseEvent) => {
             if (!event.metaKey) return
-            void openInEditor(match, { ptyId: this.id, cwd })
+            if (mediaKind(match.path)) void peekTerminalPath(match.path, { ptyId: this.id, cwd, paneId: this.paneId, restoreFocus: () => this.terminal.focus() })
+            else void openInEditor(match, { ptyId: this.id, cwd })
           },
         }))
         callback(links.length ? links : undefined)
@@ -1034,7 +1040,8 @@ export class TerminalSession {
     // parked. `isConnected` alone is insufficient because the parking host is
     // intentionally connected and has a 1x1 box. Also defer reflow while the
     // user is actively dragging a split seam so frames never flash mid-drag.
-    if (splitDragging || this.closed || !host || host !== this.attachedHost || this.element.parentElement !== host || !host.isConnected) return
+    if (this.closed || !host || host !== this.attachedHost || this.element.parentElement !== host || !host.isConnected) return
+    if (splitDragging) { this.fitWhileDragging(); return }
     const bounds = host.getBoundingClientRect()
     if (bounds.width <= 1 || bounds.height <= 1) return
     const before = `${this.terminal.cols}:${this.terminal.rows}`
@@ -1043,6 +1050,34 @@ export class TerminalSession {
     if (before !== `${this.terminal.cols}:${this.terminal.rows}`) this.quiet.noteResize(performance.now())
     this.restoreViewport()
     this.settler.request()
+  }
+  private lastDragFitAt = 0
+  private dragFitTimer: number | null = null
+  /**
+   * Rewrap the text to the pane's new width during a seam drag, without
+   * telling the PTY. Throttled with a trailing call so the last size of a
+   * pause is always shown. The settled native size follows on pointer up.
+   */
+  private fitWhileDragging() {
+    const now = performance.now()
+    const wait = DRAG_FIT_MS - (now - this.lastDragFitAt)
+    if (wait > 0) {
+      if (this.dragFitTimer === null) {
+        this.dragFitTimer = window.setTimeout(() => { this.dragFitTimer = null; if (splitDragging) this.fitWhileDragging() }, wait)
+      }
+      return
+    }
+    this.lastDragFitAt = now
+    const host = this.attachedHost
+    if (this.closed || !host || this.element.parentElement !== host) return
+    const bounds = host.getBoundingClientRect()
+    if (bounds.width <= 1 || bounds.height <= 1) return
+    const proposed = this.fit.proposeDimensions()
+    if (!proposed || !Number.isFinite(proposed.cols) || !Number.isFinite(proposed.rows)) return
+    if (proposed.cols === this.terminal.cols && proposed.rows === this.terminal.rows) return
+    try { this.fit.fit() } catch { return }
+    this.quiet.noteResize(now)
+    this.restoreViewport()
   }
   /** Refit at settle time so the PTY gets the size xterm ended on; null while hidden. */
   private measureForNative() {
@@ -1175,6 +1210,7 @@ export class TerminalSession {
     if (this.screenTimer !== null) clearTimeout(this.screenTimer)
     if (this.ackTimer !== null) clearTimeout(this.ackTimer)
     this.settler.dispose()
+    if (this.dragFitTimer !== null) { window.clearTimeout(this.dragFitTimer); this.dragFitTimer = null }
     if (this.quietTimer !== null) clearTimeout(this.quietTimer)
     if (this.foregroundTimer !== null) clearInterval(this.foregroundTimer)
     clearPaneUsage(this.paneId)

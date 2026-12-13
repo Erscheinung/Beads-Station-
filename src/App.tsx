@@ -33,7 +33,8 @@ import { reorderWorkspace, useWorkspaceOrder } from './state/workspaceOrder'
 import { dispatchSemanticCommand, getRecipeRuntimeContext, setRecipeRuntimeContext, useRecipeRecording } from './state/recipeIntegration'
 import { requestDestructiveAction } from './state/destructiveActions'
 import { DestructiveActionGuard } from './components/DestructiveActionGuard'
-import { HeadlessWatcherDock } from './components/HeadlessAgentView'
+import { MediaPeek } from './components/MediaPeek'
+import { HeadlessCornerStack, HeadlessWatcherDock } from './components/HeadlessAgentView'
 import { persistDurableUserConfigKey } from './lib/durableUserConfig'
 import { installCopyOnSelect } from './lib/copyOnSelect'
 import { checkForUpdatesOnLaunch, useAppUpdate } from './state/appUpdate'
@@ -526,13 +527,13 @@ export default function App() {
       <BdLiveProvider>
         <WorkspacePicker />
         <CommandPalette repoPath="" />
-        <DestructiveActionGuard />
+        <DestructiveActionGuard /><MediaPeek />
       </BdLiveProvider>
     )
   }
 
   if (skin === 'designer') {
-    return <BdLiveProvider><Suspense fallback={null}><DesignerShell /></Suspense><CommandPalette repoPath={active.path} /><IssueDetail repoPath={active.path} /><DestructiveActionGuard />{pickerOpen && <WorkspacePicker onClose={closePicker} />}<CharmHost /></BdLiveProvider>
+    return <BdLiveProvider><Suspense fallback={null}><DesignerShell /></Suspense><CommandPalette repoPath={active.path} /><IssueDetail repoPath={active.path} /><DestructiveActionGuard /><MediaPeek />{pickerOpen && <WorkspacePicker onClose={closePicker} />}<CharmHost /></BdLiveProvider>
   }
 
   const activeTerminalHeight = terminalCollapsed ? 24 : terminalHeight
@@ -680,6 +681,8 @@ export default function App() {
               </span>
               <span title={active.path}>terminal · {abbreviatePath(active.path)}{terminalFocus ? '  ·  fullscreen (Cmd/Ctrl+Shift+Enter to exit)' : ''}</span>
             </button>
+            {/* Fullscreen hides the status bar, and the headless pills with it: keep them in this header band. */}
+            {terminalFocus && <HeadlessCornerStack />}
             {!terminalCollapsed && (
               <div style={{ flex: 1, minHeight: 0 }}>
                 <TerminalPanes termFocused={vim.focused === 'terminal'} fullscreen={terminalFocus} />
@@ -720,7 +723,7 @@ export default function App() {
       <WhichKey />
       <IssueDetail repoPath={active.path} />
       <CommandPalette repoPath={active.path} />
-      <DestructiveActionGuard />
+      <DestructiveActionGuard /><MediaPeek />
       {pickerOpen && <WorkspacePicker onClose={closePicker} />}
       {import.meta.env.DEV && <DebugOverlay />}
       <CharmHost />

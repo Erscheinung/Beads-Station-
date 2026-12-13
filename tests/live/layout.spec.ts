@@ -225,3 +225,27 @@ test('focus-toggle soak: 20 enter/exit cycles — paneCount stable, no orphan xt
     expect(xtermCount, `toggle ${i + 1}: no orphan xterm`).toBeLessThanOrEqual(expectedPaneCount)
   }
 }, { timeout: 30_000 })
+
+test('text rewraps while the seam is dragged, and the shell hears only the settled size', async ({ page }) => {
+  await splitVertical(page)
+  const seam = page.locator('[data-bs-split-seam]').first()
+  const box = await seam.boundingBox()
+  if (!box) throw new Error('seam not visible')
+  const firstScreenWidth = () => page.evaluate(() => (document.querySelector('.xterm-screen') as HTMLElement | null)?.getBoundingClientRect().width ?? 0)
+  const resizes = () => page.evaluate(() => (window as any).__bsInvokeLog.filter((entry: any) => entry.cmd === 'pty_resize').length)
+  await page.waitForTimeout(300)
+  const widthBefore = await firstScreenWidth()
+  const resizesBefore = await resizes()
+
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2
+  await page.mouse.move(cx, cy)
+  await page.mouse.down()
+  await page.mouse.move(cx - 160, cy, { steps: 6 })
+  // Still holding the seam: xterm has already reflowed to the narrower width…
+  await expect.poll(firstScreenWidth, { timeout: 2000 }).toBeLessThan(widthBefore - 80)
+  await page.waitForTimeout(250)
+  // …but no intermediate size reached the PTY.
+  expect(await resizes()).toBe(resizesBefore)
+  await page.mouse.up()
+  await expect.poll(resizes, { timeout: 2000 }).toBeGreaterThan(resizesBefore)
+})

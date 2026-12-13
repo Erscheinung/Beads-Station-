@@ -6,16 +6,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startPointerDrag } from '../lib/pointerDrag'
 import { charmTimeScale } from '../state/charmPreferences'
-import { isHeavyOutput, subscribePaneEvents } from '../state/charmSignals'
+import { isHeavyOutput, subscribeCharmEvents, subscribePaneEvents } from '../state/charmSignals'
 import { getHeadlessRuns, subscribeHeadlessWatch } from '../state/headlessWatch'
-import { activityCat, catConfig, createCat, dragCat, dropCat, isMoving, isVisible, nextWake, notifyCat, petCat, tickCat, type CatMood, type CatState } from './cat'
-import { frameFor, framePaths, heartPath, SPRITE_HEIGHT, SPRITE_WIDTH } from './catSprites'
+import { activityCat, catConfig, createCat, dragCat, dropCat, isAloft, isMoving, isVisible, nextWake, notifyCat, NO_WORLD, petCat, startleCat, tickCat, typingCat, type CatMood, type CatState, type CatWorld } from './cat'
+import { framePaths, framesFor, heartPath, SPRITE_HEIGHT, SPRITE_WIDTH } from './catSprites'
 import { seededRng } from './rng'
 
 const SPRITE_PX_WIDTH = 38
 const BLUR_PAUSE_MS = 30_000
 const RETRY_MS = 1800
 const FRAME_MS = 150
+// The strip sits 24px above the window bottom and the sprite 2px above the strip floor.
+const FLOOR_OFFSET_PX = 26
+const MAX_CLIMB_PX = 900
+
+/**
+ * Where the cat could climb: each vertical split seam (a thin, tall element),
+ * as a strip fraction and a height from the floor to the panes' top edge.
+ * Read only when the machine wakes, never per frame.
+ */
+function readWorld(width: number): CatWorld {
+  const seams: CatWorld['seams'][number][] = []
+  const span = Math.max(1, width - SPRITE_PX_WIDTH)
+  document.querySelectorAll('[data-bs-split-seam]').forEach(element => {
+    const rect = element.getBoundingClientRect()
+    if (rect.width > 8 || rect.height < 80) return
+    const height = Math.min(MAX_CLIMB_PX, window.innerHeight - FLOOR_OFFSET_PX - rect.top)
+    const x = (rect.left + rect.width / 2 - SPRITE_PX_WIDTH / 2) / span
+    if (x > 0.03 && x < 0.97) seams.push({ x, height })
+  })
+  return { seams }
+}
 
 function dialogOpen(): boolean {
   return document.querySelector('dialog[open], [role="dialog"]') !== null
@@ -34,13 +55,14 @@ export function CatLayer() {
   const blurTimer = useRef<number | null>(null)
   const blurred = useRef(false)
   const widthRef = useRef(window.innerWidth)
+  const worldRef = useRef<CatWorld>(NO_WORLD)
   const [view, setView] = useState<View>({ mode: 'away', step: 0, dir: -1, mood: null, paused: false })
 
   const place = useCallback(() => {
     const sprite = spriteRef.current
     if (!sprite) return
     const x = stateRef.current.x * Math.max(0, widthRef.current - SPRITE_PX_WIDTH)
-    sprite.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`
+    sprite.style.transform = `translate3d(${x.toFixed(1)}px,${(-stateRef.current.y).toFixed(1)}px,0)`
   }, [])
 
   const publish = useCallback((now: number, paused = false) => {
@@ -75,14 +97,15 @@ export function CatLayer() {
       return
     }
     // Catch the machine up (clamped inside tickCat) before deciding what to wait for.
-    stateRef.current = tickCat(stateRef.current, now, rng, cfg)
+    worldRef.current = readWorld(widthRef.current)
+    stateRef.current = tickCat(stateRef.current, now, rng, cfg, worldRef.current)
     publish(now)
     const wake = nextWake(stateRef.current, cfg)
     if (wake.kind === 'frames') {
       const loop = () => {
         const frameNow = performance.now()
         if (document.hidden || dialogOpen() || isHeavyOutput(frameNow)) { schedule(); return }
-        stateRef.current = tickCat(stateRef.current, frameNow, rng, cfg)
+        stateRef.current = tickCat(stateRef.current, frameNow, rng, cfg, worldRef.current)
         if (!isMoving(stateRef.current)) { schedule(); return }
         place()
         const step = Math.floor(frameNow / FRAME_MS)
@@ -96,7 +119,12 @@ export function CatLayer() {
   }, [cfg, clearTimers, pauseReason, place, publish, rng])
 
   useEffect(() => {
-    const onResize = () => { widthRef.current = window.innerWidth; place() }
+    const onResize = () => {
+      widthRef.current = window.innerWidth
+      // The wall it is on may have moved: come down rather than hang in the air.
+      if (isAloft(stateRef.current)) { stateRef.current = startleCat(stateRef.current, performance.now(), cfg); schedule() }
+      place()
+    }
     const onVisibility = () => { if (document.hidden) clearTimers(); else schedule() }
     const onBlur = () => {
       if (blurTimer.current !== null) window.clearTimeout(blurTimer.current)
@@ -125,7 +153,17 @@ export function CatLayer() {
       stateRef.current = notifyCat(stateRef.current, kind, target, rng)
       schedule()
     }
-    const offEvents = subscribePaneEvents(event => react(event.paneId, event.kind === 'done' ? 'done' : 'waiting'))
+    const offEvents = subscribePaneEvents(event => {
+      // A pane that reports an error startles the cat; done and waiting call it over.
+      if (event.kind === 'error') { stateRef.current = startleCat(stateRef.current, performance.now(), cfg); schedule() }
+      else react(event.paneId, event.kind === 'done' ? 'done' : 'waiting')
+    })
+    // Typing bursts and panes being split or closed.
+    const offCharm = subscribeCharmEvents(kind => {
+      const now = performance.now()
+      stateRef.current = kind === 'typing' ? typingCat(stateRef.current, now, cfg) : startleCat(stateRef.current, now, cfg)
+      schedule()
+    })
     // A headless agent run that just ended counts as a finished piece of work.
     const alive = new Map(getHeadlessRuns().map(run => [run.id, run.alive]))
     const offHeadless = subscribeHeadlessWatch(() => {
@@ -144,7 +182,7 @@ export function CatLayer() {
       window.removeEventListener('keydown', onActivity, { capture: true })
       window.removeEventListener('pointerdown', onActivity, { capture: true })
       document.removeEventListener('visibilitychange', onVisibility)
-      offEvents(); offHeadless()
+      offEvents(); offCharm(); offHeadless()
     }
   }, [cfg, clearTimers, place, rng, schedule])
 
@@ -174,20 +212,34 @@ export function CatLayer() {
   }
 
   const visible = view.mode !== 'away'
-  const frame = frameFor(view.mode, view.step, view.mood)
-  const paths = framePaths(frame)
+  const { names, ms } = framesFor(view.mode, view.step, view.mood)
   const hearts = view.mode === 'purr' || (view.mode === 'alert' && view.mood === 'heart')
   return (
     <div ref={stripRef} className="bs-cat-strip" aria-hidden data-testid="charm-cat-strip" data-paused={view.paused ? 'true' : undefined}>
       {visible && (
         <div ref={spriteRef} className={`bs-cat bs-cat--${view.mode}`} data-testid="charm-cat" data-mode={view.mode} data-mood={view.mood ?? undefined}
           title="Pet the cat (drag to move it)" onPointerDown={onPointerDown} onMouseDown={event => event.preventDefault()}>
-          <svg className="bs-cat__sprite" viewBox={`0 0 ${SPRITE_WIDTH} ${SPRITE_HEIGHT}`} width={SPRITE_PX_WIDTH} height={SPRITE_PX_WIDTH * SPRITE_HEIGHT / SPRITE_WIDTH} shapeRendering="crispEdges" style={{ transform: view.dir === -1 ? 'scaleX(-1)' : undefined }}>
-            <path className="bs-cat__fur" d={paths.fur} />
-            <path className="bs-cat__dark" d={paths.dark} />
-            <path className="bs-cat__eye" d={paths.eye} />
-            <path className="bs-cat__nose" d={paths.nose} />
+          {/* Mirror with the `scale` property, not `transform`: the walk, groom and
+              sleep animations animate `transform`, and an animation overrides an
+              inline transform, which made the cat walk left facing right. */}
+          <svg className="bs-cat__sprite" viewBox={`0 0 ${SPRITE_WIDTH} ${SPRITE_HEIGHT}`} width={SPRITE_PX_WIDTH} height={SPRITE_PX_WIDTH * SPRITE_HEIGHT / SPRITE_WIDTH} shapeRendering="crispEdges" style={{ scale: view.dir === -1 ? '-1 1' : undefined }} data-facing={view.dir === -1 ? 'left' : 'right'}>
+            {names.map((name, index) => {
+              const paths = framePaths(name)
+              // Several frames are stacked and cycled by CSS (opacity), so a resting animation needs no timer.
+              const cycled = names.length > 1
+              return (
+                <g key={`${name}-${index}`} className={cycled ? 'bs-cat__f' : undefined} data-n={cycled ? names.length : undefined} data-i={cycled ? index : undefined} style={cycled ? { '--i': index, '--ft': `${ms}ms` } as React.CSSProperties : undefined}>
+                  <path className="bs-cat__fur" d={paths.fur} />
+                  <path className="bs-cat__dark" d={paths.dark} />
+                  <path className="bs-cat__eye" d={paths.eye} />
+                  <path className="bs-cat__nose" d={paths.nose} />
+                </g>
+              )
+            })}
           </svg>
+          {view.mode === 'pounce' && <span className="bs-cat__toy" />}
+          {view.mode === 'watch' && <span className="bs-cat__eyes">?</span>}
+          {view.mode === 'yawn' && <span className="bs-cat__eyes">~</span>}
           {view.mode === 'alert' && view.mood === 'alert' && <span className="bs-cat__bang">!</span>}
           {hearts && [0, 1, 2].map(index => (
             <svg key={index} className="bs-cat__heart" style={{ animationDelay: `${index * 0.45}s`, left: 10 + index * 8 }} viewBox="0 0 7 6" width="9" height="8" shapeRendering="crispEdges"><path d={heartPath()} /></svg>

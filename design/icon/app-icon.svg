@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#24284a"/>
+      <stop offset="1" stop-color="#0c0e1a"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="cursor" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffc777"/>
+      <stop offset="1" stop-color="#ff9e64"/>
+    </linearGradient>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <filter id="shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+    <radialGradient id="bead0" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#b7f6ec"/><stop offset="0.45" stop-color="#5eead4"/><stop offset="1" stop-color="#388682"/></radialGradient><radialGradient id="bead1" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#baedf0"/><stop offset="0.45" stop-color="#65d8dd"/><stop offset="1" stop-color="#3c7c87"/></radialGradient><radialGradient id="bead2" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#bde5f4"/><stop offset="0.45" stop-color="#6cc6e6"/><stop offset="1" stop-color="#40728c"/></radialGradient><radialGradient id="bead3" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#c0ddf7"/><stop offset="0.45" stop-color="#73b4ee"/><stop offset="1" stop-color="#446890"/></radialGradient><radialGradient id="bead4" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#c3d5fb"/><stop offset="0.45" stop-color="#7aa2f7"/><stop offset="1" stop-color="#485e95"/></radialGradient><radialGradient id="bead5" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#cad4fb"/><stop offset="0.45" stop-color="#8aa0f7"/><stop offset="1" stop-color="#505d95"/></radialGradient><radialGradient id="bead6" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#d2d3fb"/><stop offset="0.45" stop-color="#9a9ef7"/><stop offset="1" stop-color="#595c95"/></radialGradient><radialGradient id="bead7" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#d9d2fb"/><stop offset="0.45" stop-color="#ab9cf7"/><stop offset="1" stop-color="#635b95"/></radialGradient><radialGradient id="bead8" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stop-color="#e0d2fb"/><stop offset="0.45" stop-color="#bb9af7"/><stop offset="1" stop-color="#6b5a95"/></radialGradient>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  </g>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <path d="M318 318 L548 512 L318 706" fill="none" stroke="#7aa2f7" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <g opacity="0.55" filter="url(#glow)"><circle cx="318.0" cy="318.0" r="40" fill="url(#bead0)"/><circle cx="375.5" cy="366.5" r="40" fill="url(#bead1)"/><circle cx="433.0" cy="415.0" r="40" fill="url(#bead2)"/><circle cx="490.5" cy="463.5" r="40" fill="url(#bead3)"/><circle cx="548.0" cy="512.0" r="40" fill="url(#bead4)"/><circle cx="490.5" cy="560.5" r="40" fill="url(#bead5)"/><circle cx="433.0" cy="609.0" r="40" fill="url(#bead6)"/><circle cx="375.5" cy="657.5" r="40" fill="url(#bead7)"/><circle cx="318.0" cy="706.0" r="40" fill="url(#bead8)"/></g>
+  <circle cx="318.0" cy="318.0" r="40" fill="url(#bead0)"/><circle cx="375.5" cy="366.5" r="40" fill="url(#bead1)"/><circle cx="433.0" cy="415.0" r="40" fill="url(#bead2)"/><circle cx="490.5" cy="463.5" r="40" fill="url(#bead3)"/><circle cx="548.0" cy="512.0" r="40" fill="url(#bead4)"/><circle cx="490.5" cy="560.5" r="40" fill="url(#bead5)"/><circle cx="433.0" cy="609.0" r="40" fill="url(#bead6)"/><circle cx="375.5" cy="657.5" r="40" fill="url(#bead7)"/><circle cx="318.0" cy="706.0" r="40" fill="url(#bead8)"/>
+  <rect x="602" y="666" width="176" height="44" rx="22" fill="#ff9e64" opacity="0.5" filter="url(#glow)"/>
+  <rect x="602" y="666" width="176" height="44" rx="22" fill="url(#cursor)"/>
+</svg>

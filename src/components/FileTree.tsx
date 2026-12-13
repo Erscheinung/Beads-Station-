@@ -13,6 +13,8 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { flattenVisible, type FlatRow } from '../state/tree';
 import { resolveTargetAgentBridge } from '../state/termPanes';
 import { openInEditor } from '../lib/openInEditor';
+import { mediaKind } from '../lib/terminalLinks';
+import { openPeek } from '../state/mediaPeek';
 import { buildFileTree, isLoadingPlaceholder, type DirCache } from '../lib/fileTree';
 import { listDir, readFile, type FsFilePreview } from '../lib/fsBridge';
 
@@ -117,6 +119,11 @@ export function FileTree({ rootPath, active }: FileTreeProps) {
   );
 
   const openFile = useCallback((path: string) => {
+    // Images and videos open in the Peek overlay instead of the text preview.
+    if (mediaKind(path)) {
+      openPeek({ path, restoreFocus: () => parentRef.current?.focus() });
+      return;
+    }
     readFile(path)
       .then((p) => {
         setPreview(p);

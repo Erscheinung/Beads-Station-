@@ -21,7 +21,7 @@ test('the cat strolls in by itself and can be petted', async ({ page }) => {
   await open(page, { mascot: false, idle: false })
   const cat = page.getByTestId('charm-cat')
   await expect(cat).toBeVisible({ timeout: 10_000 })
-  await expect(cat).toHaveAttribute('data-mode', /walk|sit|groom/)
+  await expect(cat).toHaveAttribute('data-mode', /^(walk|sit|groom|peek|yawn|flick|lookup|loaf|chase|pounce|watch|startle|climb|perch|descend)$/)
   // A bell trots the cat to the pane and it waits there with a bang: a still target to pet.
   const spawn = await page.evaluate(() => (window as any).__bsInvokeLog.find((e: any) => e.cmd === 'pty_spawn').args.eventKey)
   await emit(page, `pty_data:${spawn}`, { id: 1, data: '\u0007' })
@@ -88,4 +88,67 @@ test('with reduced motion requested, the cat and scenes stay off but the face re
   await page.waitForTimeout(1500)
   await expect(page.getByTestId('charm-cat-strip')).toHaveCount(0)
   await expect(page.getByTestId('charm-idle')).toHaveCount(0)
+})
+
+test('a walking cat faces the way it walks, even while its step animation runs', async ({ page }) => {
+  await open(page, { mascot: false, idle: false })
+  const cat = page.getByTestId('charm-cat')
+  await expect(cat).toBeVisible({ timeout: 10_000 })
+  // Sample until we have seen the cat mid-walk; the mirror must survive the
+  // `transform` keyframes that animate the sprite while it walks.
+  await expect.poll(async () => page.evaluate(() => {
+    const host = document.querySelector('[data-testid="charm-cat"]')
+    const svg = host?.querySelector('svg.bs-cat__sprite') as SVGElement | null
+    if (!host || !svg || !/walk|trot/.test(host.getAttribute('data-mode') ?? '')) return 'not walking'
+    const style = getComputedStyle(svg)
+    const mirrored = style.scale.startsWith('-1')
+    const facing = svg.getAttribute('data-facing')
+    return style.animationName !== 'none' && mirrored === (facing === 'left') ? 'ok' : `bad ${facing} ${style.scale}`
+  }), { timeout: 10_000 }).toBe('ok')
+})
+
+test('splitting a pane startles the cat', async ({ page }) => {
+  await open(page, { mascot: false, idle: false })
+  const cat = page.getByTestId('charm-cat')
+  await expect(cat).toBeVisible({ timeout: 10_000 })
+  await page.getByRole('button', { name: 'Split right', exact: true }).click()
+  await expect(cat).toHaveAttribute('data-mode', 'startle', { timeout: 3000 })
+  // The hop never takes focus off the terminal, and the cat still takes no pointer events outside its sprite.
+  await expect(page.getByTestId('charm-cat-strip')).toHaveCSS('pointer-events', 'none')
+})
+
+test('every new idle scene is offered in Settings, and the area choice persists', async ({ page }) => {
+  await open(page, { cat: false, mascot: false, idleMinutes: 120 }, 100)
+  await page.getByTitle('Open settings', { exact: true }).click()
+  await page.getByRole('button', { name: 'Charm', exact: true }).click()
+  const scenes = page.getByLabel('Idle scene', { exact: true })
+  for (const value of ['warp', 'beadrain', 'life', 'city', 'lighthouse', 'fireflies', 'orbits']) await expect(scenes.locator(`option[value="${value}"]`)).toHaveCount(1)
+  const area = page.getByLabel('Idle scene area')
+  await expect(area).toHaveValue('full')
+  await area.selectOption('empty')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('beads-station.charm-preferences')!))).toMatchObject({ idleArea: 'empty' })
+})
+
+test('a coloured scene draws toned spans', async ({ page }) => {
+  await open(page, { cat: false, mascot: false, idleMinutes: 1, scene: 'city' })
+  const scene = page.getByTestId('charm-idle')
+  await expect(scene).toBeVisible({ timeout: 10_000 })
+  await expect(scene).toHaveAttribute('data-scene', 'city')
+  await expect(scene).toHaveAttribute('data-area', 'full')
+  await expect.poll(async () => scene.locator('pre span').count()).toBeGreaterThan(0)
+})
+
+test('with "empty areas only" the idle scene never covers the focused pane', async ({ page }) => {
+  await open(page, { cat: false, mascot: false, idleMinutes: 1, scene: 'orbits', idleArea: 'empty' })
+  await page.locator('.xterm-helper-textarea').first().focus()
+  await page.waitForTimeout(3000)
+  const overlap = await page.evaluate(() => {
+    const idle = document.querySelector('[data-testid="charm-idle"]')
+    if (!idle) return false
+    const pane = document.activeElement?.closest('[data-pane-id]')
+    if (!pane) return false
+    const a = idle.getBoundingClientRect(), b = pane.getBoundingClientRect()
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+  })
+  expect(overlap).toBe(false)
 })
