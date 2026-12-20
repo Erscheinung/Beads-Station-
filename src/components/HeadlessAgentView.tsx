@@ -37,6 +37,7 @@ import {
 } from '../state/headlessPolicy'
 import {
   advanceDigest,
+  usageParts,
   finalMessage,
   finishState,
   formatDuration,
@@ -339,16 +340,17 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
-/** Counts and file chips from the digest. Tokens and cost are not in the stream, so they are not shown. */
+/** Counts and file chips from the digest, plus tokens and cost when the agent reported them (never estimated). */
 function SummaryStrip({ digest, cwd }: { digest: Digest; cwd: string | null }) {
   const [all, setAll] = useState(false)
   const { counts, files } = digest
-  if (counts.tools === 0) return null
+  const usage = digest.usage ? usageParts(digest.usage) : []
+  if (counts.tools === 0 && usage.length === 0) return null
   const filesRead = files.filter(f => f.read).length || counts.read
   const filesEdited = files.filter(f => f.edited).length || counts.edit
   const stats: { key: string; text: string; tone?: string }[] = [
-    { key: 'tools', text: plural(counts.tools, 'tool call') },
   ]
+  if (counts.tools) stats.push({ key: 'tools', text: plural(counts.tools, 'tool call') })
   if (filesRead) stats.push({ key: 'read', text: `${plural(filesRead, 'file')} read` })
   if (filesEdited) stats.push({ key: 'edit', text: `${plural(filesEdited, 'file')} edited`, tone: 'edit' })
   if (counts.command) stats.push({ key: 'cmd', text: plural(counts.command, 'command') })
@@ -356,6 +358,7 @@ function SummaryStrip({ digest, cwd }: { digest: Digest; cwd: string | null }) {
   if (counts.web) stats.push({ key: 'web', text: plural(counts.web, 'web lookup') })
   if (counts.agent) stats.push({ key: 'agent', text: plural(counts.agent, 'subagent task') })
   if (counts.failed) stats.push({ key: 'failed', text: `${counts.failed} failed`, tone: 'bad' })
+  if (usage.length) stats.push({ key: 'usage', text: usage.join(' · '), tone: 'usage' })
   // Edited files first: they are what changed.
   const ordered = [...files].sort((a, b) => Number(b.edited) - Number(a.edited))
   const shown = all ? ordered : ordered.slice(0, FILE_CHIPS)

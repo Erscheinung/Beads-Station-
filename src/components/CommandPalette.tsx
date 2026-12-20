@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { openAttentionItem, useAttentionItems } from '../state/attention'
 import { useSettingsOpen } from '../state/settings'
 import { Command, defaultFilter } from 'cmdk'
 import { SETTINGS_SECTIONS, SECTION_KEYWORDS } from './settingsSearch'
@@ -62,8 +63,11 @@ type View = 'root' | 'projects' | 'ready' | 'grep' | 'newIssue' | 'themes' | 'la
 // conversations and the rest: cmdk orders groups by their best item, so a
 // conversation title could otherwise outrank the command you were typing.
 const TOP_TIER = '\u0001'
-function paletteFilter(value: string, search: string, keywords?: string[]): number {
-  const top = value.startsWith(TOP_TIER)
+// 0.2.7: what is waiting for you (panes, gates, reviews) ranks above even commands.
+const NEEDS_TIER = '\u0002'
+export function paletteFilter(value: string, search: string, keywords?: string[]): number {
+  const needs = value.startsWith(NEEDS_TIER)
+  const top = needs || value.startsWith(TOP_TIER)
   const text = top ? value.slice(1) : value
   const score = defaultFilter(text, search, keywords)
   if (score <= 0) return 0
@@ -71,7 +75,7 @@ function paletteFilter(value: string, search: string, keywords?: string[]): numb
   const query = search.trim().toLowerCase()
   const words = `${text} ${(keywords ?? []).join(' ')}`.toLowerCase().split(/[^a-z0-9]+/)
   const bonus = query && words.some(word => word.startsWith(query)) ? 0.5 : 0
-  return (top ? 2 : 0) + score + bonus
+  return (needs ? 4 : top ? 2 : 0) + score + bonus
 }
 
 export function CommandPalette({ repoPath }: { repoPath: string }) {
@@ -87,6 +91,7 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
   const panes = useTermPanes()
+  const attention = useAttentionItems(repoPath, activeId ?? null)
   // Past conversations for this folder, read when the palette opens. Reading
   // the CLIs' session list starts nothing.
   const [sessions, setSessions] = useState<TranscriptSummary[]>([])
@@ -346,6 +351,15 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
           <Command.List>
             <Command.Empty>No results.</Command.Empty>
 
+            {view === 'root' && attention.length > 0 && (
+              <Command.Group heading="Needs you">
+                {attention.map(item => (
+                  <Command.Item key={item.id} value={`${NEEDS_TIER}${item.label} ${item.id}`} keywords={['needs', 'waiting', item.kind, item.detail]} onSelect={() => { dismiss(); openAttentionItem(item) }}>
+                    <span>{item.label}</span><kbd>{item.kind === 'pane' ? 'Pane' : item.kind === 'gate' ? 'Gate' : 'Review'}</kbd>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
             {view === 'root' && (
               <Command.Group heading="Commands">
                 {COMMANDS.filter(c => c.id !== 'palette').map(c => (

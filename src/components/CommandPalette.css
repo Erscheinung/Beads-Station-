@@ -225,3 +225,19 @@
 .bs-sessionsearch__hits strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bs-sessionsearch__snippet { font-size: 12px; color: var(--bs-fg-muted); }
 .bs-sessionsearch__snippet mark { background: color-mix(in srgb, var(--bs-orange) 35%, transparent); color: var(--bs-fg); border-radius: 2px; }
+
+/* 0.2.7: Needs Your Eye count in the Terminal top bar. */
+.bs-needs-you { position: relative; flex-shrink: 0; }
+.bs-needs-you__chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--bs-orange, #ff9e64) 55%, transparent);
+  background: color-mix(in srgb, var(--bs-orange, #ff9e64) 14%, transparent); color: var(--bs-fg); font: 600 12px/1 inherit; cursor: pointer; }
+.bs-needs-you__chip:hover, .bs-needs-you__chip[aria-expanded='true'] { background: color-mix(in srgb, var(--bs-orange, #ff9e64) 26%, transparent); }
+.bs-needs-you__popover { position: absolute; right: 0; top: calc(100% + 6px); z-index: 70; width: 300px; padding: 4px; border-radius: 8px; display: flex; flex-direction: column;
+  background: var(--bs-bg-dark, #1a1b26); border: 1px solid var(--bs-border); box-shadow: 0 10px 28px rgb(0 0 0 / 0.35); }
+.bs-needs-you__row { display: flex; gap: 8px; align-items: baseline; text-align: left; padding: 6px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--bs-fg); font: inherit; font-size: 12px; cursor: pointer; }
+.bs-needs-you__row:hover, .bs-needs-you__row:focus-visible { background: color-mix(in srgb, var(--bs-accent, #7aa2f7) 20%, transparent); outline: none; }
+.bs-needs-you__kind { flex-shrink: 0; width: 46px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bs-fg-muted); }
+.bs-needs-you__row[data-kind='gate'] .bs-needs-you__kind { color: var(--bs-orange); }
+.bs-needs-you__row[data-kind='review'] .bs-needs-you__kind { color: var(--bs-yellow); }
+.bs-needs-you__row[data-kind='pane'] .bs-needs-you__kind { color: var(--bs-blue); }
+.bs-needs-you__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-needs-you__more { margin: 4px 8px; font-size: 11px; color: var(--bs-fg-muted); }

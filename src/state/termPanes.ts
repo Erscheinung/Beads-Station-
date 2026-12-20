@@ -51,6 +51,8 @@ export interface Leaf {
   hostKey?: string
   /** This pane's own theme id (bundled or saved catalogue theme). Absent => follows the app theme. */
   theme?: string
+  /** 0.2.7: the ticket this shell was opened for ("Open terminal here" on a Request). A label only. */
+  ticket?: string
   /**
    * RV2 — additive agent-pane payload. Absent/undefined => legacy shell leaf.
    * Present => this leaf hosts a Claude agent session (ClaudeChat) instead of
@@ -1064,6 +1066,21 @@ export function openSplitInFolder(cwd: string, command?: string, submit = true, 
   if (!command) return
   startupCommands.set(paneId, command)
   if (!submit) typedOnlyStartups.add(paneId)
+}
+
+/**
+ * 0.2.7: a plain shell for a ticket, beside the active pane, in `cwd` (the
+ * ticket's worktree or the workspace folder), labelled with the ticket id.
+ * A shell only: nothing is typed into it and no agent starts.
+ */
+export function openTicketTerminal(cwd: string, ticketId: string): string {
+  const paneId = splitBeside(null, 'v', cwd)
+  const tab = state.tabs.find(t => findLeaf(t.root, paneId))
+  if (tab) {
+    state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({ ...existing, ticket: ticketId.slice(0, 64) })) })
+    emit()
+  }
+  return paneId
 }
 
 /**

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { openSplitInFolder } from '../../state/termPanes'
+import { openSplitInFolder, openTicketTerminal } from '../../state/termPanes'
 import { setSkin } from '../../state/skin'
 import { invoke } from '@tauri-apps/api/core'
 import '../../theme/designer-light.css'
@@ -38,11 +38,10 @@ import { agentResumeCommand } from '../../state/agentHooks'
 import { linksForTicket, useTicketLinks } from '../../state/ticketLinks'
 import { GlanceStrip, UsageCard, RAIL_WIDTH, setRightRailCollapsed, useRightRailCollapsed } from './DesignerSideCards'
 import { NeedsYourEyeCard } from './NeedsYourEyeCard'
+import { OPEN_ATTENTION_EVENT, useActiveGates, type OpenAttentionDetail } from '../../state/attention'
 import { DiffViewer } from './DiffViewer'
 import { consumePendingSessionTicket, openNewRequestModal, subscribePendingSessionTicket } from './NewRequestModal'
 import { HeadlessWatcherDock } from '../HeadlessAgentView'
-import { gateList, type Gate } from '../../lib/gateBridge'
-import { safeListen } from '../../lib/safeListen'
 import { notifiedWorkspaceIds, usePaneNotifications } from '../../state/paneNotifications'
 
 type Tier = 'everyday' | 'heavy'
@@ -86,7 +85,6 @@ export function DesignerShell() {
   const railCollapsed = useRightRailCollapsed(nav)
   const waiting = notifiedWorkspaceIds(usePaneNotifications())
   const allRuns = useAllNativeRuns()
-  const [gates, setGates] = useState<Gate[]>([])
   const resizeColumn = useCallback((side: keyof DesignerLayout, width: number) => {
     setLayout(current => (current[side] === width ? current : { ...current, [side]: width }))
   }, [])
@@ -106,18 +104,8 @@ export function DesignerShell() {
   const activeProject = projects.find(p => p.id === activeId) ?? projects[0] ?? null
   const activeRepoPath = activeProject?.path ?? ''
 
-  useEffect(() => {
-    if (!activeRepoPath) { setGates([]); return }
-    const ctrl = new AbortController()
-    const fetchGates = () => {
-      void gateList(activeRepoPath)
-        .then(list => { if (!ctrl.signal.aborted) setGates(Array.isArray(list) ? list : []) })
-        .catch(() => { if (!ctrl.signal.aborted) setGates([]) })
-    }
-    fetchGates()
-    void safeListen(`bd_changed:${activeRepoPath}`, fetchGates, ctrl.signal)
-    return () => ctrl.abort()
-  }, [activeRepoPath])
+  // One shared reader for gates (src/state/attention.ts): the Terminal top bar and Cmd+K show the same list.
+  const gates = useActiveGates(activeRepoPath)
 
   const railBadgeCount = useMemo(() => {
     let running = 0
@@ -134,6 +122,17 @@ export function DesignerShell() {
       .then(issue => setSelectedIssue(issue))
       .catch(() => { /* stay on Requests board if ticket cannot be loaded */ })
   }, [activeRepoPath, setNav])
+
+  // "Needs you" items picked in the Terminal top bar or Cmd+K land here.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<OpenAttentionDetail>).detail
+      if (detail?.kind === 'review') openTicketById(detail.targetId)
+      else if (detail?.kind === 'gate') setRightRailCollapsed(false, nav)
+    }
+    window.addEventListener(OPEN_ATTENTION_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_ATTENTION_EVENT, onOpen)
+  }, [openTicketById, nav])
 
   const meta = TIER_META[tier]
 
@@ -562,6 +561,7 @@ function TicketRun({ issue: summary, onBack, onOpenSession, onSelectIssue, onRea
                 {status === 'idle' ? 'Start work' : status === 'failed' || status === 'cancelled' ? 'Try again' : 'Run started'}
               </button>
               <button style={styles.skinBtn} onClick={() => onOpenSession(issue)} title="Work on this ticket with the interactive CLI and watch the changed files">Open in a live session</button>
+              {project && <OpenTicketTerminal workspacePath={project.path} issueId={issue.id} />}
               {(status === 'running' || status === 'unknown') && <button style={styles.skinBtn} onClick={() => void reconcileNativeRuns(project?.id ?? 'missing')}>Check run status</button>}
               {(status === 'running' || status === 'starting' || status === 'unknown') && run.runId && <button style={styles.skinBtn} onClick={cancel}>Cancel</button>}
             </div>
@@ -953,6 +953,26 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 12,
     color: 'var(--bs-fg-muted)',
   },
+}
+
+/**
+ * 0.2.7: "Open terminal here" — a plain shell split in the ticket's worktree
+ * (branch `bead/<id>`) when one exists, else the workspace folder, labelled
+ * with the ticket id. Switches to the Terminal. Never starts an agent.
+ */
+export function OpenTicketTerminal({ workspacePath, issueId }: { workspacePath: string; issueId: string }) {
+  const [busy, setBusy] = useState(false)
+  const open = async () => {
+    setBusy(true)
+    const branch = `bead/${issueId.toLowerCase()}`
+    const trees = await invoke<{ path: string; branch: string | null }[]>('worktree_list', { workspacePath }).catch(() => [])
+    const cwd = (Array.isArray(trees) ? trees.find(tree => tree.branch === branch)?.path : undefined) ?? workspacePath
+    setSkin('terminal')
+    openTicketTerminal(cwd, issueId)
+    setBusy(false)
+  }
+  return <button style={styles.skinBtn} disabled={busy} data-testid="open-ticket-terminal" onClick={() => void open()}
+    title="A plain shell beside your panes, in this ticket's worktree if it has one, else the workspace folder">Open terminal here</button>
 }
 
 /**

@@ -620,3 +620,4 @@
   .bs-hw-pill, .bs-hw-card, .bs-hw-pillwrap, .bs-hw-filechip { transition: none !important; }
   .bs-hw-body { scroll-behavior: auto; }
 }
+.bs-hw-stat--usage { color: var(--bs-fg-muted, #888); font-variant-numeric: tabular-nums; }

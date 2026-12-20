@@ -107,15 +107,17 @@ test('commands and Settings rank above workspaces, tabs and conversations', asyn
   await input.fill('terminal')
   // The first group shown is a top-tier one, whatever else also matches.
   const firstHeading = page.locator('[cmdk-group]:not([hidden]) [cmdk-group-heading]').first()
-  await expect(firstHeading).toHaveText(/^(Commands|Settings)$/)
+  await expect(firstHeading).toHaveText(/^(Needs you|Commands|Settings)$/)
   await input.fill('cat')
   // Every visible top-tier item (Commands, Settings) comes before any other group's items.
   await expect.poll(() => page.evaluate(() => {
     const groups = [...document.querySelectorAll('[cmdk-group]:not([hidden])')]
       .filter(group => group.querySelector('[cmdk-item]'))
       .map(group => group.querySelector('[cmdk-group-heading]')?.textContent ?? '')
-    const firstOther = groups.findIndex(name => name !== 'Commands' && name !== 'Settings')
-    return firstOther === -1 || groups.slice(firstOther).every(name => name !== 'Commands' && name !== 'Settings')
+    // 0.2.7: "Needs you" (waiting panes, gates) is the one group allowed above them.
+    const top = (name: string) => name === 'Needs you' || name === 'Commands' || name === 'Settings'
+    const firstOther = groups.findIndex(name => !top(name))
+    return firstOther === -1 || groups.slice(firstOther).every(name => !top(name))
   })).toBe(true)
   const charm = page.locator('[cmdk-item]', { hasText: 'Settings: Charm' })
   await expect(charm).toBeVisible()

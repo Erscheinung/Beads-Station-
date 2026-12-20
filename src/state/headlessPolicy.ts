@@ -6,7 +6,7 @@
 export type HeadlessProviderId = 'claude' | 'codex' | 'gemini'
 
 export interface PolicyEvent {
-  kind: 'text' | 'thinking' | 'tool' | 'tool_result' | 'result' | 'ansi' | 'status'
+  kind: 'text' | 'thinking' | 'tool' | 'tool_result' | 'result' | 'ansi' | 'status' | 'usage'
   label?: string
   text: string
   at?: string
@@ -15,6 +15,18 @@ export interface PolicyEvent {
   diff?: string
   exitCode?: number
   isError?: boolean
+  /** Tokens and cost exactly as the agent reported them (0.2.7). */
+  usage?: ReportedUsage
+}
+
+export interface ReportedUsage {
+  inputTokens?: number
+  outputTokens?: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+  costUsd?: number
+  /** A running total for the whole run: the newest replaces earlier reports instead of adding to them. */
+  cumulative: boolean
 }
 
 export interface PolicyActivity {

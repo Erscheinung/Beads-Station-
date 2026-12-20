@@ -8,7 +8,7 @@
 // it has not seen, so counts survive the bounded event buffer (they keep
 // counting after old events fall off) and a long run is not re-scanned per poll.
 
-import type { HeadlessProviderId, PolicyEvent } from './headlessPolicy'
+import type { HeadlessProviderId, PolicyEvent, ReportedUsage } from './headlessPolicy'
 
 export type ToolKind = 'read' | 'search' | 'edit' | 'command' | 'web' | 'agent' | 'plan' | 'other'
 export type ToolFamily = 'explore' | 'edit' | 'command' | 'agent' | 'other'
@@ -269,12 +269,14 @@ export interface Digest {
   result: PolicyEvent | null
   /** True once any event of kind other than `status` arrived. */
   hasReal: boolean
+  /** Tokens and cost the agent reported, or null: never estimated. */
+  usage: ReportedUsage | null
 }
 
 const EMPTY_COUNTS: Counts = { tools: 0, read: 0, search: 0, edit: 0, command: 0, web: 0, agent: 0, failed: 0, messages: 0 }
 
 export function emptyDigest(): Digest {
-  return { consumed: 0, base: 0, nodes: [], counts: EMPTY_COUNTS, files: [], pending: {}, prompt: null, result: null, hasReal: false }
+  return { consumed: 0, base: 0, nodes: [], counts: EMPTY_COUNTS, files: [], pending: {}, prompt: null, result: null, hasReal: false, usage: null }
 }
 
 function addFile(files: FileTouch[], path: string, mode: 'read' | 'edited'): FileTouch[] {
@@ -286,8 +288,37 @@ function addFile(files: FileTouch[], path: string, mode: 'read' | 'edited'): Fil
   return next
 }
 
+const add = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0))
+
+/** A running total replaces what came before; a per-turn report adds to it. */
+export function mergeUsage(previous: ReportedUsage | null, next: ReportedUsage): ReportedUsage {
+  if (next.cumulative || !previous) return next
+  return {
+    inputTokens: add(previous.inputTokens, next.inputTokens),
+    outputTokens: add(previous.outputTokens, next.outputTokens),
+    cacheReadTokens: add(previous.cacheReadTokens, next.cacheReadTokens),
+    cacheWriteTokens: add(previous.cacheWriteTokens, next.cacheWriteTokens),
+    costUsd: add(previous.costUsd, next.costUsd),
+    cumulative: false,
+  }
+}
+
+const DOLLAR = '$'
+
+/** "12k in, 820 out, 9.1k cached, $0.0123" as parts, from what was reported only. */
+export function usageParts(usage: ReportedUsage): string[] {
+  const n = (value: number) => (value >= 10_000 ? `${(value / 1000).toFixed(0)}k` : value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value))
+  const parts: string[] = []
+  if (usage.inputTokens !== undefined) parts.push(`${n(usage.inputTokens)} in`)
+  if (usage.outputTokens !== undefined) parts.push(`${n(usage.outputTokens)} out`)
+  if (usage.cacheReadTokens) parts.push(`${n(usage.cacheReadTokens)} cached`)
+  if (usage.costUsd !== undefined) parts.push(DOLLAR + (usage.costUsd < 1 ? usage.costUsd.toFixed(4) : usage.costUsd.toFixed(2)))
+  return parts
+}
+
 function foldCounts(digest: Digest, event: PolicyEvent): Digest {
-  let { counts, files, pending, prompt, result, hasReal } = digest
+  let { counts, files, pending, prompt, result, hasReal, usage } = digest
+  if (event.usage) usage = mergeUsage(usage, event.usage)
   if (event.kind !== 'status') hasReal = true
   if (event.kind === 'tool') {
     const info = classifyTool(event)
@@ -311,7 +342,7 @@ function foldCounts(digest: Digest, event: PolicyEvent): Digest {
   } else if (event.kind === 'status' && event.label === 'Prompt' && prompt === null) {
     prompt = event.text
   }
-  return { ...digest, counts, files, pending, prompt, result, hasReal }
+  return { ...digest, counts, files, pending, prompt, result, hasReal, usage }
 }
 
 /** Append `events[from..]` to the timeline, copy-on-write so earlier nodes keep their identity. */
@@ -352,6 +383,8 @@ function appendNodes(nodes: TimelineNode[], events: PolicyEvent[], from: number,
       // An orphan result (its call fell off the buffer) is dropped rather than shown bare.
     } else if (event.kind === 'status' && event.label === 'Prompt') {
       // The prompt is shown in the header, not the timeline.
+    } else if (event.kind === 'usage') {
+      // Usage is shown in the summary strip, not the timeline.
     } else {
       out.push({ type: event.kind, key, event })
     }

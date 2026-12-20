@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { PolicyEvent } from './headlessPolicy'
 import {
   advanceDigest,
+  mergeUsage,
+  usageParts,
   classifyTool,
   commandOf,
   emptyDigest,
@@ -311,5 +313,30 @@ describe('helpers', () => {
   it('has an empty digest that advances from nothing', () => {
     expect(emptyDigest().nodes).toEqual([])
     expect(advanceDigest(null, [], 0).consumed).toBe(0)
+  })
+})
+
+describe('reported tokens and cost (0.2.7)', () => {
+  it('keeps the newest running total and adds per-turn reports', () => {
+    const total = mergeUsage({ inputTokens: 100, outputTokens: 5, cumulative: true }, { inputTokens: 300, outputTokens: 9, cumulative: true })
+    expect(total.inputTokens).toBe(300)
+    const turns = mergeUsage({ inputTokens: 10, outputTokens: 2, cumulative: false }, { inputTokens: 5, outputTokens: 1, cumulative: false })
+    expect(turns).toMatchObject({ inputTokens: 15, outputTokens: 3, costUsd: undefined })
+  })
+
+  it('says only what was reported', () => {
+    expect(usageParts({ inputTokens: 12_400, outputTokens: 820, cacheReadTokens: 9100, costUsd: 0.0123, cumulative: true })).toEqual(['12k in', '820 out', '9.1k cached', '$0.0123'])
+    expect(usageParts({ outputTokens: 40, cumulative: true })).toEqual(['40 out'])
+  })
+
+  it('folds usage from the stream into the digest without adding a timeline node', () => {
+    const digest = advanceDigest(null, [
+      { kind: 'text', text: 'hi' },
+      { kind: 'usage', text: '', usage: { inputTokens: 7, cumulative: false } },
+      { kind: 'usage', text: '', usage: { inputTokens: 3, cumulative: false } },
+    ], 0)
+    expect(digest.usage?.inputTokens).toBe(10)
+    expect(digest.nodes.map(node => node.type)).toEqual(['text'])
+    expect(advanceDigest(null, [{ kind: 'text', text: 'x' }], 0).usage).toBeNull()
   })
 })

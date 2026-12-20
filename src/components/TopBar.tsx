@@ -1,4 +1,5 @@
 // One top bar for both skins.
+import { NeedsYouChip } from './NeedsYouChip'
 //
 //   [mark] Terminal | Designer: Requests Session History Pinned ...   <context>   [claude][codex][gemini]   <status>  [search] [keys] [gear]
 //
@@ -149,6 +150,7 @@ export function TopBar({ skin, context, status, launchers }: {
         ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id={id} /></svg><span className="bs-topbar__launcher-name" aria-hidden>{label}</span></button>
       })}
     </div>
+    {skin === 'terminal' && <NeedsYouChip />}
     {status}
     <button className="bs-topbar__icon" aria-label="Commands" title="Open command palette" onClick={openPalette}><span className="codicon codicon-search" aria-hidden /><kbd>{shortcutLabel(bindings.palette)}</kbd></button>
     <button className="bs-topbar__icon" aria-label="Shortcut cheat sheet" title={`Every keyboard shortcut on one screen${hint("shortcuts")}`} onClick={() => window.dispatchEvent(new Event('shortcuts:open'))}><span className="codicon codicon-keyboard" aria-hidden /></button>

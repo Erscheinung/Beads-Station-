@@ -211,6 +211,7 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
           {isClosing && <ClosingPaneOverlay />}
           {notification && <PaneNotificationChip notification={notification} />}
           {!leaf.restored && <SessionUsageChip paneId={paneId} />}
+          {leaf.ticket && <span className="bs-pane-ticket" data-testid="pane-ticket" title={`Opened for ticket ${leaf.ticket} in ${leaf.cwd}`}>{leaf.ticket}</span>}
           {target && <button className="bs-pane-transcript-toggle" aria-pressed={transcript.open} title="Read this session's transcript beside the pane. Read-only."
             onMouseDown={event => event.stopPropagation()} onClick={() => toggleTranscript(paneId)}>Transcript</button>}
           {leaf.restored ? <RestoredPane leaf={leaf} focused={isActive && ctx.termFocused} /> : <Terminal

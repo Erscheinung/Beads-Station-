@@ -189,3 +189,7 @@
 .bs-find-conv__btn { font: inherit; font-size: 11px; line-height: 1; padding: 3px 6px; color: var(--bs-fg); background: var(--bs-bg); border: 1px solid var(--bs-border); border-radius: 4px; cursor: pointer; }
 .bs-find-conv__btn:disabled { opacity: .4; cursor: default; }
 .bs-find-conv__only { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--bs-fg-muted); white-space: nowrap; cursor: pointer; }
+
+/* 0.2.7: a shell opened for a ticket carries its id in the corner. */
+.bs-pane-ticket { position: absolute; top: 4px; left: 6px; z-index: 3; pointer-events: none; padding: 1px 6px; border-radius: 4px; font: 600 10px/1.5 ui-monospace, Menlo, monospace;
+  color: var(--bs-bg); background: color-mix(in srgb, var(--bs-purple, #bb9af7) 85%, transparent); opacity: 0.9; }

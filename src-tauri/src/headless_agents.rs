@@ -42,7 +42,7 @@ pub struct HeadlessAgentInfo {
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct HeadlessEvent {
-    /// "text" | "thinking" | "tool" | "tool_result" | "result" | "ansi" | "status"
+    /// "text" | "thinking" | "tool" | "tool_result" | "result" | "ansi" | "status" | "usage"
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
@@ -62,6 +62,66 @@ pub struct HeadlessEvent {
     pub exit_code: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_error: Option<bool>,
+    /// Token use and cost exactly as the agent reported them (Claude's result
+    /// line, Codex's token_count / turn.completed). Absent when not reported:
+    /// nothing is estimated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage: Option<HeadlessUsage>,
+}
+
+/// Reported usage. Every field is optional because providers report different subsets.
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadlessUsage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    /// True when the numbers are a running total for the whole run (Codex), so the newest replaces earlier ones.
+    pub cumulative: bool,
+}
+
+impl HeadlessUsage {
+    fn is_empty(&self) -> bool {
+        self.input_tokens.is_none() && self.output_tokens.is_none() && self.cache_read_tokens.is_none() && self.cache_write_tokens.is_none() && self.cost_usd.is_none()
+    }
+}
+
+/// Claude: `usage` and `total_cost_usd` on a `result` line.
+fn claude_usage(v: &Value) -> Option<HeadlessUsage> {
+    let u = v.get("usage");
+    let n = |key: &str| u.and_then(|u| u.get(key)).and_then(Value::as_u64);
+    let usage = HeadlessUsage {
+        input_tokens: n("input_tokens"),
+        output_tokens: n("output_tokens"),
+        cache_read_tokens: n("cache_read_input_tokens"),
+        cache_write_tokens: n("cache_creation_input_tokens"),
+        cost_usd: v.get("total_cost_usd").or_else(|| v.get("cost_usd")).and_then(Value::as_f64),
+        cumulative: true,
+    };
+    (!usage.is_empty()).then_some(usage)
+}
+
+/// Codex: `{input_tokens, cached_input_tokens, output_tokens}`, from a rollout's
+/// `token_count` (total so far) or `codex exec --json`'s `turn.completed`.
+fn codex_usage(u: Option<&Value>, cumulative: bool) -> Option<HeadlessUsage> {
+    let u = u?;
+    let n = |key: &str| u.get(key).and_then(Value::as_u64);
+    let usage = HeadlessUsage {
+        input_tokens: n("input_tokens"),
+        output_tokens: n("output_tokens"),
+        cache_read_tokens: n("cached_input_tokens"),
+        cache_write_tokens: None,
+        cost_usd: None,
+        cumulative,
+    };
+    (!usage.is_empty()).then_some(usage)
 }
 
 impl HeadlessEvent {
@@ -542,9 +602,34 @@ fn parse_json_event(v: &Value, out: &mut Vec<HeadlessEvent>) {
         return;
     }
     if kind == "result" {
+        let usage = claude_usage(v);
         if let Some(t) = v.get("result").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
             let mut ev = HeadlessEvent::new("result", Some("Result"), clip(t, MAX_EVENT_CHARS), at);
             ev.is_error = v.get("is_error").and_then(Value::as_bool);
+            ev.usage = usage;
+            out.push(ev);
+        } else if let Some(usage) = usage {
+            let mut ev = HeadlessEvent::new("usage", None, String::new(), at);
+            ev.usage = Some(usage);
+            out.push(ev);
+        }
+        return;
+    }
+    // Codex `exec --json`: per-turn usage.
+    if kind == "turn.completed" {
+        if let Some(usage) = codex_usage(v.get("usage"), false) {
+            let mut ev = HeadlessEvent::new("usage", None, String::new(), at);
+            ev.usage = Some(usage);
+            out.push(ev);
+        }
+        return;
+    }
+    // Codex rollout: running totals.
+    if kind == "event_msg" && v.get("payload").and_then(|p| p.get("type")).and_then(Value::as_str) == Some("token_count") {
+        let total = v.get("payload").and_then(|p| p.get("info")).and_then(|i| i.get("total_token_usage"));
+        if let Some(usage) = codex_usage(total, true) {
+            let mut ev = HeadlessEvent::new("usage", None, String::new(), at);
+            ev.usage = Some(usage);
             out.push(ev);
         }
         return;
@@ -820,6 +905,40 @@ pub async fn headless_agent_tail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reported_usage_passes_through_and_nothing_is_invented() {
+        let mut out = Vec::new();
+        let claude: Value = serde_json::from_str(r#"{"type":"result","result":"done","is_error":false,"total_cost_usd":0.0123,"usage":{"input_tokens":120,"output_tokens":45,"cache_read_input_tokens":900,"cache_creation_input_tokens":30}}"#).unwrap();
+        parse_json_event(&claude, &mut out);
+        let usage = out[0].usage.clone().unwrap();
+        assert_eq!((usage.input_tokens, usage.output_tokens, usage.cache_read_tokens, usage.cache_write_tokens), (Some(120), Some(45), Some(900), Some(30)));
+        assert_eq!(usage.cost_usd, Some(0.0123));
+
+        out.clear();
+        let codex: Value = serde_json::from_str(r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":5000,"cached_input_tokens":4000,"output_tokens":300}}}}"#).unwrap();
+        parse_json_event(&codex, &mut out);
+        assert_eq!(out[0].kind, "usage");
+        let usage = out[0].usage.clone().unwrap();
+        assert!(usage.cumulative);
+        assert_eq!((usage.input_tokens, usage.cache_read_tokens, usage.output_tokens, usage.cost_usd), (Some(5000), Some(4000), Some(300), None));
+
+        out.clear();
+        let exec: Value = serde_json::from_str(r#"{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}"#).unwrap();
+        parse_json_event(&exec, &mut out);
+        assert!(!out[0].usage.as_ref().unwrap().cumulative);
+
+        // A result without usage carries none.
+        out.clear();
+        let bare: Value = serde_json::from_str(r#"{"type":"result","result":"ok"}"#).unwrap();
+        parse_json_event(&bare, &mut out);
+        assert!(out[0].usage.is_none());
+        // A token_count with no totals yet says nothing.
+        out.clear();
+        let empty: Value = serde_json::from_str(r#"{"type":"event_msg","payload":{"type":"token_count","info":null}}"#).unwrap();
+        parse_json_event(&empty, &mut out);
+        assert!(out.is_empty());
+    }
 
     fn argv(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
