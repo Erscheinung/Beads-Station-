@@ -9,7 +9,7 @@
     "predev": "node scripts/audit-emoji.mjs",
     "dev": "./scripts/with-fd-limit.sh vite",
     "prebuild": "node scripts/audit-emoji.mjs",
-    "build": "./scripts/with-fd-limit.sh sh -c 'tsc && vite build'",
+    "build": "node scripts/check-file-case.mjs && ./scripts/with-fd-limit.sh sh -c 'tsc && vite build'",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:build": "tauri build",

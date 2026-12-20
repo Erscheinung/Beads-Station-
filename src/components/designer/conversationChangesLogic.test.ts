@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changesLabel, conversationWindow, snapshotsIn, TAIL_MS } from './conversationChanges'
+import { changesLabel, conversationWindow, snapshotsIn, TAIL_MS } from './conversationChangesLogic'
 
 describe('what a conversation changed (0.2.7)', () => {
   it('looks from the session start to a little after its last write', () => {

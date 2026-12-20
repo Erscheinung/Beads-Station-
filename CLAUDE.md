@@ -261,6 +261,7 @@ Built in a cloud session with automated evidence only; `docs/releases/v0.2.7.md`
 - **History changes** (`conversation_changes.rs`): commits in the conversation's time window, with validated hashes and a 400 KB patch cap. A time window, not proof that the agent made the commit.
 - **Session-end Todoist** (`sessionEndHandoff.ts`): a toast, a 2-minute cooldown per pane, and a draft the user sends. Never sends by itself.
 - `claude.rs` tests share the run registry, so each takes `REGISTRY_LOCK` first.
+- **File names:** two modules may not differ only in letter case (`foo.ts` beside `Foo.tsx`). Linux builds pass, but macOS and Windows fail. The v0.2.7 tag build did. `scripts/check-file-case.mjs` runs first in `npm run build`; pure logic beside a component goes in `<name>Logic.ts`.
 - Measurement scripts `scripts/measure-panes.sh` and `scripts/measure-resume-cost.py` read only; the UI claims nothing about resume cost until their numbers exist.
 
 ## Future: Svelte migration (`Code-cuh`)

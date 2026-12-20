@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { DiffViewer } from './DiffViewer'
-import { changesLabel, conversationWindow, snapshotsIn, type ConversationCommit, type SnapshotEntry } from './conversationChanges'
+import { changesLabel, conversationWindow, snapshotsIn, type ConversationCommit, type SnapshotEntry } from './conversationChangesLogic'
 
 export function ConversationChanges({ workspacePath, summary }: { workspacePath: string; summary: { id: string; createdMs?: number; modifiedMs: number } }) {
   const [commits, setCommits] = useState<ConversationCommit[] | null>(null)
