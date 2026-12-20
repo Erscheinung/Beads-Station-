@@ -249,6 +249,20 @@ Not released; `docs/releases/v0.1.8.md` collects it and version files stay at 0.
 
 Designer Desk: `docs/DESIGNER-DESK.md` has the research, ranking and hands-on list; `docs/releases/v0.2.0.md` the notes. The Designer reads what the terminals already did instead of competing with them. `src-tauri/src/transcripts.rs` parses the CLIs' own session JSONL read-only (the page sends provider + id, never a path); History and Shelf are Designer nav items (`HistoryView.tsx`, `ShelfView.tsx`, `shelf.ts`). Resume is an explicit click that queues a command with `requestSessionStart`; a queued start counts as running in `SessionView`. Built since: usage meter (`meter.rs`: Codex rate-limit windows from rollouts, Claude per-day tokens), ticket-to-session links (`mentionsBead` on each summary's `firstPrompt`), Restore split and Cmd+click links (`terminalLinks.ts`). Next: session tree (`Code-05b.5`), phone view over Tailscale (`Code-05b.4`, needs a threat model before any listener exists).
 
+## v0.2.7 (plan `docs/roadmap-0.2/PLAN-0.2.7.md`; beads to reconcile on the Mac, suggested epic `Code-027`)
+
+Built in a cloud session with automated evidence only; `docs/releases/v0.2.7.md` and `HANDS-ON-0.2.7.md` list what to check by hand.
+
+- **Cat nudges** (`src/charm/cat.ts` modes `leap`/`nudge`/`oops`; `CatLayer.tsx` `targetFor`). Targets, in order: the top edge of a visible split; else `[data-terminal-tab]`, then `[data-workspace-tab]`; else the floor (old behaviour). A floor target keeps `nudgeFor` null. `cat.ts` stays pure: no DOM, no timers.
+- **OSC 133** (`src/lib/osc133.ts`, handler in `terminalSessions.ts`). A `D` mark without a preceding `C` is ignored, so an empty Enter is not a command. Exit 130/143 is an interrupt, not a failure. `LONG_COMMAND_MS` (30 s) decides when an ended command notifies.
+- **Attention** (`src/state/attention.ts`) is the one source for Needs Your Eye, the top-bar chip and the Cmd+K group; gates are read through one refcounted listener. The chip popover is `position: fixed` because the top bar clips overflow.
+- **Headless usage** (`HeadlessUsage` in `headless_agents.rs`): only numbers the CLI reported; Codex `token_count` totals are cumulative and are not summed.
+- **Peek** off macOS: `media_peek.rs` `open_command` has per-OS branches; Quick Look is macOS only. `media_head_version` writes `git show HEAD:` output to the temp folder, which the asset scope allows one file at a time.
+- **History changes** (`conversation_changes.rs`): commits in the conversation's time window, with validated hashes and a 400 KB patch cap. A time window, not proof that the agent made the commit.
+- **Session-end Todoist** (`sessionEndHandoff.ts`): a toast, a 2-minute cooldown per pane, and a draft the user sends. Never sends by itself.
+- `claude.rs` tests share the run registry, so each takes `REGISTRY_LOCK` first.
+- Measurement scripts `scripts/measure-panes.sh` and `scripts/measure-resume-cost.py` read only; the UI claims nothing about resume cost until their numbers exist.
+
 ## Future: Svelte migration (`Code-cuh`)
 
 Migrate the React/TSX frontend to Svelte 5 **incrementally and in readable,

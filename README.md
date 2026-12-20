@@ -11,15 +11,15 @@
 
 <p align="center">
   <a href="../../releases/latest"><b>Download</b></a> ·
-  <a href="docs/releases/v0.2.6.md">What is new in 0.2.6</a> ·
-  <a href="docs/roadmap-0.2/prompts/HANDS-ON-0.2.6.md">Hands-on checklist</a>
+  <a href="docs/releases/v0.2.7.md">What is new in 0.2.7</a> ·
+  <a href="docs/roadmap-0.2/prompts/HANDS-ON-0.2.7.md">Hands-on checklist</a>
 </p>
 
 <p align="center">
   <img src="docs/images/releases/v0.2.6/developer-fahrenheit.png" width="880" alt="Ticket board above a terminal in the Fahrenheit theme">
 </p>
 
-> **Early preview, v0.2.6.** The terminal workspace is a usable daily driver on macOS. Everything in this release is covered by unit, Rust and Chromium browser tests; checks in the packaged app are listed in the hands-on checklist. Screenshots come from the browser test harness with a made-up sample project.
+> **Early preview, v0.2.7.** The terminal workspace is a usable daily driver on macOS. Everything in this release is covered by unit, Rust and Chromium browser tests; checks in the packaged app are listed in the hands-on checklist. Screenshots come from the browser test harness with a made-up sample project.
 
 ## Why
 
@@ -30,6 +30,27 @@ You run Claude Code, Codex and Gemini in real terminals, next to Neovim, and you
 - **Knows what your agents are doing.** Waiting and finished rings, usage limits per split, headless child agents shown as they work.
 - **Your editor, untouched.** Real Neovim/LazyVim with your config; app shortcuts never steal editor keys.
 - **A Designer view** for requests, sessions, history and review, reading what the terminals already did.
+
+## New in 0.2.7
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/releases/v0.2.7/cat-nudge-tab.png" alt="The cat sitting on a terminal tab"><br><b>The cat comes to tell you.</b> A pane in another tab finished or needs you: the cat leaps onto that tab and paws at it until you look. Click it to go there.</td>
+<td width="50%"><img src="docs/images/releases/v0.2.7/cat-nudge-split.png" alt="The cat on top of a split"><br><b>In a split,</b> it sits on the top edge of the pane that needs you. It droops its ears when a command fails, and right-click sends it for a nap.</td>
+</tr>
+<tr>
+<td><img src="docs/images/releases/v0.2.7/needs-you.png" alt="Needs you count in the top bar"><br><b>Needs you</b> in the top bar: waiting panes, human gates and work to review, one click away.</td>
+<td><img src="docs/images/releases/v0.2.7/command-palette-needs-you.png" alt="Cmd+K with Needs you first"><br><b>Cmd+K</b> lists the same items first.</td>
+</tr>
+<tr>
+<td><img src="docs/images/releases/v0.2.7/peek-compare.png" alt="Peek comparing an image with the last commit"><br><b>Peek compare.</b> Swipe between an image and its last committed version; arrow keys step through the folder.</td>
+<td><img src="docs/images/releases/v0.2.7/history-changes.png" alt="History showing a conversation's commits"><br><b>History</b> shows the commits a conversation made, with their diffs.</td>
+</tr>
+<tr>
+<td><img src="docs/images/releases/v0.2.7/request-templates.png" alt="Request templates"><br><b>Request templates</b> for bugs, features and spikes. <code>h j k l</code> on the Requests board.</td>
+<td><img src="docs/images/releases/v0.2.7/settings-changed-only.png" alt="Settings showing changed rows"><br><b>Settings</b> marks what you changed and keeps your search across sections.</td>
+</tr>
+</table>
 
 ## Tour of 0.2.6
 
@@ -68,27 +89,28 @@ You run Claude Code, Codex and Gemini in real terminals, next to Neovim, and you
 
 Download from [Releases](../../releases/latest). Every installer is built by GitHub Actions from the public source, and each release lists its SHA-256 checksums.
 
-- **macOS (Apple Silicon):** open `Beads.Station_0.2.6_aarch64.dmg` and drag **Beads Station** to **Applications**. The app is ad-hoc signed, not notarized: on first launch, right-click it and choose **Open**, or allow it in **System Settings → Privacy & Security**.
-- **Linux (x86_64):** `chmod +x Beads.Station_0.2.6_amd64.AppImage` and run it, or install the `.deb`. Built on Ubuntu 22.04 for broad glibc compatibility.
+- **macOS (Apple Silicon):** open `Beads.Station_0.2.7_aarch64.dmg` and drag **Beads Station** to **Applications**. The app is ad-hoc signed, not notarized: on first launch, right-click it and choose **Open**, or allow it in **System Settings → Privacy & Security**.
+- **Linux (x86_64):** `chmod +x Beads.Station_0.2.7_amd64.AppImage` and run it, or install the `.deb`. Built on Ubuntu 22.04 for broad glibc compatibility.
 - **Windows (x86_64):** run the NSIS `.exe` installer.
 
 Install [`bd`](https://github.com/steveyegge/beads) for the ticket surfaces. `claude`, `codex`, `agy` and `nvim` are optional and start only when you ask. Each CLI keeps its own login.
 
-## What is new in 0.2.6
+## What is new in 0.2.7
 
-- **New icon**, a prompt chevron strung from beads.
-- **Live reflow:** text rewraps while you drag a split; the shell hears only the final size.
-- **Peek** at images and videos from terminal links, the Explorer and Session changes.
-- **Headless agent view** with a live status line, run summary, grouped timeline and result card.
-- **A livelier cat** that faces where it walks, climbs seams and reacts to typing, splits and agents. **Seven new idle scenes** and an empty-areas-only option.
-- **Designer:** Needs Your Eye, Run Bar with Gemini, folding right rail, diff viewer, quick capture.
-- **Settings search** and a **Cmd+K** that ranks commands and Settings first.
-- **Smaller download:** the bundled Nerd Font is now WOFF2.
+- **The cat comes to tell you:** it leaps onto the tab, or the top of the split, that finished or needs you. Click to go there, double-click for waiting panes, right-click for a nap.
+- **Failed commands:** OSC 133 prompt marks (zsh built in, snippets for bash and fish). The cat droops its ears on a failure, and commands over 30 seconds notify when they end.
+- **Needs you** in the top bar and at the top of Cmd+K.
+- **Headless tokens and cost**, when the CLI reports them.
+- **Designer:** Open terminal here in a ticket's worktree, `h j k l` on the Requests board, request templates, a Session filter with "new since capture", and what each conversation changed in History.
+- **Peek:** step through the folder, compare with the last commit, Open and Reveal on Windows and Linux.
+- **Settings** keeps its search and marks changed rows. **Links open in your browser** again. **Todoist handoff** offered when an agent session ends.
+- **Read-only scripts** to measure memory per pane and whether resuming costs tokens.
 
-Full notes, known gaps and the test checklist: [docs/releases/v0.2.6.md](docs/releases/v0.2.6.md).
+Full notes, known gaps and the test checklist: [docs/releases/v0.2.7.md](docs/releases/v0.2.7.md).
 
 ## Earlier releases
 
+- **0.2.6:** new icon, live reflow, Peek, headless agent view, a livelier cat and seven idle scenes, Needs Your Eye, Settings search.
 - **0.2.5:** headless agents show their work, 40 themes plus a 1,239-scheme catalogue, History as a chat, optional Todoist, the first charm.
 - **0.2.4:** headless child agent watcher, full-colour restored screens, Antigravity restore, multi-OS builds.
 - **0.2.3:** native browser view, agent configuration explorer, window zoom, all-session search, ticket worktrees, per-prompt snapshots.

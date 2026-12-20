@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { test, expect, emit, seedConfirmed } from './helpers'
 
 // Generates the README and release screenshots from a neutral sample project.
@@ -309,4 +310,136 @@ test('capture Settings search and quick capture', async ({ page }) => {
   await modal.getByPlaceholder('What outcome do you need?').fill('Make the pricing table readable on phones')
   await page.waitForTimeout(200)
   await page.screenshot({ path: `${out}/quick-capture.png` })
+})
+
+// v0.2.7: the cat nudging a tab and a split, Needs you, Peek compare, templates, Settings changed only, History changes.
+const spawnKeys027 = (page: import('@playwright/test').Page) => page.evaluate(() => (window as any).__bsInvokeLog.filter((e: any) => e.cmd === 'pty_spawn').map((e: any) => String(e.args.eventKey)))
+
+test('capture the cat nudging a split and a tab', async ({ page }) => {
+  await fahrenheitTerminal(page, { mascot: true, idle: false, cat: true }, 1000)
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  const cat = page.getByTestId('charm-cat')
+  await expect(cat).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Split right', exact: true }).click()
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(2)
+  const [first] = await spawnKeys027(page)
+  await emit(page, `pty_data:${first}`, { id: 1, data: '$ npm test\r\n\r\n  42 passed\r\n\u0007' })
+  await expect(cat).toHaveAttribute('data-mode', 'nudge', { timeout: 15_000 })
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${out}/cat-nudge-split.png`, clip: { x: 0, y: 0, width: 1440, height: 320 } })
+})
+
+test('capture the cat nudging a terminal tab', async ({ page }) => {
+  await fahrenheitTerminal(page, { mascot: true, idle: false, cat: true }, 1000)
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  const cat = page.getByTestId('charm-cat')
+  await expect(cat).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Split right', exact: true }).click()
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Unsplit to tabs', exact: true }).click()
+  const tabs = page.locator('[data-terminal-tab]')
+  await expect(tabs).toHaveCount(2)
+  const [bellKey] = await spawnKeys027(page)
+  await emit(page, `pty_data:${bellKey}`, { id: 1, data: '\u001b]777;notify;Claude Code;Waiting for your input\u0007' })
+  await expect(cat).toHaveAttribute('data-mode', 'nudge', { timeout: 15_000 })
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${out}/cat-nudge-tab.png`, clip: { x: 0, y: 0, width: 1440, height: 220 } })
+})
+
+test('capture Needs you in the top bar and Cmd+K', async ({ page }) => {
+  await fahrenheitTerminal(page)
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Split right', exact: true }).click()
+  await expect.poll(async () => (await spawnKeys027(page)).length).toBe(2)
+  const [first] = await spawnKeys027(page)
+  await emit(page, `pty_data:${first}`, { id: 1, data: '\u001b]777;notify;Claude Code;Waiting for your input\u0007' })
+  const chip = page.getByTestId('topbar-needs-you')
+  await expect(chip).toHaveText(/2/)
+  await chip.click()
+  await expect(page.getByRole('menuitem', { name: /Waiting for your input/ })).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${out}/needs-you.png`, clip: { x: 0, y: 0, width: 1440, height: 420 } })
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Meta+k')
+  await expect(page.getByText('Needs you', { exact: true }).first()).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${out}/command-palette-needs-you.png` })
+})
+
+test('capture Peek compare with the last commit', async ({ page }) => {
+  await fahrenheitTerminal(page)
+  // "Last commit" is the icon with a blue cursor instead of the amber one: a visible difference to swipe across.
+  const icon = readFileSync('public/app-icon.svg', 'utf8')
+  const older = 'data:image/svg+xml;base64,' + Buffer.from(icon.replace(/#ff9e64|#ffc777/gi, '#7aa2f7')).toString('base64')
+  await page.addInitScript(head => {
+    const w = window as any
+    w.__bsMockOverride = {
+      ...(w.__bsMockOverride ?? {}),
+      media_peek_allow: (args: { path: string }) => ({ path: args.path, bytes: 1688, kind: 'image', src: '/app-icon.svg' }),
+      media_head_version: (args: { path: string }) => ({ unchanged: false, info: { path: args.path + '.head', bytes: 1688, kind: 'image', src: head } }),
+    }
+  }, older)
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  const [key] = await spawnKeys027(page)
+  await emit(page, `pty_data:${key}`, { id: 1, data: 'design/icon/app-icon.png\r\n' })
+  const row = page.locator('.xterm-rows > div', { hasText: 'app-icon.png' }).first()
+  await expect(row).toBeVisible()
+  const box = (await row.boundingBox())!
+  const cell = box.width / 80
+  await page.keyboard.down('Meta')
+  await page.mouse.click(box.x + cell * 3, box.y + box.height / 2)
+  await page.keyboard.up('Meta')
+  await expect(page.getByTestId('media-peek')).toBeVisible()
+  await page.getByRole('button', { name: 'Compare with last commit' }).click()
+  await expect(page.getByTestId('media-peek-compare')).toBeVisible()
+  await page.getByLabel('Compare position').fill('70')
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${out}/peek-compare.png` })
+})
+
+test('capture the Designer additions', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(({ all, ready }) => {
+    localStorage.setItem('beads-station.themePaletteId', 'fahrenheit')
+    localStorage.setItem('beads-station.workspaces.v2', JSON.stringify({ openIds: ['proj-a'], activeId: 'proj-a' }))
+    ;(window as any).__bsMockOverride = { bd_snapshot: { ready, all, no_db: false } }
+  }, { all, ready })
+  await page.goto('/?ui=designer')
+  await page.waitForFunction(() => (window as any).__bsMockReady === true)
+  await expect(page.locator('.du-card').first()).toBeVisible()
+  await page.getByRole('button', { name: 'New request', exact: true }).click()
+  const modal = page.getByTestId('new-request-modal')
+  await modal.getByRole('button', { name: 'Bug', exact: true }).click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${out}/request-templates.png` })
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const changes = page.getByTestId('history-changes').getByRole('button').first()
+  await expect(changes).toHaveText(/1 commit/)
+  await changes.click()
+  await page.getByRole('button', { name: /abcdef0 Tighten the header spacing/ }).click()
+  await expect(page.getByTestId('history-changes')).toContainText('gap: 8px')
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${out}/history-changes.png` })
+})
+
+test('capture Settings changed only', async ({ page }) => {
+  await fahrenheitTerminal(page)
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  await page.keyboard.press('Meta+,')
+  const toggle = page.getByTestId('settings-changed-only')
+  await expect(toggle).toBeVisible()
+  await toggle.click()
+  await page.locator('nav').getByRole('button', { name: 'Charm', exact: true }).click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${out}/settings-changed-only.png` })
 })

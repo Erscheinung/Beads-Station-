@@ -207,11 +207,16 @@ export function SettingsPanel() {
   const [changedOnly, setChangedOnly] = useState(false)
   const changedTitles = useMemo(() => changedSettingTitles({ terminal: appearance, charm: charmPrefs, notifications: notificationPrefs, session, ui }), [appearance, charmPrefs, notificationPrefs, session, ui])
   const mainRef = useRef<HTMLElement>(null)
+  // How many rows in the visible section are changed, so "Changed only" can say
+  // so instead of showing an empty page. Set only when it differs: no render loop.
+  const [changedHere, setChangedHere] = useState(0)
   useLayoutEffect(() => {
+    let count = 0
     mainRef.current?.querySelectorAll('.bs-settings__row').forEach(row => {
-      if (changedTitles.has(rowTitle(row))) row.setAttribute('data-changed', 'true')
+      if (changedTitles.has(rowTitle(row))) { row.setAttribute('data-changed', 'true'); count += 1 }
       else row.removeAttribute('data-changed')
     })
+    if (count !== changedHere) setChangedHere(count)
   })
   const showRow = (text: string) => rowMatchesQuery(section, settingsSearch, text)
   const resetCurrentSection = () => {
@@ -281,6 +286,11 @@ export function SettingsPanel() {
           </div>
         </header>
         {resetNotice && <p className="bs-settings__reset-notice" role="status">{resetNotice}</p>}
+        {changedOnly && changedHere === 0 && (
+          <p className="bs-settings__changed-empty" data-testid="settings-changed-empty">
+            Nothing in {section} differs from the default.{changedTitles.size > 0 ? ' Rows with a dot in other sections are the ones you changed.' : ''}
+          </p>
+        )}
         {settingsSearch.trim() && !matchedSections.includes(section) && matchedSections.length > 0 && (
           <div className="bs-settings__search-banner" data-testid="settings-search-matches">
             <span>No matches in {section}. Matching sections:</span>

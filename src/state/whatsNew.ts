@@ -7,6 +7,15 @@ import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 export const LAST_SEEN_VERSION_KEY = 'beads-station.last-seen-version'
 
 export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
+  '0.2.7': [
+    'The cat now comes to tell you. When a pane in another tab finishes or needs you, it leaps onto that tab and paws at it; in a split it sits on the top edge of that pane. Click it to go there, double-click for all waiting panes, right-click for more (including a nap).',
+    'Failed commands: the cat droops its ears when a command fails, and comes over after a few in a row. A command that ran for 30 seconds or more lets you know when it ends. zsh works out of the box; Settings > Charm has snippets for bash and fish.',
+    'Needs you: a count in the top bar and a group at the top of Cmd+K for waiting panes, human gates and work to review.',
+    'Headless agents show tokens and cost when the agent reports them.',
+    'Designer: Open terminal here on a ticket (in its worktree if it has one), h j k l on the Requests board, request templates, a filter and "new since capture" in Session, and what each conversation changed in History.',
+    'Peek: step through the folder with the arrow keys, compare an image with the last commit, and Open / Reveal on Windows and Linux.',
+    'Settings keeps your search when you change section and can show only what you changed. Links in the app open in your browser again. When an agent session ends you can send a handoff to Todoist (you see the draft first).',
+  ],
   '0.2.6': [
     'A new icon: a prompt chevron strung from beads, with an amber cursor.',
     'Text rewraps while you drag a split, not only when you let go. The shell still hears only the final size, so Claude and Codex do not reprint.',

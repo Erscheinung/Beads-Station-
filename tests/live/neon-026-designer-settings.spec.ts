@@ -137,6 +137,12 @@ test('0.2.7: settings changed from the default get a dot, and Changed only hides
   await page.getByTestId('settings-changed-only').click()
   await expect(page.getByLabel('Cursor shape', { exact: true })).toBeHidden()
   await expect(page.getByLabel('Font size', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('settings-changed-empty')).toHaveCount(0)
+  // A section with nothing changed says so instead of showing an empty page.
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Todoist', exact: true }).click()
+  await expect(page.getByTestId('settings-changed-empty')).toContainText('Nothing in Todoist differs from the default')
   await page.getByTestId('settings-changed-only').click()
+  await expect(page.getByTestId('settings-changed-empty')).toHaveCount(0)
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Terminal', exact: true }).click()
   await expect(page.getByLabel('Cursor shape', { exact: true })).toBeVisible()
 })

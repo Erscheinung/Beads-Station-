@@ -28,6 +28,9 @@ test('the top bar counts what needs your eye, and its popover jumps there', asyn
   await chip.click()
   const row = page.getByRole('menuitem', { name: /Waiting for your input/ })
   await expect(row).toBeVisible()
+  // toBeVisible ignores clipping by an ancestor; check the row is really on top at its centre.
+  const onTop = await row.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && el.contains(hit) })
+  expect(onTop).toBe(true)
   await row.click()
   // Going there attends the pane, so only the gate is left.
   await expect(chip).toHaveText(/1/)

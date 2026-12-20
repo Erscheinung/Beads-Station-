@@ -19,6 +19,9 @@ export function NeedsYouChip() {
   const active = projects.find(project => project.id === activeId) ?? projects[0] ?? null
   const items = useAttentionItems(active?.path ?? '', active?.id ?? null)
   const [open, setOpen] = useState(false)
+  // Where the popover goes, from the chip's rect. It is position: fixed because
+  // the top bar clips overflow, which would hide an absolutely placed popover.
+  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null)
   const root = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -42,12 +45,17 @@ export function NeedsYouChip() {
         aria-expanded={open}
         aria-label={`Needs your eye: ${items.length}`}
         title="Waiting panes, open gates and work waiting for review"
-        onClick={() => setOpen(value => !value)}
+        onClick={event => {
+          const rect = event.currentTarget.getBoundingClientRect()
+          setAnchor({ top: rect.bottom + 6, right: Math.max(8, window.innerWidth - rect.right) })
+          setOpen(value => !value)
+        }}
       >
         <span className="codicon codicon-eye" aria-hidden /> {items.length}
       </button>
       {open && (
-        <div className="bs-needs-you__popover" role="menu" aria-label="Needs your eye">
+        <div className="bs-needs-you__popover" role="menu" aria-label="Needs your eye"
+          style={anchor ? { top: anchor.top, right: anchor.right } : undefined}>
           {items.slice(0, MAX_ROWS).map(item => (
             <button key={item.id} type="button" role="menuitem" className="bs-needs-you__row" data-kind={item.kind}
               onClick={() => { setOpen(false); openAttentionItem(item) }}>

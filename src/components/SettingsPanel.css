@@ -91,3 +91,4 @@
 .bs-settings__row[data-changed] > span:first-child::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 6px 1px -12px; border-radius: 50%; background: var(--bs-orange, #ff9e64); vertical-align: middle; }
 .bs-settings--changed-only .bs-settings__row:not([data-changed]), .bs-settings--changed-only .bs-settings__intro, .bs-settings--changed-only .bs-settings__note { display: none; }
 .bs-settings__changed-toggle[aria-pressed='true'] { border-color: var(--bs-orange, #ff9e64); }
+.bs-settings__changed-empty { margin: 12px 0; font-size: 13px; color: var(--bs-fg-muted); }

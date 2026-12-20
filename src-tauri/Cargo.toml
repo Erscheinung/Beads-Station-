@@ -1,6 +1,6 @@
 [package]
 name = "beads-station"
-version = "0.2.6"
+version = "0.2.7"
 license = "MIT"
 description = "Beads Station — Phase 1 Tauri shell"
 authors = ["beads-station"]

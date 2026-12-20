@@ -618,6 +618,10 @@ CLAUDE.md's `~/...` cwd, Obsidian mirror, daily writer, and mandatory push recip
 
 Crash guard, PTY flow control, Designer board and bead map, and the 0.1.6 hands-on fixes. Epic `Code-07u`; details in `CLAUDE.md` and `docs/releases/v0.1.7.md`. None of it has been run in the packaged app. Next step: run the hands-on list, then read `~/Library/Logs/ai.beads-station.desktop/crash.log` if the app recovered from anything.
 
+## v0.2.7 handoff (2026-12-20)
+
+Cat nudges to tabs and splits, OSC 133 failed commands, Needs you in the top bar and Cmd+K, headless tokens, Peek stepping/compare/other OSes, Designer additions, Settings fixes, a Todoist offer on session end, and measurement scripts. Done in a cloud checkout without `bd`: reconcile the beads on the Mac (suggested epic `Code-027`, one child per row of `docs/roadmap-0.2/PLAN-0.2.7.md`). Details in `CLAUDE.md`; native checks in `docs/roadmap-0.2/prompts/HANDS-ON-0.2.7.md`. Next step: run the hands-on list and the two measurement scripts.
+
 ## Verification and efficient sessions
 
 For model responsibilities and escalation rules, read
