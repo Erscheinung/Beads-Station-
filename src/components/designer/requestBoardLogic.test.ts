@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Issue } from '../../types/issue'
 import { beadRelations } from './beadMap'
-import { buildBoard, hiddenTotal, INITIAL_LIMIT, liveBeadIds, needsAttention, type BoardFilters } from './requestBoardLogic'
+import { buildBoard, hiddenTotal, INITIAL_LIMIT, liveBeadIds, needsAttention, moveOnBoard, type BoardFilters } from './requestBoardLogic'
 
 const NOW = Date.parse('2026-11-16T12:00:00Z')
 function issue(id: string, over: Partial<Issue> = {}): Issue {
@@ -72,5 +72,20 @@ describe('request board logic', () => {
   it('collects live ticket ids from running sessions only', () => {
     const node = (status: 'running' | 'idle', beads: string[]) => ({ summary: {} as never, status, duration: null, beads, children: [] })
     expect([...liveBeadIds([node('running', ['a']), node('idle', ['b'])])]).toEqual(['a'])
+  })
+})
+
+describe('h j k l on the Requests board (0.2.7)', () => {
+  it('moves within a column without wrapping and across to the nearest filled column', () => {
+    const counts = [2, 0, 3]
+    expect(moveOnBoard(counts, null, 'j')).toEqual({ col: 0, row: 0 })
+    expect(moveOnBoard(counts, { col: 0, row: 0 }, 'j')).toEqual({ col: 0, row: 1 })
+    expect(moveOnBoard(counts, { col: 0, row: 1 }, 'j')).toBeNull()
+    expect(moveOnBoard(counts, { col: 0, row: 1 }, 'k')).toEqual({ col: 0, row: 0 })
+    // l skips the empty middle column and keeps the row.
+    expect(moveOnBoard(counts, { col: 0, row: 1 }, 'l')).toEqual({ col: 2, row: 1 })
+    expect(moveOnBoard(counts, { col: 2, row: 2 }, 'h')).toEqual({ col: 0, row: 1 })
+    expect(moveOnBoard(counts, { col: 2, row: 0 }, 'l')).toBeNull()
+    expect(moveOnBoard([0, 0], null, 'j')).toBeNull()
   })
 })

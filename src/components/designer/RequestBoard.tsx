@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BdLiveProvider } from '../../lib/BdLiveProvider'
 import { useBdSnapshot } from '../../lib/bdCache'
 import { useProjects } from '../../state/projects'
@@ -6,7 +6,7 @@ import type { Issue } from '../../types/issue'
 import { beadRelations, type BeadState } from './beadMap'
 import { PRIORITY_LABEL } from './beadPresentation'
 import { useSessionTree } from './useSessionTree'
-import { buildBoard, hiddenTotal, LIMIT_STEP, liveBeadIds, type BoardEntry, type Density, type Lens } from './requestBoardLogic'
+import { buildBoard, hiddenTotal, LIMIT_STEP, liveBeadIds, type BoardEntry, type Density, type Lens, moveOnBoard, type BoardKey, type BoardSpot } from './requestBoardLogic'
 
 const COLUMNS: { state: BeadState; title: string; empty: string }[] = [
   { state: 'ready', title: 'Ready to start', empty: 'Nothing is waiting to start.' },
@@ -28,6 +28,8 @@ function useStored<T extends string>(key: string, fallback: T, allowed: readonly
 
 function BoardInner({ repoPath, onOpen }: { repoPath: string; onOpen: (issue: Issue) => void }) {
   const snap = useBdSnapshot(repoPath)
+  const boardRef = useRef<HTMLDivElement>(null)
+  const onBoardKey = (event: React.KeyboardEvent) => boardKeyHandler(boardRef.current, event)
   const [query, setQuery] = useState('')
   const [lens, setLens] = useStored<Lens>('bs.requestBoard.lens', 'focus', ['focus', 'all'])
   const [density, setDensity] = useStored<Density>('bs.requestBoard.density', 'comfortable', ['comfortable', 'compact'])
@@ -98,7 +100,8 @@ function BoardInner({ repoPath, onOpen }: { repoPath: string; onOpen: (issue: Is
       </div>
     </div>
     {lens === 'focus' && hidden > 0 && <p className="du-board__note">Focus is hiding {hidden} request{hidden === 1 ? '' : 's'} that need no attention yet. <button className="du-link-btn" onClick={() => setLens('all')}>Show all</button></p>}
-    <div className="du-board">
+    <div className="du-board" ref={boardRef} tabIndex={-1} onKeyDown={onBoardKey} aria-keyshortcuts="h j k l Enter" data-testid="request-board"
+      title="Keys: h and l move between columns, j and k between cards, Enter opens">
       {COLUMNS.map(column => {
         const col = view.get(column.state)!
         return <section key={column.state} className="du-column" aria-label={column.title}>
@@ -112,6 +115,33 @@ function BoardInner({ repoPath, onOpen }: { repoPath: string; onOpen: (issue: Is
       })}
     </div>
   </>
+}
+
+/**
+ * 0.2.7: roving focus with h j k l. The handler sits on the board itself, so
+ * it only sees keys while a card (or the board) has focus: a terminal never
+ * loses a keystroke to it. Enter opens the focused card (handled here because
+ * an app-wide key handler takes Enter before a button's default action).
+ */
+function boardKeyHandler(board: HTMLElement | null, event: React.KeyboardEvent): void {
+  if (!board || event.metaKey || event.ctrlKey || event.altKey) return
+  const focused = document.activeElement
+  if (event.key === 'Enter' && focused instanceof HTMLButtonElement && focused.classList.contains('du-card') && board.contains(focused)) {
+    event.preventDefault()
+    event.stopPropagation()
+    focused.click()
+    return
+  }
+  const key = event.key as BoardKey
+  if (key !== 'h' && key !== 'j' && key !== 'k' && key !== 'l') return
+  const columns = [...board.querySelectorAll<HTMLElement>('.du-column')].map(column => [...column.querySelectorAll<HTMLButtonElement>('.du-card')])
+  const active = document.activeElement
+  let from: BoardSpot | null = null
+  columns.forEach((cards, col) => { const row = cards.indexOf(active as HTMLButtonElement); if (row >= 0) from = { col, row } })
+  const next = moveOnBoard(columns.map(cards => cards.length), from, key)
+  event.preventDefault()
+  event.stopPropagation()
+  if (next) { const card = columns[next.col][next.row]; card.focus(); card.scrollIntoView({ block: 'nearest' }) }
 }
 
 /** Requests as a designer sees them: what can start, what is moving, what is stuck. */

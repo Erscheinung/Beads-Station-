@@ -241,6 +241,14 @@ export function useArtifactReview(identity: ArtifactIdentity, status: ArtifactRu
   return { revision, approval: status === 'needs_review' ? approval : null, feedback: snapshot.feedback.filter(item => sameTicket(item, identity)) }
 }
 
+/** 0.2.7: the newest capture in a workspace, whatever ticket it was for (the Session's "since last capture" baseline). */
+export function useLatestWorkspaceCapture(workspaceId: string): ArtifactRevision | null {
+  const snapshot = useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener) }, () => store, () => store)
+  let latest: ArtifactRevision | null = null
+  for (const revision of snapshot.revisions) if (revision.workspaceId === workspaceId && (!latest || revision.capturedAt >= latest.capturedAt)) latest = revision
+  return latest
+}
+
 export function resetArtifactStoreForTests() {
   store = { ...EMPTY, revisions: [], approvals: [], feedback: [] }
   try { localStorage.removeItem(STORAGE) } catch { /* test environments may not provide storage */ }

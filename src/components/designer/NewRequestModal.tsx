@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom'
 import { bdCreate, bdNote, bdShow, type Issue } from '../../types/issue'
 import { useBdSnapshot } from '../../lib/bdCache'
 import { openDesignerView } from '../../state/designerNav'
+import { applyTemplate, lastTemplate, rememberTemplate, REQUEST_TEMPLATES, type RequestTemplateId } from './requestTemplates'
 
 let modalOpen = false
 const listeners = new Set<() => void>()
@@ -75,11 +76,16 @@ export function NewRequestModal({ repoPath }: { repoPath: string }) {
   const [parentEpic, setParentEpic] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [templateId, setTemplateId] = useState<RequestTemplateId>(() => lastTemplate().id)
   const titleRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!open) return
     setError(null)
+    // Start from the template used last time, unless something is already written.
+    const last = lastTemplate()
+    setTemplateId(last.id)
+    setContext(current => applyTemplate(current, last))
     const frame = requestAnimationFrame(() => titleRef.current?.focus())
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -182,6 +188,15 @@ export function NewRequestModal({ repoPath }: { repoPath: string }) {
             placeholder="What outcome do you need?"
           />
         </label>
+
+        <div className="du-modal__templates" role="group" aria-label="Template">
+          {REQUEST_TEMPLATES.map(template => (
+            <button key={template.id} type="button" className="du-chip du-chip--filter" aria-pressed={templateId === template.id}
+              onClick={() => { setTemplateId(template.id); rememberTemplate(template.id); setContext(current => applyTemplate(current, template)) }}>
+              {template.label}
+            </button>
+          ))}
+        </div>
 
         <label className="du-modal__field">
           <span>Context and acceptance criteria</span>

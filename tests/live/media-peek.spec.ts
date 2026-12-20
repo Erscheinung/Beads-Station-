@@ -49,3 +49,53 @@ test('Cmd+click on an image path peeks it over the pane; Escape returns to the t
   await expect(peek).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea'))).toBe(true)
 })
+
+async function peekDemo(page: Page) {
+  await print(page, 'saved shots/demo.png ok\r\n')
+  const row = page.locator('.xterm-rows > div', { hasText: 'shots/demo.png' }).first()
+  await expect(row).toBeVisible()
+  const box = (await row.boundingBox())!
+  const cell = box.width / 80
+  await page.keyboard.down('Meta')
+  await page.mouse.click(box.x + cell * 12, box.y + box.height / 2)
+  await page.keyboard.up('Meta')
+  await expect(page.getByTestId('media-peek')).toBeVisible()
+}
+
+test('0.2.7: arrow keys step through other media in the folder', async ({ page }) => {
+  await peekDemo(page)
+  const peek = page.getByTestId('media-peek')
+  await expect(peek).toContainText('2 of 3')
+  await page.keyboard.press('ArrowRight')
+  await expect(peek).toContainText('z-after.png')
+  await expect(peek).toContainText('3 of 3')
+  await page.keyboard.press('ArrowRight')
+  await expect(peek).toContainText('a-before.png')
+  await page.getByRole('button', { name: 'Previous file' }).click()
+  await expect(peek).toContainText('z-after.png')
+})
+
+test('0.2.7: compare with the last commit shows a swipe between both versions', async ({ page }) => {
+  await peekDemo(page)
+  await page.getByRole('button', { name: 'Compare with last commit' }).click()
+  const compare = page.getByTestId('media-peek-compare')
+  await expect(compare).toBeVisible()
+  await expect(page.getByTestId('media-peek-head')).toHaveCSS('clip-path', /inset\(0px 50% 0px 0px\)|inset\(0 50% 0 0\)/)
+  await page.getByLabel('Compare position').fill('20')
+  await expect(page.getByTestId('media-peek-head')).toHaveCSS('clip-path', /80%/)
+  // An untracked sibling says so instead of pretending.
+  await page.getByRole('button', { name: 'Compare with last commit' }).click()
+  await page.keyboard.press('ArrowLeft')
+  await page.getByRole('button', { name: 'Compare with last commit' }).click()
+  await expect(page.locator('.bs-peek-compare-note')).toContainText('not in the last commit')
+})
+
+test('0.2.7: off macOS there is no Quick Look and the buttons say what they do', async ({ page }) => {
+  await page.evaluate(() => { (window as any).__bsPlatform = 'linux' })
+  await peekDemo(page)
+  await expect(page.getByRole('button', { name: 'Quick Look' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Open folder' })).toBeVisible()
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  const opened = await calls(page, 'media_open')
+  expect(opened.at(-1).args).toMatchObject({ action: 'preview' })
+})

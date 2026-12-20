@@ -13,3 +13,13 @@
 .bs-peek-stage video { max-width: 100%; max-height: 100%; }
 .bs-peek-error, .bs-peek-note { color: var(--bs-fg-faint, #888); font-size: 13px; padding: 12px; text-align: center; }
 .bs-peek-error { color: var(--bs-red, #e66); }
+
+/* 0.2.7: swipe compare with the committed version. */
+.bs-peek-compare { position: relative; display: grid; place-items: center; max-width: 100%; max-height: 100%; }
+.bs-peek-compare img { grid-area: 1 / 1; max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; }
+.bs-peek-compare-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bs-yellow, #e0af68); box-shadow: 0 0 6px rgb(0 0 0 / 0.5); pointer-events: none; }
+.bs-peek-compare-tag { position: absolute; top: 6px; padding: 2px 6px; border-radius: 4px; font-size: 11px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none; }
+.bs-peek-compare-tag--left { left: 6px; }
+.bs-peek-compare-tag--right { right: 6px; }
+.bs-peek-compare input[type='range'] { position: absolute; left: 0; right: 0; bottom: -28px; width: 100%; }
+.bs-peek-compare-note { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); margin: 0; padding: 4px 10px; border-radius: 6px; font-size: 12px; background: rgb(0 0 0 / 0.6); color: #fff; }

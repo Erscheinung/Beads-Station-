@@ -307,6 +307,8 @@ pub fn run() {
             agent_config::agent_config_read,
             media_peek::media_peek_allow,
             media_peek::media_open,
+            media_peek::media_siblings,
+            media_peek::media_head_version,
             browser_view::browser_view_open,
             browser_view::browser_view_bounds,
             browser_view::browser_view_visible,

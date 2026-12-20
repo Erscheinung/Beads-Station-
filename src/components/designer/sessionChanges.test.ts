@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { diffSections, fileChanges, formatBytes, ticketPrompt } from './sessionChanges'
+import { changedSinceCapture, diffSections, fileChanges, filterChanges, formatBytes, ticketPrompt, type FileChange } from './sessionChanges'
 
 const DIFF = [
   'diff --git a/src/app.ts b/src/app.ts',
@@ -51,5 +51,26 @@ describe('session changes', () => {
     expect(change).toMatchObject({ binary: true, size: 20480, added: 0, removed: 0, diff: null, content: null })
     expect(formatBytes(20480)).toBe('20 KB')
     expect(formatBytes(3 * 1024 * 1024)).toBe('3.0 MB')
+  })
+})
+
+describe('filter and changed since the last capture (0.2.7)', () => {
+  const change = (path: string, diff: string | null, content: string | null = null): FileChange => ({ path, kind: 'edited', added: 1, removed: 0, diff, content, binary: false, size: 1 })
+  const section = (path: string, body: string) => `diff --git a/${path} b/${path}\n${body}`
+
+  it('marks files that are new or whose diff moved on since the capture', () => {
+    const capture = {
+      files: [{ path: 'a.ts', status: 'M', size: 1, contentHash: 'h', binary: false, truncated: false }, { path: 'b.ts', status: 'M', size: 1, contentHash: 'h', binary: false, truncated: false }],
+      diff: `${section('a.ts', '+one')}\n${section('b.ts', '+two')}`,
+    }
+    const now = [change('a.ts', section('a.ts', '+one')), change('b.ts', section('b.ts', '+two\n+three')), change('c.ts', section('c.ts', '+new'))]
+    expect([...changedSinceCapture(now, capture)].sort()).toEqual(['b.ts', 'c.ts'])
+    expect(changedSinceCapture(now, null).size).toBe(0)
+  })
+
+  it('filters by every word of the query, ignoring case', () => {
+    const list = [change('src/App.tsx', null), change('docs/readme.md', null), change('src/lib/app-state.ts', null)]
+    expect(filterChanges(list, 'SRC app').map(c => c.path)).toEqual(['src/App.tsx', 'src/lib/app-state.ts'])
+    expect(filterChanges(list, '  ').length).toBe(3)
   })
 })

@@ -149,3 +149,26 @@ export function hiddenTotal(view: Map<BeadState, ColumnView>): number {
   for (const column of view.values()) sum += column.hiddenByLens
   return sum
 }
+
+// ---- 0.2.7: moving around the board with h j k l ----
+
+export interface BoardSpot { col: number; row: number }
+export type BoardKey = 'h' | 'j' | 'k' | 'l'
+
+/**
+ * Where a Neovim-style key moves on a board whose columns hold `counts[i]`
+ * cards. j/k stay in the column (no wrap); h/l jump to the nearest column that
+ * has cards, keeping the row where possible. Null when nothing changes.
+ */
+export function moveOnBoard(counts: readonly number[], from: BoardSpot | null, key: BoardKey): BoardSpot | null {
+  const firstFilled = counts.findIndex(count => count > 0)
+  if (firstFilled === -1) return null
+  if (!from) return { col: firstFilled, row: 0 }
+  if (key === 'j') return from.row + 1 < counts[from.col] ? { col: from.col, row: from.row + 1 } : null
+  if (key === 'k') return from.row > 0 ? { col: from.col, row: from.row - 1 } : null
+  const step = key === 'l' ? 1 : -1
+  for (let col = from.col + step; col >= 0 && col < counts.length; col += step) {
+    if (counts[col] > 0) return { col, row: Math.min(from.row, counts[col] - 1) }
+  }
+  return null
+}

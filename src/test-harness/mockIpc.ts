@@ -291,6 +291,16 @@ function route(cmd: string, args: Record<string, unknown> | undefined): unknown 
     }
     case 'media_open':
       return null
+    // 0.2.7: three shots in the folder; HEAD differs for demo.png only.
+    case 'media_siblings': {
+      const dir = String(args?.path ?? '').replace(/[^/]*$/, '')
+      return ['a-before.png', 'demo.png', 'z-after.png'].map(name => dir + name)
+    }
+    case 'media_head_version': {
+      const path = String(args?.path ?? '')
+      if (!/demo\.png$/.test(path)) return null
+      return { unchanged: false, info: { path: path + '.head', bytes: 68, kind: 'image', src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGP4z8Dwn+E/AA0CAv/pdYQ1AAAAAElFTkSuQmCC' } }
+    }
     case 'pty_persisted':
       return []
     case 'pty_foreground':

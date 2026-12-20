@@ -5,7 +5,7 @@
 import { usePaneUsage } from '../../state/paneUsage'
 import { SnapshotTimeline } from './SnapshotTimeline'
 import { linkSession } from '../../state/ticketLinks'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Terminal } from '../Terminal'
 import { SessionUsageChip } from '../SessionUsageChip'
@@ -20,10 +20,10 @@ import { setFocused } from '../../state/vim'
 import { setInsert } from '../../state/termPanes'
 import { requestDestructiveAction } from '../../state/destructiveActions'
 import type { Issue } from '../../types/issue'
-import { approveArtifact, captureArtifact, requestArtifactChanges, useArtifactReview, type ArtifactRevision } from './artifacts'
+import { approveArtifact, captureArtifact, requestArtifactChanges, useArtifactReview, useLatestWorkspaceCapture, type ArtifactRevision } from './artifacts'
 import { submitSessionAttempt } from './nativeRuns'
 import { bdCloseIssue } from '../../types/issue'
-import { fileChanges, formatBytes, ticketPrompt, type FileChange } from './sessionChanges'
+import { changedSinceCapture, fileChanges, filterChanges, formatBytes, ticketPrompt, type FileChange } from './sessionChanges'
 import { DiffViewer } from './DiffViewer'
 import { addShelfItem } from './shelf'
 
@@ -172,6 +172,12 @@ export function SessionView({ project, issue, onClearIssue }: {
     },
   })
 
+  // 0.2.7: a path filter, and a dot on files that changed since the last capture.
+  const [filter, setFilter] = useState('')
+  const [onlyNew, setOnlyNew] = useState(false)
+  const lastCapture = useLatestWorkspaceCapture(project.id)
+  const fresh = useMemo(() => changedSinceCapture(changes ?? [], lastCapture), [changes, lastCapture])
+  const shown = useMemo(() => filterChanges(changes ?? [], filter).filter(change => !onlyNew || fresh.has(change.path)), [changes, filter, onlyNew, fresh])
   const total = (changes ?? []).reduce((sum, change) => ({ added: sum.added + change.added, removed: sum.removed + change.removed }), { added: 0, removed: 0 })
 
   return <div style={styles.root} data-testid="designer-session">
@@ -233,11 +239,17 @@ export function SessionView({ project, issue, onClearIssue }: {
         <button style={styles.quiet} onClick={() => void refresh()}>Refresh</button>
       </header>
       {error && <p role="alert" style={{ ...styles.meta, color: 'var(--bs-red)' }}>{error}</p>}
+      {(changes?.length ?? 0) > 0 && <div className="du-session-filter">
+        <input type="search" aria-label="Filter changed files" placeholder="Filter files…" value={filter} onChange={event => setFilter(event.target.value)} />
+        {lastCapture && <button type="button" className="du-chip du-chip--filter" aria-pressed={onlyNew} onClick={() => setOnlyNew(value => !value)}
+          title={`Changed since the capture at ${new Date(lastCapture.capturedAt).toLocaleTimeString()}`}>New since capture ({fresh.size})</button>}
+      </div>}
+      {(changes?.length ?? 0) > 0 && shown.length === 0 && <p style={styles.meta}>No changed file matches.</p>}
       <ul style={styles.files}>
-        {(changes ?? []).map(change => <li key={change.path}>
+        {shown.map(change => <li key={change.path}>
           <button style={styles.file} aria-expanded={open === change.path} onClick={() => { if (change.kind !== 'gone' && mediaKind(change.path)) void peekTerminalPath(change.path, { cwd: project.path }); else setOpen(current => current === change.path ? null : change.path) }}>
             <span style={{ ...styles.kind, color: KIND_COLOR[change.kind] }}>{change.kind}</span>
-            <span style={styles.path} title={change.path}>{change.path}</span>
+            <span style={styles.path} title={change.path}>{fresh.has(change.path) && <span className="du-new-dot" data-testid="changed-since-capture" aria-label="changed since the last capture" title="Changed since the last capture" />}{change.path}</span>
             {change.binary
               ? <span style={styles.counts} data-testid="binary-file">binary file · {formatBytes(change.size)}</span>
               : <span style={styles.counts}><span style={{ color: 'var(--bs-green)' }}>+{change.added}</span> <span style={{ color: 'var(--bs-red)' }}>−{change.removed}</span></span>}

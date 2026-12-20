@@ -8,10 +8,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
-import { closePeek, usePeek } from '../state/mediaPeek'
+import { closePeek, openPeek, usePeek } from '../state/mediaPeek'
+import { peekPlatform, stepIndex } from './mediaPeekLogic'
 import './MediaPeek.css'
 
 interface MediaInfo { path: string; bytes: number; kind: 'image' | 'video'; src?: string }
+interface HeadVersion { info: MediaInfo; unchanged: boolean }
+type Compare = { state: 'off' } | { state: 'loading' } | { state: 'none' | 'same' } | { state: 'on'; head: MediaInfo }
 
 const MIN_ZOOM = 1
 const MAX_ZOOM = 16
@@ -26,10 +29,14 @@ function formatBytes(bytes: number): string {
 export function MediaPeek() {
   const request = usePeek()
   if (!request) return null
-  return <PeekBody key={`${request.paneId ?? ''}:${request.path}`} path={request.path} paneId={request.paneId ?? null} />
+  return <PeekBody key={`${request.paneId ?? ''}:${request.path}`} path={request.path} paneId={request.paneId ?? null} restoreFocus={request.restoreFocus} />
 }
 
-function PeekBody({ path, paneId }: { path: string; paneId: string | null }) {
+function PeekBody({ path, paneId, restoreFocus }: { path: string; paneId: string | null; restoreFocus?: () => void }) {
+  const platform = peekPlatform()
+  const [siblings, setSiblings] = useState<string[]>([])
+  const [compare, setCompare] = useState<Compare>({ state: 'off' })
+  const [split, setSplit] = useState(50)
   const root = useRef<HTMLDivElement>(null)
   const [info, setInfo] = useState<MediaInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -63,6 +70,30 @@ function PeekBody({ path, paneId }: { path: string; paneId: string | null }) {
 
   useEffect(() => { root.current?.focus() }, [])
 
+  // 0.2.7: the other images and videos in this folder, for the arrow keys.
+  useEffect(() => {
+    if (!info) return
+    let live = true
+    invoke<string[]>('media_siblings', { path: info.path })
+      .then(list => { if (live && Array.isArray(list)) setSiblings(list) })
+      .catch(() => { /* stepping is a nicety; the peek still works */ })
+    return () => { live = false }
+  }, [info])
+  const position = info ? siblings.indexOf(info.path) : -1
+  const step = useCallback((by: 1 | -1) => {
+    const next = stepIndex(position, siblings.length, by)
+    if (next === null) return
+    openPeek({ path: siblings[next], paneId, restoreFocus })
+  }, [position, siblings, paneId, restoreFocus])
+
+  const toggleCompare = () => {
+    if (compare.state !== 'off') { setCompare({ state: 'off' }); return }
+    setCompare({ state: 'loading' })
+    invoke<HeadVersion | null>('media_head_version', { path: info?.path ?? path })
+      .then(found => setCompare(!found ? { state: 'none' } : found.unchanged ? { state: 'same' } : { state: 'on', head: found.info }))
+      .catch(reason => { setCompare({ state: 'off' }); setError(String(reason)) })
+  }
+
   const setZoomAround = useCallback((next: number) => {
     const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next))
     setZoom(clamped)
@@ -79,6 +110,8 @@ function PeekBody({ path, paneId }: { path: string; paneId: string | null }) {
     else if (event.key === '+' || event.key === '=') { stop(); setZoomAround(zoom * 1.5) }
     else if (event.key === '-' || event.key === '_') { stop(); setZoomAround(zoom / 1.5) }
     else if (event.key === '0') { stop(); setZoomAround(1) }
+    else if (event.key === 'ArrowRight' && !(event.target instanceof HTMLInputElement)) { stop(); step(1) }
+    else if (event.key === 'ArrowLeft' && !(event.target instanceof HTMLInputElement)) { stop(); step(-1) }
     else if (event.key === 'Tab') { /* keep the header buttons reachable */ }
     else if (!event.metaKey && !event.ctrlKey) event.stopPropagation()
   }
@@ -119,7 +152,7 @@ function PeekBody({ path, paneId }: { path: string; paneId: string | null }) {
         <header className="bs-peek-head">
           <div className="bs-peek-title">
             <strong title={info?.path ?? path}>{name}</strong>
-            <span className="bs-peek-meta">{[size, info ? formatBytes(info.bytes) : null].filter(Boolean).join(' · ')}</span>
+            <span className="bs-peek-meta">{[size, info ? formatBytes(info.bytes) : null, siblings.length > 1 && position >= 0 ? `${position + 1} of ${siblings.length}` : null].filter(Boolean).join(' · ')}</span>
           </div>
           <div className="bs-peek-actions">
             {info?.kind === 'image' && <>
@@ -128,9 +161,15 @@ function PeekBody({ path, paneId }: { path: string; paneId: string | null }) {
               <button aria-label="Zoom in" onClick={() => setZoomAround(zoom * 1.5)}>+</button>
             </>}
             {info?.kind === 'video' && <button aria-pressed={loop} onClick={() => setLoop(value => !value)}>Loop {loop ? 'on' : 'off'}</button>}
-            <button onClick={() => openWith('preview')} disabled={!info}>{info?.kind === 'video' ? 'Open' : 'Open in Preview'}</button>
-            <button onClick={() => openWith('quicklook')} disabled={!info}>Quick Look</button>
-            <button onClick={() => openWith('reveal')} disabled={!info}>Reveal in Finder</button>
+            {siblings.length > 1 && <>
+              <button aria-label="Previous file" title="Previous in this folder (Left arrow)" onClick={() => step(-1)}>‹</button>
+              <button aria-label="Next file" title="Next in this folder (Right arrow)" onClick={() => step(1)}>›</button>
+            </>}
+            {info?.kind === 'image' && <button aria-pressed={compare.state === 'on'} disabled={compare.state === 'loading'} onClick={toggleCompare}
+              title="Swipe between this image and the version in the last commit">Compare with last commit</button>}
+            <button onClick={() => openWith('preview')} disabled={!info}>{info?.kind === 'video' || platform !== 'mac' ? 'Open' : 'Open in Preview'}</button>
+            {platform === 'mac' && <button onClick={() => openWith('quicklook')} disabled={!info}>Quick Look</button>}
+            <button onClick={() => openWith('reveal')} disabled={!info}>{platform === 'mac' ? 'Reveal in Finder' : platform === 'windows' ? 'Show in Explorer' : 'Open folder'}</button>
             <button aria-label="Close preview" onClick={closePeek}>Close</button>
           </div>
         </header>
@@ -138,7 +177,17 @@ function PeekBody({ path, paneId }: { path: string; paneId: string | null }) {
           style={{ cursor: info?.kind === 'image' ? (zoom > 1 ? 'grab' : 'zoom-in') : 'default' }}>
           {error && <p className="bs-peek-error" role="alert">{error}</p>}
           {!error && !info && <p className="bs-peek-note">Loading…</p>}
-          {src && info?.kind === 'image' && <img src={src} alt={name} draggable={false} data-testid="media-peek-image"
+          {(compare.state === 'none' || compare.state === 'same') && <p className="bs-peek-compare-note" role="status">{compare.state === 'none' ? 'This file is not in the last commit, so there is nothing to compare.' : 'Same as the last commit.'}</p>}
+          {src && info?.kind === 'image' && compare.state === 'on' && <div className="bs-peek-compare" data-testid="media-peek-compare">
+            <img src={src} alt={`${name} now`} draggable={false} />
+            <img src={compare.head.src ?? convertFileSrc(compare.head.path)} alt={`${name} in the last commit`} draggable={false} data-testid="media-peek-head"
+              style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }} />
+            <span className="bs-peek-compare-line" style={{ left: `${split}%` }} aria-hidden />
+            <span className="bs-peek-compare-tag bs-peek-compare-tag--left">Last commit</span>
+            <span className="bs-peek-compare-tag bs-peek-compare-tag--right">Now</span>
+            <input type="range" min={0} max={100} value={split} aria-label="Compare position" onChange={event => setSplit(Number(event.target.value))} onPointerDown={event => event.stopPropagation()} />
+          </div>}
+          {src && info?.kind === 'image' && compare.state !== 'on' && <img src={src} alt={name} draggable={false} data-testid="media-peek-image"
             style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
             onLoad={event => setSize(`${event.currentTarget.naturalWidth} × ${event.currentTarget.naturalHeight}`)}
             onError={() => setError('The image could not be read. Try Open in Preview.')} />}

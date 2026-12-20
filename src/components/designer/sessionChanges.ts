@@ -72,3 +72,37 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
+
+// ---- 0.2.7: filter and "changed since the last capture" ----
+
+/** What a file looks like for comparison: its diff section, else its full text. */
+function signature(diff: string | null | undefined, content: string | null | undefined, hash?: string): string | null {
+  return diff ?? content ?? hash ?? null
+}
+
+/**
+ * Paths whose change differs from the last capture: new to the list, or a
+ * different diff (or text) than was captured. With no capture there is no
+ * baseline, so nothing is marked.
+ */
+export function changedSinceCapture(changes: readonly FileChange[], capture: Pick<ArtifactRevision, 'files' | 'diff'> | null): Set<string> {
+  const marked = new Set<string>()
+  if (!capture) return marked
+  const sections = diffSections(capture.diff ?? '')
+  const captured = new Map(capture.files.map(file => [file.path, signature(sections.get(file.path), file.content, file.binary ? file.contentHash : undefined)]))
+  for (const change of changes) {
+    if (!captured.has(change.path)) { marked.add(change.path); continue }
+    const then = captured.get(change.path)
+    const now = signature(change.diff, change.content)
+    // Binary files carry no text to compare; only their presence counts.
+    if (!change.binary && then !== now) marked.add(change.path)
+  }
+  return marked
+}
+
+/** Case-insensitive path filter; every space-separated word must appear. */
+export function filterChanges(changes: readonly FileChange[], query: string): FileChange[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return [...changes]
+  return changes.filter(change => words.every(word => change.path.toLowerCase().includes(word)))
+}
