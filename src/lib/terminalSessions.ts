@@ -11,7 +11,9 @@ import { resolvePanePalette, subscribeTheme } from '../state/theme'
 import { getTerminalAppearance, resolveCmdColor, subscribeTerminalAppearance } from '../state/terminalAppearance'
 import { matchedCommand } from '../state/commands'
 import { notifyPane } from '../state/paneNotifications'
-import { noteTerminalOutput } from '../state/charmSignals'
+import { noteCommandEnd, noteTerminalOutput } from '../state/charmSignals'
+import { CommandTracker, formatDuration, isFailure, parseOsc133 } from './osc133'
+import { openExternal } from './openExternal'
 import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
 import { findFilePaths, isOpenableWebUrl, mediaKind } from './terminalLinks'
 import { openInEditor } from './openInEditor'
@@ -144,6 +146,9 @@ export function isTerminalReport(data: string): boolean {
 export function anchorAfterMarkerLoss(fallbackLine: number, baseY: number): { line: number; reanchor: boolean } {
   return { line: Math.max(0, Math.min(fallbackLine, baseY)), reanchor: fallbackLine <= baseY }
 }
+
+/** A command that ran this long and then ended is worth a ring on its pane. */
+export const LONG_COMMAND_MS = 30_000
 
 /** Text of an OSC 9 / 99 / 777 desktop-notification sequence, or null if it is not one. */
 export function oscNotificationText(ident: 9 | 99 | 777, data: string): string | null {
@@ -505,6 +510,22 @@ export class TerminalSession {
       })
       this.releases.push(() => handler.dispose())
     }
+    // OSC 133 prompt marks (the zsh shim prints them; see osc133.ts). Only the
+    // command-end mark does anything: the cat hears about failures, and a long
+    // command that ends while you look elsewhere rings its pane like a bell.
+    const commands = new CommandTracker()
+    const marks = this.terminal.parser.registerOscHandler(133, data => {
+      const mark = parseOsc133(data)
+      if (!mark || this.replaying) return mark !== null
+      const end = commands.feed(mark, performance.now())
+      if (!end) return true
+      noteCommandEnd(this.paneId, end.exitCode, end.durationMs)
+      if (end.durationMs >= LONG_COMMAND_MS) {
+        notifyPane(this.paneId, 'osc', isFailure(end) ? `Command failed after ${formatDuration(end.durationMs)} (exit ${end.exitCode})` : `Command finished after ${formatDuration(end.durationMs)}`)
+      }
+      return true
+    })
+    this.releases.push(() => marks.dispose())
     // Private to Beads Station: a Claude Code hook reporting its session id,
     // and the status line wrapper reporting context and limit use.
     const session = this.terminal.parser.registerOscHandler(7770, data => {
@@ -1234,10 +1255,8 @@ export function openTerminalLink(uri: string, event?: Pick<MouseEvent, 'metaKey'
   if (!isOpenableWebUrl(uri)) return
   if (event?.metaKey && openUrlInBrowserTab(uri)) return
   if (!event?.metaKey && isLocalUrl(uri) && showInBrowserPane(uri)) return
-  const opened = window.open()
-  if (!opened) return
-  try { opened.opener = null } catch { /* cross-origin window */ }
-  opened.location.href = uri
+  // 0.2.6 used window.open() here, which the Tauri webview never hands to the system browser.
+  openExternal(uri)
 }
 
 /** Put text on the system clipboard; falls back to the focused element's copy event. */

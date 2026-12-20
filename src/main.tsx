@@ -30,6 +30,8 @@ async function mount() {
       </InvokeErrorBoundary>
     </React.StrictMode>,
   );
+  // Ordinary <a href> links in rendered markdown open in the system browser, never inside the app.
+  void import("./lib/openExternal").then(m => m.installExternalLinkInterceptor()).catch(() => {});
   // Where the agent hook settings live; needed before the first resume command is shown.
   void import("./state/agentHooks").then(m => m.loadAgentHooks()).catch(() => {});
   // Native file drops need the Tauri webview; the browser harness has none.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityCat, activityWeights, CAT_DEFAULTS, catConfig, createCat, dragCat, dropCat, isAloft, isMoving, nextWake, notifyCat, pickActivity, petCat, startleCat, tickCat, typingCat, type CatState, type CatWorld } from './cat'
+import { activityCat, activityWeights, CAT_DEFAULTS, catConfig, createCat, dragCat, dropCat, isAloft, isMoving, nextWake, leapPosition, napCat, notifyCat, nudgeCat, oopsCat, thankCat, pickActivity, petCat, startleCat, tickCat, typingCat, type CatState, type CatWorld } from './cat'
 import { seededRng } from './rng'
 
 const cfg = CAT_DEFAULTS
@@ -316,5 +316,88 @@ describe('cat reacts to what happens in the terminal', () => {
     const cat = startleCat(walking, 3000)
     expect(cat.mode).toBe('startle')
     expect(isMoving(cat)).toBe(false)
+  })
+})
+
+describe('cat nudges where the work is (0.2.7)', () => {
+  it('trots under a tab, jumps up and taps it until you look, then purrs and hops down', () => {
+    const rng = seededRng(11)
+    let cat = createCat(0, rng)
+    cat = nudgeCat(cat, 'done', { x: 0.3, y: 400, paneId: 'p1' }, rng, 0)
+    expect(cat.mode).toBe('trot')
+    expect(cat.nudgeFor).toBe('p1')
+    cat = run(cat, 0, 8_000, rng)
+    expect(cat.mode).toBe('nudge')
+    expect(cat.y).toBe(400)
+    expect(cat.x).toBeCloseTo(0.3, 5)
+    expect(isAloft(cat)).toBe(true)
+    // You switched to that tab: thanks, purr, down.
+    cat = thankCat(cat, 8_100)
+    expect(cat.mode).toBe('purr')
+    cat = run(cat, 8_100, 12_000, rng)
+    expect(cat.y).toBe(0)
+    expect(cat.nudgeFor ?? null).toBeNull()
+    expect(cat.mode).not.toBe('nudge')
+  })
+
+  it('gives up after nudgeMs and hops down by itself', () => {
+    const rng = seededRng(12)
+    let cat = nudgeCat(createCat(0, rng), 'waiting', { x: 0.5, y: 300, paneId: 'p2' }, rng, 0)
+    cat = run(cat, 0, 6_000, rng)
+    expect(cat.mode).toBe('nudge')
+    expect(cat.mood).toBe('alert')
+    cat = run(cat, 6_000, 6_000 + cfg.nudgeMs + 2_000, rng)
+    expect(cat.y).toBe(0)
+  })
+
+  it('jumps straight across when it is already up high', () => {
+    const rng = seededRng(13)
+    let cat = run(nudgeCat(createCat(0, rng), 'done', { x: 0.2, y: 300, paneId: 'a' }, rng, 0), 0, 8_000, rng)
+    expect(cat.mode).toBe('nudge')
+    cat = nudgeCat(cat, 'waiting', { x: 0.7, y: 250, paneId: 'b' }, rng, 8_000)
+    expect(cat.mode).toBe('leap')
+    cat = run(cat, 8_000, 9_000, rng)
+    expect(cat.mode).toBe('nudge')
+    expect(cat.x).toBeCloseTo(0.7, 5)
+    expect(cat.nudgeFor).toBe('b')
+  })
+
+  it('a jump follows an arc and lands exactly', () => {
+    const leap = { fromX: 0, fromY: 0, toX: 1, toY: 100, startAt: 0, ms: 500, then: 'nudge' as const }
+    expect(leapPosition(leap, 250).y).toBeGreaterThan(50)
+    expect(leapPosition(leap, 500)).toEqual({ x: 1, y: 100, done: true })
+  })
+
+  it('a floor target is the old trot-and-sit behaviour', () => {
+    const rng = seededRng(14)
+    const cat = nudgeCat(createCat(0, rng), 'done', { x: 0.4, y: 0, paneId: 'p' }, rng, 0)
+    expect(cat.goal?.then).toBe('alert')
+  })
+})
+
+describe('cat and failed commands (0.2.7)', () => {
+  it('flattens its ears on a failure, then sits again', () => {
+    const rng = seededRng(15)
+    let cat: CatState = { ...createCat(0, rng), mode: 'sit', x: 0.5, until: 50_000 }
+    cat = oopsCat(cat, 1_000)
+    expect(cat.mode).toBe('oops')
+    cat = run(cat, 1_000, 1_000 + cfg.oopsMs + 200, rng)
+    expect(cat.mode).toBe('sit')
+  })
+
+  it('ignores failures while away, asleep or pointing at something', () => {
+    const rng = seededRng(16)
+    const away = createCat(0, rng)
+    expect(oopsCat(away, 10)).toBe(away)
+    const asleep: CatState = { ...away, mode: 'sleep', x: 0.9 }
+    expect(oopsCat(asleep, 10)).toBe(asleep)
+  })
+
+  it('a nap sends it away and keeps it away until the nap ends', () => {
+    const rng = seededRng(17)
+    let cat: CatState = { ...createCat(0, rng), mode: 'sit', x: 0.5 }
+    cat = napCat(cat, 1_000, 3_601_000)
+    expect(cat.mode).toBe('away')
+    expect(run(cat, 1_000, 60_000, rng).mode).toBe('away')
   })
 })

@@ -7,11 +7,39 @@ export type CatFrameName =
   | 'walk1' | 'walk2' | 'walk3' | 'sit' | 'groom1' | 'groom2' | 'sleep' | 'sleepB' | 'stretch' | 'happy'
   | 'yawn1' | 'yawn2' | 'flick1' | 'flick2' | 'lookup1' | 'lookup2' | 'loaf1' | 'loaf2'
   | 'chase1' | 'chase2' | 'pounce1' | 'pounce2' | 'peek' | 'startle' | 'watch1' | 'watch2'
-  | 'climb1' | 'climb2' | 'perch1' | 'perch2'
+  | 'climb1' | 'climb2' | 'perch1' | 'perch2' | 'sad' | 'paw'
 export const SPRITE_WIDTH = 16
 export const SPRITE_HEIGHT = 11
 
 export const CAT_FRAMES: Record<CatFrameName, readonly string[]> = {
+  // Ears flat out to the sides: a command just failed.
+  sad: [
+    '................',
+    '................',
+    '.......fffffff..',
+    '........fefef...',
+    '........ffnff...',
+    '.......fffffff..',
+    '......ffffffff..',
+    '......ffffffff..',
+    '......dfffffffff',
+    '.....ffffffffff.',
+    '.....ff.ff.ff...',
+  ],
+  // Sitting with a front paw up: alternated with 'sit' to tap a tab or pane edge.
+  paw: [
+    '................',
+    '........f...f...',
+    '........fffff...',
+    '........fefef...',
+    '........ffnff...',
+    '.......fffffff.f',
+    '......ffffffffff',
+    '......ffffffff..',
+    '......dfffffffff',
+    '.....ffffffffff.',
+    '.....ff.ff......',
+  ],
   walk1: [
     '................',
     '............f.f.',
@@ -443,6 +471,7 @@ export const REST_ANIMATIONS: Record<string, { frames: readonly CatFrameName[]; 
   pounce: { frames: ['pounce1', 'pounce1', 'pounce2', 'sit'], ms: 600 },
   watch: { frames: ['watch1', 'watch2'], ms: 600 },
   perch: { frames: ['perch1', 'perch2'], ms: 800 },
+  nudge: { frames: ['sit', 'paw', 'sit', 'paw'], ms: 300 },
 }
 
 /** The frames to render for a mode: one, or several for CSS to cycle through. */
@@ -464,6 +493,9 @@ export function frameFor(mode: string, step: number, mood: 'alert' | 'heart' | n
     case 'drag': return 'walk2'
     case 'climb': case 'descend': return step % 2 === 0 ? 'climb1' : 'climb2'
     case 'peek': return 'peek'
+    case 'leap': return 'stretch'
+    case 'oops': return 'sad'
+    case 'nudge': return 'paw'
     case 'startle': return 'startle'
     case 'watch': return 'watch1'
     case 'perch': return 'perch1'

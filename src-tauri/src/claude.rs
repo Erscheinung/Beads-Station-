@@ -1248,6 +1248,11 @@ pub async fn claude_deny(project_id: String, request_id: String) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+    // The registries (SESSIONS, MODES, native runs) are process globals; cargo runs
+    // tests on parallel threads, so tests that touch them take turns. Test-only:
+    // runtime code never sees this lock.
+    static REGISTRY_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
+
 
     async fn fake_native_run(workspace_id: &str, ticket_id: &str, attempt_id: &str) -> (NativeRun, u32) {
         let child = Command::new("sh")
@@ -1303,6 +1308,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_submitted_session_attempt_is_reviewable_and_replaces_the_previous_one() {
+        let _registry = REGISTRY_LOCK.lock().await;
         let cwd = std::fs::canonicalize("/tmp").unwrap();
         let path = cwd.to_string_lossy().into_owned();
         let workspace = format!("workspace-session-{}", std::process::id());
@@ -1330,6 +1336,7 @@ mod tests {
 
     #[tokio::test]
     async fn artifact_review_requires_the_exact_successful_terminal_attempt() {
+        let _registry = REGISTRY_LOCK.lock().await;
         let run_id = format!("artifact-review-{}", std::process::id());
         let cwd = std::fs::canonicalize("/tmp").unwrap();
         NATIVE_TERMINALS.lock().await.push_back(NativeRunSnapshot {
@@ -1390,6 +1397,7 @@ mod tests {
     // fake binary; MODES is the honest deterministic proxy for the keying.)
     #[tokio::test]
     async fn distinct_bridge_ids_do_not_collide() {
+        let _registry = REGISTRY_LOCK.lock().await;
         claude_set_permission_mode("proj#a".into(), "plan".into())
             .await
             .unwrap();
@@ -1406,6 +1414,7 @@ mod tests {
     // shared with the sibling test, which may run concurrently.)
     #[tokio::test]
     async fn legacy_bridge_equals_project_keys_one_entry() {
+        let _registry = REGISTRY_LOCK.lock().await;
         claude_set_permission_mode("projX-legacy".into(), "default".into())
             .await
             .unwrap();
@@ -1421,6 +1430,7 @@ mod tests {
     // CloseRequested handler; kill_on_drop is the type-level safety net.
     #[tokio::test]
     async fn kill_all_on_empty_is_zero_and_idempotent() {
+        let _registry = REGISTRY_LOCK.lock().await;
         // Ensure a clean slate w.r.t. this contract (other tests never insert
         // into SESSIONS — only MODES — so this map is empty in the test bin).
         let first = kill_all_sessions().await;
@@ -1433,6 +1443,7 @@ mod tests {
 
     #[tokio::test]
     async fn native_snapshot_retains_identity_order_and_reconciles_repeatedly() {
+        let _registry = REGISTRY_LOCK.lock().await;
         let run_id = "native-snapshot-test".to_string();
         let (run, _) = fake_native_run("workspace-a", "Code-test", "attempt-a").await;
         NATIVE_RUNS.lock().await.insert(run_id.clone(), run);
@@ -1458,6 +1469,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancelling_by_run_id_reaps_only_that_fake_child() {
+        let _registry = REGISTRY_LOCK.lock().await;
         let (first, first_pid) = fake_native_run("workspace-b", "Code-one", "attempt-one").await;
         let (second, _) = fake_native_run("workspace-b", "Code-two", "attempt-two").await;
         NATIVE_RUNS.lock().await.insert("cancel-first".into(), first);
@@ -1488,6 +1500,7 @@ mod tests {
     }
     #[tokio::test]
     async fn cancellation_kills_before_drain_and_snapshot_has_no_transition_gap() {
+        let _registry = REGISTRY_LOCK.lock().await;
         let id = "cancel-piped";
         let (mut run, _) = fake_native_run("workspace-piped", "ticket", "attempt").await;
         // Replace the helper's null-pipe child with a real pipe-holding child.
@@ -1533,6 +1546,7 @@ mod tests {
 
     #[tokio::test]
     async fn completion_poll_keeps_live_child_cancellable_after_pipes_close() {
+        let _registry = REGISTRY_LOCK.lock().await;
         let id = "closed-pipes";
         let (run, _) = fake_native_run("workspace-closed", "ticket", "attempt").await;
         NATIVE_RUNS.lock().await.insert(id.into(), run); // null pipes are already drained
@@ -1544,6 +1558,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancellation_preserves_already_exited_success() {
+        let _registry = REGISTRY_LOCK.lock().await;
         let id = "already-exited";
         let (mut run, _) = fake_native_run("workspace-exit", "ticket", "attempt").await;
         run.child.as_mut().unwrap().kill().await.unwrap();
@@ -1556,6 +1571,7 @@ mod tests {
 
     #[tokio::test]
     async fn drain_timeout_retains_unknown_ownership_until_reconciled() {
+        let _registry = REGISTRY_LOCK.lock().await;
         let id = "drain-timeout";
         let (mut run, _) = fake_native_run("workspace-timeout", "ticket", "attempt").await;
         run.drained = false;
@@ -1607,6 +1623,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "spends provider quota; set BS_LIVE_WORKSPACE"]
     async fn live_designer_run_reaches_review_and_binds_approval() {
+        let _registry = REGISTRY_LOCK.lock().await;
         let Ok(cwd) = std::env::var("BS_LIVE_WORKSPACE") else { return };
         let ticket = std::env::var("BS_LIVE_TICKET").unwrap_or_else(|_| "live-ticket".into());
         let provider = std::env::var("BS_LIVE_PROVIDER").unwrap_or_else(|_| crate::conductors::CODEX_ORCHESTRATOR.into());

@@ -13,10 +13,16 @@ export type CatMode =
   | 'away' | 'walk' | 'trot' | 'sit' | 'groom' | 'sleep' | 'alert' | 'purr' | 'stretch' | 'drag'
   | 'yawn' | 'flick' | 'lookup' | 'loaf' | 'chase' | 'pounce' | 'peek' | 'startle' | 'watch'
   | 'climb' | 'perch' | 'descend'
+  /** Jumping up to (or down from) a tab or a pane's top edge. */
+  | 'leap'
+  /** Sitting on a tab or pane edge, tapping it with a paw: "look here". */
+  | 'nudge'
+  /** Ears flat: a command just failed. */
+  | 'oops'
 /** Idle activities the cat picks from at random while it is sitting. */
 export type CatActivity = 'groom' | 'yawn' | 'flick' | 'lookup' | 'loaf' | 'chase' | 'pounce' | 'leave' | 'climb'
 export type CatMood = 'alert' | 'heart' | null
-export type CatGoalThen = 'alert' | 'sleep' | 'climb'
+export type CatGoalThen = 'alert' | 'sleep' | 'climb' | 'leap'
 
 /** A vertical seam the cat could climb: `x` as a strip fraction, `height` in pixels from the strip floor to the top edge of the panes. */
 export interface CatSeam { x: number; height: number }
@@ -57,6 +63,11 @@ export interface CatConfig {
   climbCalmMs: number
   /** Chance that a visit is a peek from an edge or seam instead of a stroll. */
   peekChance: number
+  /** How long one jump up to a tab or down from it takes. */
+  leapMs: number
+  /** How long the cat keeps tapping a tab before it gives up and hops down. */
+  nudgeMs: number
+  oopsMs: number
 }
 
 export const CAT_DEFAULTS: CatConfig = {
@@ -86,6 +97,9 @@ export const CAT_DEFAULTS: CatConfig = {
   climbSpeed: 70,
   climbCalmMs: 5_000,
   peekChance: 0.15,
+  leapMs: 520,
+  nudgeMs: 45_000,
+  oopsMs: 2_600,
 }
 
 /** Test hook: shrink the long waits (visits, sleep) without changing how it moves. */
@@ -113,7 +127,16 @@ export interface CatState {
   climbTo: number
   /** Activities done this visit; the cat leaves after a few. */
   chain: number
+  /** A jump in progress: from and to (x as a strip fraction, y in pixels), with its start time. */
+  leap?: CatLeap | null
+  /** What the cat is nudging: a pane id, so the component can tell when it was seen. */
+  nudgeFor?: string | null
 }
+
+export interface CatLeap { fromX: number; fromY: number; toX: number; toY: number; startAt: number; ms: number; then: 'nudge' | 'sit' }
+
+/** Where the cat should go to point at something: x as a strip fraction, y in pixels above the floor (0 = on the floor). */
+export interface CatTarget { x: number; y: number; paneId: string }
 
 const OFF_LEFT = -0.06
 const OFF_RIGHT = 1.06
@@ -125,11 +148,30 @@ export function createCat(now: number, rng: Rng, cfg: CatConfig = CAT_DEFAULTS):
 }
 
 export function isMoving(state: CatState): boolean {
-  return state.mode === 'walk' || state.mode === 'trot' || state.mode === 'climb' || state.mode === 'descend'
+  return state.mode === 'walk' || state.mode === 'trot' || state.mode === 'climb' || state.mode === 'descend' || state.mode === 'leap'
 }
 /** True while the cat is off the floor. */
 export function isAloft(state: CatState): boolean {
-  return state.y > 0 || state.mode === 'climb' || state.mode === 'perch' || state.mode === 'descend'
+  return state.y > 0 || state.mode === 'climb' || state.mode === 'perch' || state.mode === 'descend' || state.mode === 'leap' || state.mode === 'nudge'
+}
+
+/** Height of the jump's arc above the straight line, in pixels. */
+const LEAP_ARC_PX = 36
+
+/** Where a jump puts the cat at `now`: a straight line plus an arc, eased. */
+export function leapPosition(leap: CatLeap, now: number): { x: number; y: number; done: boolean } {
+  const raw = Math.min(1, Math.max(0, (now - leap.startAt) / leap.ms))
+  const t = raw < 0.5 ? 2 * raw * raw : 1 - (-2 * raw + 2) ** 2 / 2
+  return {
+    x: leap.fromX + (leap.toX - leap.fromX) * t,
+    y: Math.max(0, leap.fromY + (leap.toY - leap.fromY) * t + Math.sin(Math.PI * raw) * LEAP_ARC_PX),
+    done: raw >= 1,
+  }
+}
+
+function startLeap(state: CatState, now: number, toX: number, toY: number, then: CatLeap['then'], cfg: CatConfig): CatState {
+  const leap: CatLeap = { fromX: state.x, fromY: state.y, toX, toY, startAt: now, ms: cfg.leapMs, then }
+  return { ...state, mode: 'leap', dir: toX >= state.x ? 1 : -1, until: null, goal: null, sitAt: null, leap }
 }
 export function isVisible(state: CatState): boolean {
   return state.mode !== 'away'
@@ -214,6 +256,15 @@ export function tickCat(prev: CatState, now: number, rng: Rng, cfg: CatConfig = 
     return state
   }
 
+  if (state.mode === 'leap' && state.leap) {
+    const at = leapPosition(state.leap, now)
+    if (!at.done) return { ...state, x: at.x, y: at.y }
+    const then = state.leap.then
+    const landed = { ...state, x: state.leap.toX, y: state.leap.toY, leap: null, climbTo: state.leap.toY }
+    if (then === 'nudge') return { ...landed, mode: 'nudge', until: now + cfg.nudgeMs }
+    return { ...landed, mode: 'sit', y: 0, climbTo: 0, nudgeFor: null, until: now + between(rng, 1_500, 3_000) }
+  }
+
   if (state.mode === 'climb') {
     const y = state.y + cfg.climbSpeed * (dt / 1000)
     if (y >= state.climbTo) return { ...state, y: state.climbTo, mode: 'perch', until: now + between(rng, cfg.perchMinMs, cfg.perchMaxMs) }
@@ -236,6 +287,7 @@ export function tickCat(prev: CatState, now: number, rng: Rng, cfg: CatConfig = 
           if (height < MIN_CLIMB_PX) return { ...state, x: goal.x, goal: null, mode: 'sit', until: now + 2_000 }
           return { ...state, x: goal.x, goal: null, mode: 'climb', y: 0, climbTo: height, until: null }
         }
+        if (goal.then === 'leap') return startLeap({ ...state, x: goal.x, goal: null }, now, goal.x, goal.height ?? 0, 'nudge', cfg)
         state = { ...state, x: goal.x, goal: null, mode: goal.then, until: goal.then === 'alert' ? now + cfg.alertMs : null }
         return state
       }
@@ -256,7 +308,11 @@ export function tickCat(prev: CatState, now: number, rng: Rng, cfg: CatConfig = 
       case 'startle': return rng() < 0.5 ? leave(state) : { ...state, mode: 'sit', until: now + between(rng, 1_500, 3_000) }
       case 'peek': return away(state, now, rng, cfg)
       case 'perch': return { ...state, mode: 'descend', until: null }
+      // Nobody came: hop down and carry on.
+      case 'nudge': return hopDown(state, now, cfg)
+      case 'oops': return { ...state, mode: 'sit', mood: null, until: now + between(rng, 1_200, 2_400) }
       case 'purr':
+        if (state.nudgeFor) return hopDown({ ...state, mood: null }, now, cfg)
         if (state.y > 0) return { ...state, mode: 'perch', mood: null, until: now + 3_000 }
         return { ...state, mode: 'sit', mood: null, until: now + between(rng, cfg.sitMinMs, cfg.sitMaxMs) }
       case 'alert':
@@ -277,8 +333,60 @@ export function notifyCat(state: CatState, kind: 'waiting' | 'done', targetX: nu
   return { ...from, y: 0, climbTo: 0, mode: 'trot', dir, mood: kind === 'waiting' ? 'alert' : 'heart', until: null, sitAt: null, goal: { x: goalX, then: 'alert' } }
 }
 
+/**
+ * Something finished or wants you somewhere the cat can point at: a workspace
+ * or terminal tab at the top, or the top edge of a pane in a split. It trots
+ * along the floor until it is under the spot, jumps up, and taps it with a paw
+ * until you look (or `nudgeMs` passes). A target on the floor (y 0) is the old
+ * behaviour: trot over and sit alert.
+ */
+export function nudgeCat(state: CatState, kind: 'waiting' | 'done', target: CatTarget, rng: Rng, now: number, cfg: CatConfig = CAT_DEFAULTS): CatState {
+  if (state.mode === 'drag') return state
+  // On the floor there is nothing to point at: you can already see the pane, so a click just pets.
+  if (target.y <= 0) return { ...notifyCat(state, kind, target.x, rng), nudgeFor: null }
+  const goalX = clamp(target.x, 0.02, 0.98)
+  const mood: CatMood = kind === 'waiting' ? 'alert' : 'heart'
+  // Already up high (on a seam, a tab, mid-jump): jump straight across to the new spot.
+  if (state.mode !== 'away' && isAloft(state)) {
+    return { ...startLeap({ ...state, mood, nudgeFor: target.paneId }, now, goalX, target.y, 'nudge', cfg) }
+  }
+  let from = state
+  if (state.mode === 'away') from = startFromEdge(state, goalX > 0.5 ? 1 : -1)
+  const dir: 1 | -1 = goalX >= from.x ? 1 : -1
+  return { ...from, y: 0, climbTo: 0, mode: 'trot', dir, mood, until: null, sitAt: null, leap: null, nudgeFor: target.paneId, goal: { x: goalX, then: 'leap', height: target.y } }
+}
+
+/** Jump back down to the floor from a tab or pane edge. */
+export function hopDown(state: CatState, now: number, cfg: CatConfig = CAT_DEFAULTS): CatState {
+  if (state.y <= 0 && state.mode !== 'nudge') return { ...state, nudgeFor: null }
+  return { ...startLeap({ ...state, mood: null }, now, state.x, 0, 'sit', cfg), nudgeFor: null }
+}
+
+/** You looked at what the cat was pointing at: a happy purr, then down it hops. */
+export function thankCat(state: CatState, now: number, cfg: CatConfig = CAT_DEFAULTS): CatState {
+  if (!state.nudgeFor) return state
+  if (state.mode === 'nudge') return { ...state, mode: 'purr', mood: 'heart', until: now + cfg.purrMs * 0.6 }
+  if (state.mode === 'leap' || state.mode === 'trot' || state.mode === 'walk' || state.mode === 'alert') {
+    return state.y > 0 || state.mode === 'leap' ? hopDown(state, now, cfg) : { ...state, mode: 'sit', mood: null, goal: null, nudgeFor: null, until: now + 2_000 }
+  }
+  return { ...state, nudgeFor: null }
+}
+
+/** A command failed. A visible, resting cat flattens its ears; a cat that is away, asleep or busy pointing at something does not care. */
+export function oopsCat(state: CatState, now: number, cfg: CatConfig = CAT_DEFAULTS): CatState {
+  if (state.mode === 'away' || state.mode === 'sleep' || state.mode === 'drag' || state.mode === 'nudge' || state.mode === 'leap' || state.mode === 'purr') return state
+  if (state.mode === 'climb' || state.mode === 'descend' || state.mode === 'perch') return state
+  return { ...state, mode: 'oops', mood: null, goal: null, sitAt: null, until: now + cfg.oopsMs }
+}
+
+/** "Not now": the cat walks off and stays away (and ignores everything) until `until`. */
+export function napCat(state: CatState, now: number, until: number): CatState {
+  const off = state.mode === 'away' ? state : { ...state, y: 0, climbTo: 0, leap: null }
+  return { ...off, mode: 'away', mood: null, until: null, goal: null, sitAt: null, nudgeFor: null, chain: 0, x: off.x < 0.5 ? OFF_LEFT : OFF_RIGHT, nextVisitAt: Math.max(now, until), lastActivityAt: Math.max(now, until) }
+}
+
 export function petCat(state: CatState, now: number, cfg: CatConfig = CAT_DEFAULTS): CatState {
-  if (state.mode === 'away' || state.mode === 'drag' || state.mode === 'climb' || state.mode === 'descend') return state
+  if (state.mode === 'away' || state.mode === 'drag' || state.mode === 'climb' || state.mode === 'descend' || state.mode === 'leap') return state
   return { ...state, mode: 'purr', mood: 'heart', until: now + cfg.purrMs, goal: null, sitAt: null }
 }
 
@@ -290,7 +398,7 @@ export function activityCat(state: CatState, now: number, cfg: CatConfig = CAT_D
 }
 
 export function dragCat(state: CatState, x: number): CatState {
-  return { ...state, mode: 'drag', x: clamp(x, 0, 1), y: 0, climbTo: 0, mood: null, until: null, goal: null, sitAt: null }
+  return { ...state, mode: 'drag', x: clamp(x, 0, 1), y: 0, climbTo: 0, mood: null, until: null, goal: null, sitAt: null, leap: null, nudgeFor: null }
 }
 
 export function dropCat(state: CatState, now: number, rng: Rng, cfg: CatConfig = CAT_DEFAULTS): CatState {
@@ -302,11 +410,13 @@ export function dropCat(state: CatState, now: number, rng: Rng, cfg: CatConfig =
 export function startleCat(state: CatState, now: number, cfg: CatConfig = CAT_DEFAULTS): CatState {
   if (state.mode === 'away' || state.mode === 'drag' || state.mode === 'purr' || state.mode === 'startle') return state
   if (state.mode === 'climb' || state.mode === 'perch') return { ...state, mode: 'descend', until: null }
-  if (state.mode === 'descend') return state
+  if (state.mode === 'descend' || state.mode === 'leap') return state
+  // A cat pointing at something stays put: a split elsewhere is not a reason to give up.
+  if (state.mode === 'nudge') return state
   return { ...state, mode: 'startle', mood: null, until: now + cfg.startleMs, goal: null, sitAt: null }
 }
 
-const WATCHABLE: readonly CatMode[] = ['sit', 'groom', 'yawn', 'flick', 'lookup', 'loaf', 'chase', 'pounce', 'watch']
+const WATCHABLE: readonly CatMode[] = ['oops', 'sit', 'groom', 'yawn', 'flick', 'lookup', 'loaf', 'chase', 'pounce', 'watch']
 
 /** A burst of typing: a resting cat sits up and watches for a moment. Moving, sleeping and perched cats ignore it. */
 export function typingCat(state: CatState, now: number, cfg: CatConfig = CAT_DEFAULTS): CatState {

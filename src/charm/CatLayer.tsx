@@ -6,9 +6,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startPointerDrag } from '../lib/pointerDrag'
 import { charmTimeScale } from '../state/charmPreferences'
-import { isHeavyOutput, subscribeCharmEvents, subscribePaneEvents } from '../state/charmSignals'
+import { setCharmPreferences } from '../state/charmPreferences'
+import { isHeavyOutput, subscribeCharmEvents, subscribeCommandEnds, subscribePaneEvents } from '../state/charmSignals'
+import { openNotificationPanel } from '../state/notificationPanel'
+import { getPaneNotifications, showPane } from '../state/paneNotifications'
+import { getSkin } from '../state/skin'
+import { locatePane } from '../state/termPanes'
+import { isFailure } from '../lib/osc133'
 import { getHeadlessRuns, subscribeHeadlessWatch } from '../state/headlessWatch'
-import { activityCat, catConfig, createCat, dragCat, dropCat, isAloft, isMoving, isVisible, nextWake, notifyCat, NO_WORLD, petCat, startleCat, tickCat, typingCat, type CatMood, type CatState, type CatWorld } from './cat'
+import { activityCat, catConfig, createCat, dragCat, dropCat, isAloft, isMoving, isVisible, napCat, nextWake, NO_WORLD, nudgeCat, oopsCat, petCat, startleCat, thankCat, tickCat, typingCat, type CatMood, type CatState, type CatTarget, type CatWorld } from './cat'
 import { framePaths, framesFor, heartPath, SPRITE_HEIGHT, SPRITE_WIDTH } from './catSprites'
 import { seededRng } from './rng'
 
@@ -38,11 +44,66 @@ function readWorld(width: number): CatWorld {
   return { seams }
 }
 
+const SPRITE_PX_HEIGHT = 26
+/** While nudging, look this often to see whether you went there (and whether the tab moved). */
+const NUDGE_CHECK_MS = 1200
+const NAP_MS = 60 * 60_000
+/** Three failures this close together and the cat comes over to keep you company. */
+const COMFORT_FAILURES = 3
+const COMFORT_WINDOW_MS = 2 * 60_000
+
+function shown(element: Element | null): DOMRect | null {
+  if (!element) return null
+  const rect = element.getBoundingClientRect()
+  if (rect.width < 4 || rect.height < 4) return null
+  if (rect.bottom <= 0 || rect.top >= window.innerHeight) return null
+  return getComputedStyle(element).visibility === 'hidden' ? null : rect
+}
+
+/** True when you are already looking at this pane: no need to point at it. */
+function attended(paneId: string): boolean {
+  return locatePane(paneId)?.active === true && getSkin() === 'terminal' && document.hasFocus()
+}
+
+/**
+ * Where to point at a pane, as plain numbers for cat.ts:
+ * - out of sight (another workspace or terminal tab): sit on that tab, top of the window;
+ * - in a visible split: sit on the pane's top edge, near its right corner;
+ * - the only pane, or the one you are using: the floor under it, as before.
+ */
+export function targetFor(paneId: string, width: number): CatTarget {
+  const span = Math.max(1, width - SPRITE_PX_WIDTH)
+  const toX = (px: number) => (px - SPRITE_PX_WIDTH / 2) / span
+  const floor = window.innerHeight - FLOOR_OFFSET_PX
+  const above = (px: number) => Math.min(floor - SPRITE_PX_HEIGHT - 2, Math.max(0, floor - px))
+  const pane = shown(document.querySelector(`[data-pane-id="${CSS.escape(paneId)}"]`))
+  if (pane) {
+    if (attended(paneId)) return { x: toX(pane.left + pane.width / 2), y: 0, paneId }
+    const visiblePanes = [...document.querySelectorAll('[data-pane-id]')].filter(element => shown(element)).length
+    if (visiblePanes >= 2) return { x: toX(pane.right - 34), y: above(pane.top), paneId }
+    return { x: toX(pane.left + pane.width / 2), y: 0, paneId }
+  }
+  const location = locatePane(paneId)
+  if (location) {
+    const tab = shown(document.querySelector(`[data-terminal-tab="${CSS.escape(location.tabId)}"]`))
+      ?? shown(document.querySelector(`[data-workspace-tab="${CSS.escape(location.projectId)}"]`))
+    if (tab) return { x: toX(tab.right - 22), y: above(tab.bottom - 2), paneId }
+  }
+  return { x: 0.5, y: 0, paneId }
+}
+
+function nudgeTitle(paneId: string | null): string {
+  if (!paneId) return 'Pet the cat (drag to move it, right-click for more)'
+  const message = getPaneNotifications().get(paneId)?.message
+  return `${message ?? 'Something is ready'}. Click the cat to go there.`
+}
+
 function dialogOpen(): boolean {
   return document.querySelector('dialog[open], [role="dialog"]') !== null
 }
 
-interface View { mode: CatState['mode']; step: number; dir: 1 | -1; mood: CatMood; paused: boolean }
+interface View { mode: CatState['mode']; step: number; dir: 1 | -1; mood: CatMood; paused: boolean; nudgeFor: string | null }
+interface Menu { x: number; y: number }
 
 export function CatLayer() {
   const cfg = useMemo(() => catConfig(charmTimeScale()), [])
@@ -56,7 +117,10 @@ export function CatLayer() {
   const blurred = useRef(false)
   const widthRef = useRef(window.innerWidth)
   const worldRef = useRef<CatWorld>(NO_WORLD)
-  const [view, setView] = useState<View>({ mode: 'away', step: 0, dir: -1, mood: null, paused: false })
+  const [view, setView] = useState<View>({ mode: 'away', step: 0, dir: -1, mood: null, paused: false, nudgeFor: null })
+  const [menu, setMenu] = useState<Menu | null>(null)
+  const napUntil = useRef(0)
+  const failures = useRef<number[]>([])
 
   const place = useCallback(() => {
     const sprite = spriteRef.current
@@ -68,7 +132,8 @@ export function CatLayer() {
   const publish = useCallback((now: number, paused = false) => {
     const state = stateRef.current
     const step = isMoving(state) ? Math.floor(now / FRAME_MS) : 0
-    setView(previous => previous.mode === state.mode && previous.step === step && previous.dir === state.dir && previous.mood === state.mood && previous.paused === paused ? previous : { mode: state.mode, step, dir: state.dir, mood: state.mood, paused })
+    const nudgeFor = state.nudgeFor ?? null
+    setView(previous => previous.mode === state.mode && previous.step === step && previous.dir === state.dir && previous.mood === state.mood && previous.paused === paused && previous.nudgeFor === nudgeFor ? previous : { mode: state.mode, step, dir: state.dir, mood: state.mood, paused, nudgeFor })
     place()
   }, [place])
 
@@ -96,6 +161,17 @@ export function CatLayer() {
       if (reason === 'dialog' || reason === 'busy') timer.current = window.setTimeout(schedule, RETRY_MS)
       return
     }
+    // Pointing at something: did you go there? Did the tab move (a new tab, a resize)?
+    const nudging = stateRef.current.nudgeFor
+    const headingUp = stateRef.current.mode === 'trot' && stateRef.current.goal?.then === 'leap'
+    if (nudging && (stateRef.current.mode === 'nudge' || headingUp)) {
+      if (!locatePane(nudging) || attended(nudging)) {
+        stateRef.current = thankCat(stateRef.current, now, cfg)
+      } else if (stateRef.current.mode === 'nudge') {
+        const target = targetFor(nudging, widthRef.current)
+        if (target.y > 0) stateRef.current = { ...stateRef.current, x: target.x, y: target.y }
+      }
+    }
     // Catch the machine up (clamped inside tickCat) before deciding what to wait for.
     worldRef.current = readWorld(widthRef.current)
     stateRef.current = tickCat(stateRef.current, now, rng, cfg, worldRef.current)
@@ -114,7 +190,8 @@ export function CatLayer() {
       }
       raf.current = requestAnimationFrame(loop)
     } else if (wake.kind === 'at') {
-      timer.current = window.setTimeout(schedule, Math.max(0, wake.at - now))
+      const at = stateRef.current.mode === 'nudge' ? Math.min(wake.at, now + NUDGE_CHECK_MS) : wake.at
+      timer.current = window.setTimeout(schedule, Math.max(0, at - now))
     }
   }, [cfg, clearTimers, pauseReason, place, publish, rng])
 
@@ -147,12 +224,24 @@ export function CatLayer() {
     document.addEventListener('visibilitychange', onVisibility)
 
     const react = (paneId: string, kind: 'waiting' | 'done') => {
-      const pane = document.querySelector(`[data-pane-id="${CSS.escape(paneId)}"]`)
-      const rect = pane?.getBoundingClientRect()
-      const target = rect && rect.width > 0 ? (rect.left + rect.width / 2) / window.innerWidth : 0.5
-      stateRef.current = notifyCat(stateRef.current, kind, target, rng)
+      if (performance.now() < napUntil.current) return
+      stateRef.current = nudgeCat(stateRef.current, kind, targetFor(paneId, widthRef.current), rng, performance.now(), cfg)
       schedule()
     }
+    // A command ended (OSC 133). Success is not news; a failure flattens the ears,
+    // and a run of failures brings the cat over to sit with you.
+    const offCommands = subscribeCommandEnds(event => {
+      if (!isFailure(event) || performance.now() < napUntil.current) return
+      const now = performance.now()
+      failures.current = [...failures.current.filter(at => now - at < COMFORT_WINDOW_MS), now]
+      if (failures.current.length >= COMFORT_FAILURES && stateRef.current.mode !== 'nudge') {
+        failures.current = []
+        stateRef.current = { ...nudgeCat(stateRef.current, 'done', { ...targetFor(event.paneId, widthRef.current), y: 0 }, rng, now, cfg), nudgeFor: null }
+      } else {
+        stateRef.current = oopsCat(stateRef.current, now, cfg)
+      }
+      schedule()
+    })
     const offEvents = subscribePaneEvents(event => {
       // A pane that reports an error startles the cat; done and waiting call it over.
       if (event.kind === 'error') { stateRef.current = startleCat(stateRef.current, performance.now(), cfg); schedule() }
@@ -182,7 +271,7 @@ export function CatLayer() {
       window.removeEventListener('keydown', onActivity, { capture: true })
       window.removeEventListener('pointerdown', onActivity, { capture: true })
       document.removeEventListener('visibilitychange', onVisibility)
-      offEvents(); offCharm(); offHeadless()
+      offEvents(); offCharm(); offHeadless(); offCommands()
     }
   }, [cfg, clearTimers, place, rng, schedule])
 
@@ -205,20 +294,50 @@ export function CatLayer() {
       },
       onEnd: () => {
         const now = performance.now()
-        stateRef.current = dragged ? dropCat(stateRef.current, now, rng, cfg) : petCat(stateRef.current, now, cfg)
+        const pointingAt = stateRef.current.nudgeFor
+        if (!dragged && pointingAt && locatePane(pointingAt)) {
+          // "Show me": go where the cat was pointing. It purrs and hops down.
+          showPane(pointingAt)
+          stateRef.current = thankCat(stateRef.current, now, cfg)
+        } else {
+          stateRef.current = dragged ? dropCat(stateRef.current, now, rng, cfg) : petCat(stateRef.current, now, cfg)
+        }
         schedule()
       },
     })
   }
 
+  const closeMenu = useCallback(() => setMenu(null), [])
+  useEffect(() => {
+    if (!menu) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); closeMenu() } }
+    const onDown = (event: PointerEvent) => { if (!(event.target as Element | null)?.closest?.('[data-testid="charm-cat-menu"]')) closeMenu() }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onDown, true)
+    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true) }
+  }, [menu, closeMenu])
+
+  const menuAction = (action: 'go' | 'waiting' | 'nap' | 'hide') => {
+    closeMenu()
+    const now = performance.now()
+    const pointingAt = stateRef.current.nudgeFor
+    if (action === 'go' && pointingAt) { showPane(pointingAt); stateRef.current = thankCat(stateRef.current, now, cfg) }
+    if (action === 'waiting') openNotificationPanel()
+    if (action === 'nap') { napUntil.current = now + NAP_MS; stateRef.current = napCat(stateRef.current, now, napUntil.current) }
+    if (action === 'hide') { setCharmPreferences({ cat: false }); return }
+    schedule()
+  }
+
   const visible = view.mode !== 'away'
   const { names, ms } = framesFor(view.mode, view.step, view.mood)
-  const hearts = view.mode === 'purr' || (view.mode === 'alert' && view.mood === 'heart')
+  const hearts = view.mode === 'purr' || ((view.mode === 'alert' || view.mode === 'nudge') && view.mood === 'heart')
   return (
-    <div ref={stripRef} className="bs-cat-strip" aria-hidden data-testid="charm-cat-strip" data-paused={view.paused ? 'true' : undefined}>
+    <div ref={stripRef} className="bs-cat-strip" data-testid="charm-cat-strip" data-paused={view.paused ? 'true' : undefined}>
       {visible && (
         <div ref={spriteRef} className={`bs-cat bs-cat--${view.mode}`} data-testid="charm-cat" data-mode={view.mode} data-mood={view.mood ?? undefined}
-          title="Pet the cat (drag to move it)" onPointerDown={onPointerDown} onMouseDown={event => event.preventDefault()}>
+          title={nudgeTitle(view.nudgeFor)} onPointerDown={onPointerDown} onMouseDown={event => event.preventDefault()}
+          onDoubleClick={() => openNotificationPanel()}
+          onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }) }}>
           {/* Mirror with the `scale` property, not `transform`: the walk, groom and
               sleep animations animate `transform`, and an animation overrides an
               inline transform, which made the cat walk left facing right. */}
@@ -240,11 +359,20 @@ export function CatLayer() {
           {view.mode === 'pounce' && <span className="bs-cat__toy" />}
           {view.mode === 'watch' && <span className="bs-cat__eyes">?</span>}
           {view.mode === 'yawn' && <span className="bs-cat__eyes">~</span>}
-          {view.mode === 'alert' && view.mood === 'alert' && <span className="bs-cat__bang">!</span>}
+          {(view.mode === 'alert' || view.mode === 'nudge') && view.mood === 'alert' && <span className="bs-cat__bang">!</span>}
+          {view.mode === 'oops' && <span className="bs-cat__oops">x</span>}
           {hearts && [0, 1, 2].map(index => (
             <svg key={index} className="bs-cat__heart" style={{ animationDelay: `${index * 0.45}s`, left: 10 + index * 8 }} viewBox="0 0 7 6" width="9" height="8" shapeRendering="crispEdges"><path d={heartPath()} /></svg>
           ))}
           {view.mode === 'sleep' && <><span className="bs-cat__z">z</span><span className="bs-cat__z bs-cat__z--b">Z</span></>}
+        </div>
+      )}
+      {menu && (
+        <div className="bs-cat-menu" role="menu" aria-label="Cat" data-testid="charm-cat-menu" style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.max(8, menu.y - 132) }}>
+          {view.nudgeFor && <button type="button" role="menuitem" onClick={() => menuAction('go')}>Take me there</button>}
+          <button type="button" role="menuitem" onClick={() => menuAction('waiting')}>Show waiting panes</button>
+          <button type="button" role="menuitem" onClick={() => menuAction('nap')}>Nap for an hour</button>
+          <button type="button" role="menuitem" onClick={() => menuAction('hide')}>Hide the cat</button>
         </div>
       )}
     </div>

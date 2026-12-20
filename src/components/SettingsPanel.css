@@ -80,3 +80,9 @@
 .bs-todoist__field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .bs-todoist__field input, .bs-todoist__field textarea, .bs-todoist__field select { font: inherit; }
 .bs-todoist__actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* 0.2.7: copyable shell lines (OSC 133 for bash and fish). */
+.bs-settings__row--stack { flex-wrap: wrap; }
+.bs-settings__snippet { flex-basis: 100%; margin-top: 6px; font-size: 12px; }
+.bs-settings__snippet summary { cursor: pointer; color: var(--bs-fg-muted, #888); }
+.bs-settings__snippet pre { margin: 6px 0 4px; padding: 8px; border-radius: 6px; overflow-x: auto; background: var(--bs-bg-dark, #16161e); font-size: 11px; white-space: pre; user-select: text; }

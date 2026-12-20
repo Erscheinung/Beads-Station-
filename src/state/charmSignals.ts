@@ -99,6 +99,22 @@ export function subscribeCharmEvents(listener: (kind: CharmEventKind) => void): 
   return () => { charmListeners.delete(listener) }
 }
 
+// ---- Commands that ended (OSC 133 D marks, see src/lib/osc133.ts). ----
+// One call per finished command; nothing on the output hot path.
+
+export interface CommandEndEvent { paneId: string; exitCode: number | null; durationMs: number; at: number }
+const commandListeners = new Set<(event: CommandEndEvent) => void>()
+
+export function noteCommandEnd(paneId: string, exitCode: number | null, durationMs: number, at: number = Date.now()): void {
+  const event = { paneId, exitCode, durationMs, at }
+  commandListeners.forEach(listener => listener(event))
+}
+
+export function subscribeCommandEnds(listener: (event: CommandEndEvent) => void): () => void {
+  commandListeners.add(listener)
+  return () => { commandListeners.delete(listener) }
+}
+
 export function forgetPane(paneId: string): void {
   outputByPane.delete(paneId)
   lastEventByPane.delete(paneId)
@@ -107,7 +123,7 @@ export function forgetPane(paneId: string): void {
 export function __resetCharmSignalsForTest(): void {
   lastOutputAt = 0; lastInputAt = 0; windowStart = 0; windowCount = 0; previousCount = 0; lastPulseAt = 0
   outputByPane.clear(); lastEventByPane.clear(); pulseListeners.clear(); eventListeners.clear()
-  burstStart = 0; burstCount = 0; burstFiredAt = -Infinity; charmListeners.clear()
+  burstStart = 0; burstCount = 0; burstFiredAt = -Infinity; charmListeners.clear(); commandListeners.clear()
 }
 
 if (typeof window !== 'undefined') {
