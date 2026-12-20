@@ -129,6 +129,8 @@ test('view themes stay independent across switching and reload', async ({ page }
   await page.keyboard.press('Meta+,')
   await page.getByLabel('Search settings', { exact: true }).fill('scrollback')
   await page.getByLabel('Settings categories').getByRole('button', { name: 'Terminal', exact: true }).click()
+  // 0.2.7: switching sections keeps the search; clear it to see every Terminal row.
+  await page.getByRole('button', { name: 'Clear settings search', exact: true }).click()
   await page.getByLabel('Cursor shape', { exact: true }).selectOption('bar')
   await page.getByLabel('Blink cursor', { exact: true }).uncheck()
   await page.getByLabel('Scrollback lines', { exact: false }).fill('5000')

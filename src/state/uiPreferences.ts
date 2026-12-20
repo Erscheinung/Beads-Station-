@@ -42,3 +42,6 @@ export function setBeadsView(view: BeadsView) {
 }
 export function toggleSidebarPreference() { setUiPreferences({ sidebarCollapsed: !state.sidebarCollapsed }) }
 export function resetUiPreferences() { state = { ...DEFAULTS }; emit() }
+
+/** Defaults, for "changed from default" marks in Settings (0.2.7). */
+export const DEFAULT_UI_PREFERENCES: Readonly<UiPreferences> = DEFAULTS

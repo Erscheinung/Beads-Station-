@@ -109,3 +109,6 @@ export function resetNotificationPreferences(): void {
     },
   })
 }
+
+/** Defaults, for "changed from default" marks in Settings (0.2.7). */
+export const DEFAULT_NOTIFICATION_PREFERENCES: Readonly<NotificationPreferences> = DEFAULTS

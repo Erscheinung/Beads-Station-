@@ -91,6 +91,36 @@ export function handoffToDraft(input: { workspaceName: string; provider: string;
   return withDefaults(`Handoff: ${input.workspaceName} (${input.provider})`, body)
 }
 
+const BEAD_IN_TEXT = /\b[A-Z][A-Za-z0-9_]*-[a-z0-9]{2,}(?:\.[a-z0-9]+)*\b/g
+const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' }
+
+/**
+ * 0.2.7: an agent session that just ended, as a task draft. Built only from
+ * the CLI's own transcript (no model is asked): the opening prompt is the
+ * title, the last reply and the files it touched are the body, and any bd ids
+ * mentioned are listed. Always opened for editing; never sent by itself.
+ */
+export function sessionToDraft(input: {
+  provider: string
+  workspaceName: string
+  turns: readonly { role: 'user' | 'assistant'; blocks: readonly { kind: string; text?: string }[]; files?: readonly string[] }[]
+}): TodoistDraft {
+  const textOf = (turn: (typeof input.turns)[number]) => turn.blocks.filter(block => block.kind === 'text').map(block => block.text ?? '').join('\n').trim()
+  const firstPrompt = input.turns.find(turn => turn.role === 'user' && textOf(turn))
+  const lastReply = [...input.turns].reverse().find(turn => turn.role === 'assistant' && textOf(turn))
+  const files = [...new Set(input.turns.flatMap(turn => turn.files ?? []))]
+  const beads = [...new Set(input.turns.flatMap(turn => textOf(turn).match(BEAD_IN_TEXT) ?? []))].slice(0, 12)
+  const provider = PROVIDER_NAMES[input.provider] ?? input.provider
+  const opening = firstPrompt ? textOf(firstPrompt).split('\n')[0].slice(0, 90) : 'session'
+  const parts = [
+    lastReply ? `Where it ended:\n${textOf(lastReply).slice(0, 1500)}` : '',
+    files.length ? `Files touched:\n${files.slice(0, 20).map(file => `- ${file}`).join('\n')}${files.length > 20 ? `\n- and ${files.length - 20} more` : ''}` : '',
+    beads.length ? `bd: ${beads.join(', ')}` : '',
+    `${provider} session in ${input.workspaceName}`,
+  ]
+  return withDefaults(`Follow up: ${opening}`, parts.filter(Boolean).join('\n\n'))
+}
+
 /** The page may show the Todoist actions only when the user turned the feature on. */
 export function canOfferTodoist(prefs: Pick<TodoistPreferences, 'enabled'> = state): boolean { return prefs.enabled }
 

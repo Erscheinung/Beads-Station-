@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { SHELL_SNIPPETS } from '../lib/osc133'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { changedSettingTitles, rowTitle } from './settingsChanged'
 import { createPortal } from 'react-dom'
 import { closeSettings, consumeSettingsSection, useSettingsOpen } from '../state/settings'
 import { ensureSystemNotificationPermission } from '../lib/systemNotifications'
@@ -202,6 +203,16 @@ export function SettingsPanel() {
     if (open) { setThemeView(getSkin()); dialog.current?.showModal(); return () => { dialog.current?.close() } }
   }, [open])
   const matchedSections = useMemo(() => matchingSections(settingsSearch), [settingsSearch])
+  // 0.2.7: a dot on rows changed from their default, and "Show changed only".
+  const [changedOnly, setChangedOnly] = useState(false)
+  const changedTitles = useMemo(() => changedSettingTitles({ terminal: appearance, charm: charmPrefs, notifications: notificationPrefs, session, ui }), [appearance, charmPrefs, notificationPrefs, session, ui])
+  const mainRef = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    mainRef.current?.querySelectorAll('.bs-settings__row').forEach(row => {
+      if (changedTitles.has(rowTitle(row))) row.setAttribute('data-changed', 'true')
+      else row.removeAttribute('data-changed')
+    })
+  })
   const showRow = (text: string) => rowMatchesQuery(section, settingsSearch, text)
   const resetCurrentSection = () => {
     switch (section) {
@@ -255,10 +266,12 @@ export function SettingsPanel() {
         {settingsSearch && matchedSections.length === 0 && <span role="status">No matching settings</span>}
         <p>Beads Station<br /><span>Preferences save automatically</span></p>
       </nav>
-      <main>
+      <main ref={mainRef} className={changedOnly ? 'bs-settings--changed-only' : undefined}>
         <header>
           <h3>{section}</h3>
           <div className="bs-settings__header-actions">
+            <button type="button" className="bs-settings__changed-toggle" aria-pressed={changedOnly} data-testid="settings-changed-only" onClick={() => setChangedOnly(value => !value)}
+              title="Only rows you changed from the default (marked with a dot)">Changed only ({changedTitles.size})</button>
             {RESETTABLE_SECTIONS.has(section) && (
               <button type="button" className="bs-settings__reset-btn" data-testid="settings-reset-section" onClick={resetCurrentSection}>
                 Reset this section

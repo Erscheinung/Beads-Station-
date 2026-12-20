@@ -296,6 +296,11 @@ function route(cmd: string, args: Record<string, unknown> | undefined): unknown 
       const dir = String(args?.path ?? '').replace(/[^/]*$/, '')
       return ['a-before.png', 'demo.png', 'z-after.png'].map(name => dir + name)
     }
+    // 0.2.7: History shows one commit made during any conversation.
+    case 'conversation_commits':
+      return [{ hash: 'abcdef0123456789abcdef0123456789abcdef01', short: 'abcdef0', atMs: Number(args?.toMs ?? 0) - 1000, subject: 'Tighten the header spacing' }]
+    case 'conversation_commit_diff':
+      return 'diff --git a/src/header.css b/src/header.css\n--- a/src/header.css\n+++ b/src/header.css\n@@ -1 +1 @@\n-gap: 12px\n+gap: 8px'
     case 'media_head_version': {
       const path = String(args?.path ?? '')
       if (!/demo\.png$/.test(path)) return null

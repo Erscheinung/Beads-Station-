@@ -86,3 +86,8 @@
 .bs-settings__snippet { flex-basis: 100%; margin-top: 6px; font-size: 12px; }
 .bs-settings__snippet summary { cursor: pointer; color: var(--bs-fg-muted, #888); }
 .bs-settings__snippet pre { margin: 6px 0 4px; padding: 8px; border-radius: 6px; overflow-x: auto; background: var(--bs-bg-dark, #16161e); font-size: 11px; white-space: pre; user-select: text; }
+
+/* 0.2.7: rows changed from the default get a dot; "Changed only" hides the rest. */
+.bs-settings__row[data-changed] > span:first-child::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 6px 1px -12px; border-radius: 50%; background: var(--bs-orange, #ff9e64); vertical-align: middle; }
+.bs-settings--changed-only .bs-settings__row:not([data-changed]), .bs-settings--changed-only .bs-settings__intro, .bs-settings--changed-only .bs-settings__note { display: none; }
+.bs-settings__changed-toggle[aria-pressed='true'] { border-color: var(--bs-orange, #ff9e64); }

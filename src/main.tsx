@@ -32,6 +32,8 @@ async function mount() {
   );
   // Ordinary <a href> links in rendered markdown open in the system browser, never inside the app.
   void import("./lib/openExternal").then(m => m.installExternalLinkInterceptor()).catch(() => {});
+  // 0.2.7: an agent session that ends offers a Todoist draft (only when Todoist is on; never sent without a click).
+  void import("./lib/sessionEndHandoff").then(m => m.installSessionEndHandoff()).catch(() => {});
   // Where the agent hook settings live; needed before the first resume command is shown.
   void import("./state/agentHooks").then(m => m.loadAgentHooks()).catch(() => {});
   // Native file drops need the Tauri webview; the browser harness has none.

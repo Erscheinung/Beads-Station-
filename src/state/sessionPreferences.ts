@@ -242,3 +242,6 @@ export function claudeStartSession(bridge: string): { sessionId: string; resume:
   const sessionId = observedClaudeSession(bridge)
   return { sessionId: sessionId ?? '', resume: sessionId !== null }
 }
+
+/** Defaults, for "changed from default" marks in Settings (0.2.7). */
+export const DEFAULT_SESSION_PREFERENCES: Readonly<SessionPreferences> = DEFAULTS

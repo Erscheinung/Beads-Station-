@@ -10,6 +10,7 @@ import { ChatThread, TurnView } from './ConversationView'
 import { cleanTitle, windowTurns } from './chatModel'
 import { ConversationSearch, useConversationFind } from './ConversationSearch'
 import { addShelfItem } from './shelf'
+import { ConversationChanges } from './ConversationChanges'
 import { openInEditor } from '../../lib/openInEditor'
 import { openDesignerView } from '../../state/designerNav'
 import { canFork, forkSession } from '../../lib/forkSession'
@@ -165,6 +166,7 @@ export function HistoryView({ project, sessionRunning, onResume, onGoToSession, 
             <p style={styles.meta} data-testid="history-usage">{PROVIDER_LABEL[selected.provider]} · {transcript ? usageLine(transcript.usage) : 'Loading…'}
               {transcript && lastTurnLabel(transcript.turns, modifiedMs, now) && <span data-testid="history-last-turn"> · {lastTurnLabel(transcript.turns, modifiedMs, now)}</span>}
               {running && <span data-testid="history-running" style={styles.running}><span className="bs-pulse-dot" style={styles.runningDot} aria-hidden />running</span>}</p>
+            <ConversationChanges workspacePath={project.path} summary={selected} />
           </div>
           <div style={styles.actions}>
             {(selected.provider === 'claude' || selected.provider === 'codex') && <LinkToTicket workspaceId={project.id} provider={selected.provider} sessionId={selected.id} />}

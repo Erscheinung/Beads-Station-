@@ -76,3 +76,13 @@ test('Session changed files can be filtered and show what is new since the last 
   await expect(spill.getByText('docs/images/shot.png')).toHaveCount(0)
   await expect(spill.getByText('notes.md')).toBeVisible()
 })
+
+test('History shows what a conversation changed and opens a commit diff', async ({ page }) => {
+  await designer(page)
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const chip = page.getByTestId('history-changes').getByRole('button').first()
+  await expect(chip).toHaveText(/1 commit/)
+  await chip.click()
+  await page.getByRole('button', { name: /abcdef0 Tighten the header spacing/ }).click()
+  await expect(page.getByTestId('history-changes')).toContainText('gap: 8px')
+})

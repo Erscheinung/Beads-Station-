@@ -18,6 +18,7 @@
 // getSnapshot MUST be cached (return a stable ref, rebuild only on mutation).
 // The R3.5 render-loop was an uncached getSnapshot; do not repeat it.
 
+import { noteAgentSessionEnded } from './agentSessionEnds'
 import { useSyncExternalStore } from 'react'
 import { noteLayoutEvent } from './charmSignals'
 import { isOpenableWebUrl } from '../lib/terminalLinks'
@@ -803,6 +804,10 @@ export function setPaneAgentCli(paneId: string, agentCli: AgentCli | null): void
     if (!tab) return source
     const leaf = findLeaf(tab.root, paneId)!
     if ((leaf.agentCli ?? null) === agentCli) return source
+    // 0.2.7: the agent left the foreground; whoever cares (the Todoist offer) hears once.
+    if (leaf.agentCli && agentCli === null && !leaf.restored) {
+      noteAgentSessionEnded({ paneId, cli: leaf.agentCli, sessionId: leaf.agentSessionId ?? null, cwd: leaf.cwd, reason: 'exited' })
+    }
     return replaceTab(source, tab.id, {
       ...tab,
       // A session id belongs to the CLI that reported it.
@@ -1265,6 +1270,7 @@ export function openHeadlessSplitBeside(parentPaneId: string, runId: string, pro
 export function closePaneById(paneId: string): void {
   const tab = state.tabs.find(candidate => findLeaf(candidate.root, paneId))
   if (!tab) return
+  noteClosingAgent(findLeaf(tab.root, paneId))
   if (_zoomed === paneId) toggleZoom()
   const newRoot = removeLeaf(tab.root, paneId)
   if (!newRoot) return
@@ -1287,8 +1293,14 @@ export function describeActivePane(): { paneId: string; summary: string } {
   return { paneId: leaf.paneId, summary: `Shell in ${folder}` }
 }
 
+/** A pane closed while its agent CLI still ran: that session ended too. */
+function noteClosingAgent(leaf: Leaf | null | undefined): void {
+  if (leaf?.agentCli && !leaf.restored) noteAgentSessionEnded({ paneId: leaf.paneId, cli: leaf.agentCli, sessionId: leaf.agentSessionId ?? null, cwd: leaf.cwd, reason: 'closed' })
+}
+
 /** Close the active pane. If it's the last pane in the tab, close the tab. */
 export function closeActivePane(): { killPtyId: number | null; killBridgeId: string | null } {
+  noteClosingAgent(findLeaf(activeTab(state).root, activeTab(state).activePaneId))
   const tab = activeTab(state)
   const leaf = findLeaf(tab.root, tab.activePaneId)
   const disposal = new CustomEvent('terminal:dispose', { cancelable: true, detail: { paneId: leaf?.paneId } })

@@ -247,3 +247,9 @@
 .du-session-filter { display: flex; gap: 6px; align-items: center; margin: 0 0 8px; }
 .du-session-filter input { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--bs-border); background: var(--bs-bg); color: var(--bs-fg); font: inherit; font-size: 12px; }
 .du-new-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--bs-orange, #ff9e64); vertical-align: middle; }
+
+/* 0.2.7: what a History conversation changed. */
+.du-conv-changes { margin-top: 4px; }
+.du-conv-changes__list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; max-height: 40vh; overflow: auto; }
+.du-conv-changes__list code { color: var(--bs-yellow); }
+.du-conv-changes__snap { color: var(--bs-fg-muted); }

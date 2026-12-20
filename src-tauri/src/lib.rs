@@ -33,6 +33,7 @@ mod headless_agents;
 mod pinned;
 mod herdr_bridge;
 mod menu;
+mod conversation_changes;
 mod media_peek;
 mod meter;
 mod projects;
@@ -308,6 +309,8 @@ pub fn run() {
             media_peek::media_peek_allow,
             media_peek::media_open,
             media_peek::media_siblings,
+            conversation_changes::conversation_commits,
+            conversation_changes::conversation_commit_diff,
             media_peek::media_head_version,
             browser_view::browser_view_open,
             browser_view::browser_view_bounds,
