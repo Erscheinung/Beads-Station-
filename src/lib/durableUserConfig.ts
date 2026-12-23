@@ -43,6 +43,7 @@ const DURABLE_EXACT_KEYS = new Set([
   'beads-station.ticket-links.v1',
   'beads-station.designer-right-rail.v1',
   'beads-station.todoist-preferences',
+  'beads-station.local-qwen-preferences',
 ])
 
 // Pinned items per workspace (bs.shelf.<workspace id>): references and text the user pinned, kept across updates.

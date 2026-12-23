@@ -145,6 +145,27 @@
 .bs-topbar__launcher--claude .bs-topbar__glyph { color: var(--bs-orange); }
 .bs-topbar__launcher--codex .bs-topbar__glyph { color: var(--bs-green); }
 .bs-topbar__launcher--gemini .bs-topbar__glyph { color: var(--bs-blue); }
+.bs-topbar__launcher--qwen {
+  --qwen-launcher-accent: var(--bs-cyan, var(--bs-blue));
+  color: var(--bs-fg-muted);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.bs-topbar__launcher--qwen .bs-topbar__glyph { color: var(--qwen-launcher-accent); }
+.bs-toolbar .bs-topbar__launcher--qwen:hover {
+  background: color-mix(in srgb, var(--qwen-launcher-accent) 11%, var(--bs-bg));
+  border-color: color-mix(in srgb, var(--qwen-launcher-accent) 42%, var(--bs-border));
+  color: var(--bs-fg);
+}
+.bs-toolbar .bs-topbar__launcher--qwen:active { background: color-mix(in srgb, var(--qwen-launcher-accent) 24%, var(--bs-bg)); }
+.bs-toolbar .bs-topbar__launcher--qwen:focus-visible { outline: 2px solid var(--qwen-launcher-accent); outline-offset: 2px; }
+.bs-toolbar .bs-topbar__launcher--qwen[aria-pressed="true"],
+.bs-toolbar .bs-topbar__launcher--qwen.bs-topbar__launcher--active {
+  background: color-mix(in srgb, var(--qwen-launcher-accent) 18%, var(--bs-bg-elev));
+  border-color: color-mix(in srgb, var(--qwen-launcher-accent) 52%, var(--bs-border));
+  color: var(--bs-fg);
+  box-shadow: inset 0 -2px 0 var(--qwen-launcher-accent);
+}
+:root[data-bs-look="paper"] .bs-designer .bs-topbar__launcher--qwen { --qwen-launcher-accent: var(--bs-orange); }
 .bs-toolbar .bs-topbar__icon { display: inline-flex; align-items: center; gap: 4px; border-color: transparent; background: transparent; padding: 4px 6px; flex-shrink: 0; }
 .bs-toolbar .bs-topbar__icon:hover { background: var(--bs-bg); border-color: var(--bs-border); }
 .bs-topbar .codicon { font-size: 14px; }

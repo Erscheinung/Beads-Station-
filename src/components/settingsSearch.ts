@@ -9,6 +9,7 @@ export const SETTINGS_SECTIONS = [
   'Keyboard shortcuts',
   'Sessions',
   'Todoist',
+  'Local Qwen (KC AI)',
   'Recipes',
   'About',
 ] as const
@@ -23,7 +24,7 @@ export interface SettingsGroup {
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   { label: 'Workspace', sections: ['General', 'Appearance', 'Terminal'] },
   { label: 'Behavior', sections: ['Notifications', 'Charm', 'Keyboard shortcuts'] },
-  { label: 'Agents & Tools', sections: ['Sessions', 'Todoist', 'Recipes'] },
+  { label: 'Agents & Tools', sections: ['Sessions', 'Todoist', 'Local Qwen (KC AI)', 'Recipes'] },
   { label: 'App', sections: ['About'] },
 ]
 
@@ -36,6 +37,7 @@ export const SECTION_KEYWORDS: Record<SettingsSection, string> = {
   'Keyboard shortcuts': 'commands bindings keys reset terminal pane focus switch resize fullscreen arrow tiling leader',
   Sessions: 'handoff note budget limit context percent prompt journal history crash lost backup obsidian vault notes pinned claude codex gemini provider chat resume agents confirm confirmation destructive close launch command flags yolo skip permissions worktree browser editor nvim headless auto continue',
   Todoist: 'todoist task handoff send token api key keychain project section priority integration',
+  'Local Qwen (KC AI)': 'qwen kc ai local model loopback localhost 127.0.0.1 server url embed dock panel designer tab placement',
   Recipes: 'recording replay interaction recipe steps binding import export undo',
   About: 'version release build beads station update download check crash log',
 }
@@ -49,6 +51,7 @@ export const RESETTABLE_SECTIONS: ReadonlySet<SettingsSection> = new Set([
   'Charm',
   'Keyboard shortcuts',
   'Sessions',
+  'Local Qwen (KC AI)',
 ])
 
 export function sectionMatchesQuery(section: SettingsSection, rawQuery: string): boolean {

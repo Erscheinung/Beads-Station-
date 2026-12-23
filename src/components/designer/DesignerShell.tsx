@@ -28,6 +28,9 @@ import { approveArtifact, captureArtifact, requestArtifactChanges, useArtifactRe
 import { TopBar } from '../TopBar'
 import { ProviderMarkPath, type ProviderMarkId } from '../ProviderMark'
 import { designerViewInfo, openDesignerView, setDesignerView, useDesignerView, type DesignerView } from '../../state/designerNav'
+import { showLocalQwenDesignerTab, useLocalQwenPreferences } from '../../state/localQwen'
+import { useUiCustomization } from '../../state/uiCustomization'
+import { LocalQwenEmbed } from '../LocalQwenEmbed'
 import { dispatchSemanticCommand } from '../../state/recipeIntegration'
 import { abbreviatePath } from '../../lib/abbreviatePath'
 import { SessionView, requestSessionStart, sessionIsRunning, sessionTicket } from './SessionView'
@@ -103,6 +106,12 @@ export function DesignerShell() {
   const { projects, activeId, loaded, error: projectsError } = useProjects()
   const activeProject = projects.find(p => p.id === activeId) ?? projects[0] ?? null
   const activeRepoPath = activeProject?.path ?? ''
+
+  // The Local Qwen tab exists only while that integration is on and placed in the Designer.
+  const localQwenTab = showLocalQwenDesignerTab(useLocalQwenPreferences())
+  useEffect(() => {
+    if (nav === 'qwen' && !localQwenTab) setNav('requests')
+  }, [nav, localQwenTab, setNav])
 
   // One shared reader for gates (src/state/attention.ts): the Terminal top bar and Cmd+K show the same list.
   const gates = useActiveGates(activeRepoPath)
@@ -336,6 +345,15 @@ function CenterView({ nav, selectedIssue, onSelectIssue, sessionIssue, onSession
 }) {
   const { projects, activeId } = useProjects()
   const project = projects.find(p => p.id === activeId) ?? projects[0] ?? null
+  const localQwenPrefs = useLocalQwenPreferences()
+  const customization = useUiCustomization()
+  if (nav === 'qwen') {
+    // Turned off while showing: fall back to the board until the effect above moves the nav.
+    if (!showLocalQwenDesignerTab(localQwenPrefs)) return <div id="du-bead-graph" style={styles.graphSlot}><RequestBrowser onSelect={onSelectIssue} /></div>
+    return <div className="bs-qwen-tab-host" style={{ ...styles.graphSlot, display: 'flex', minWidth: 0, overflow: 'hidden' }} data-testid="designer-local-qwen">
+      <LocalQwenEmbed mode="tab" initialView="overview" repoPath={project?.path ?? ''} look={customization.designerLook} />
+    </div>
+  }
   if (nav === 'session') {
     return project
       ? <SessionView key={project.id} project={project} issue={sessionIssue} onClearIssue={() => onSessionIssue(null)} />

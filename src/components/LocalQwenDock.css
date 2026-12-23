@@ -1,0 +1,166 @@
+/* Local Qwen (KC AI) floating dock: bottom-right above the statusline, the same
+   card language as the headless watcher (.bs-hw-card--floating). Sits under the
+   headless floater (z 40) and every modal (z 50+), and never covers the whole
+   terminal, so the shell stays usable while it is open. */
+
+.bs-qwen-dock {
+  --qwen-accent: var(--bs-cyan, var(--bs-blue));
+  position: fixed;
+  right: 16px;
+  bottom: calc(22px + 12px);
+  z-index: 39;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 32px));
+  height: min(560px, calc(100dvh - 112px));
+  min-height: 220px;
+  max-height: calc(100dvh - 46px);
+  background: var(--bs-bg);
+  color: var(--bs-fg);
+  border: 1px solid var(--bs-border);
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), 0 0 0 1px color-mix(in srgb, var(--bs-fg) 8%, transparent);
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.bs-qwen-dock__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+  padding: 6px 8px 6px 10px;
+  background: var(--bs-bg-elev);
+  border-bottom: 1px solid var(--bs-border);
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--qwen-accent) 70%, transparent);
+}
+
+.bs-qwen-dock__identity,
+.bs-qwen-dock__actions { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-shrink: 0; }
+.bs-qwen-dock__mark { flex-shrink: 0; color: var(--qwen-accent); }
+.bs-qwen-dock__title { font-weight: 600; white-space: nowrap; }
+
+.bs-qwen-dock__badge {
+  flex-shrink: 0;
+  padding: 0 6px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--qwen-accent);
+  background: color-mix(in srgb, var(--qwen-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--qwen-accent) 35%, transparent);
+}
+
+.bs-qwen-dock__repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: min(42%, 260px);
+  padding: 0 8px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1px solid var(--bs-border);
+  color: var(--bs-fg-muted);
+  font-family: var(--bs-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.bs-qwen-dock__repo-name,
+.bs-qwen-dock__repo-branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bs-qwen-dock__repo-name { flex: 1 1 auto; }
+.bs-qwen-dock__repo-branch { flex: 0 1 45%; }
+.bs-qwen-dock__repo-sep { flex: 0 0 auto; color: var(--bs-fg-faint); }
+
+.bs-qwen-dock__dirty { flex-shrink: 0; color: var(--bs-orange); font-size: 9px; }
+.bs-qwen-dock__spacer { flex: 1; min-width: 0; }
+
+.bs-qwen-dock__btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--bs-fg-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.bs-qwen-dock__btn:hover { background: color-mix(in srgb, var(--qwen-accent) 10%, var(--bs-bg)); color: var(--bs-fg); border-color: color-mix(in srgb, var(--qwen-accent) 42%, var(--bs-border)); }
+.bs-qwen-dock__btn:active { background: color-mix(in srgb, var(--qwen-accent) 20%, var(--bs-bg)); }
+.bs-qwen-dock__btn:focus-visible { outline: 2px solid var(--qwen-accent); outline-offset: 1px; }
+.bs-qwen-dock__btn--icon { width: 22px; padding: 0; justify-content: center; }
+
+.bs-qwen-dock__body { flex: 1; min-height: 0; display: flex; background: var(--bs-bg); }
+
+/* Shared by the dock and the Designer tab. */
+.bs-qwen-embed { --qwen-accent: var(--bs-cyan, var(--bs-blue)); flex: 1; width: 100%; height: 100%; min-height: 0; min-width: 0; border: 0; outline: none; display: block; background: var(--bs-bg); }
+.bs-qwen-embed--error {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 24px clamp(16px, 6vw, 48px);
+  color: var(--bs-fg-muted);
+  text-align: center;
+}
+.bs-qwen-embed--error__mark { color: var(--qwen-accent); margin-bottom: 2px; }
+.bs-qwen-embed--error__copy { display: grid; gap: 5px; max-width: 52ch; }
+.bs-qwen-embed--error strong { color: var(--bs-fg); font-size: 13px; }
+.bs-qwen-embed--error span { overflow-wrap: anywhere; }
+
+/* The Designer center column is a flex child of a three-column grid. Keep the
+   frame itself borderless and clipped so a wide KC AI page cannot create a
+   second scrollbar or a hairline around the existing center panel. */
+.bs-qwen-tab-host { min-width: 0; min-height: 0; overflow: hidden; background: var(--bs-bg); }
+.bs-qwen-tab-host .bs-qwen-embed--tab { border: 0; }
+:root[data-bs-look='paper'] .bs-designer .bs-qwen-embed { --qwen-accent: var(--bs-orange); }
+
+/* Local Qwen settings use the same row rhythm as the other settings, but the
+   URL control gets a predictable width and an inline error at small sizes. */
+.bs-qwen-settings__label { min-width: 0; flex: 1 1 260px; }
+.bs-qwen-settings__url { width: min(100%, 320px); min-width: min(220px, 100%); font-family: var(--bs-font-mono, ui-monospace, monospace) !important; }
+.bs-qwen-settings__url[aria-invalid='true'] { border-color: color-mix(in srgb, var(--bs-red) 65%, var(--bs-border)); }
+.bs-qwen-settings__error { flex-basis: 100%; margin: -4px 0 0; color: var(--bs-red); }
+
+/* While a split or tab is dragged the iframe would swallow pointer events (see pointerDrag.ts). */
+.bs-dragging .bs-qwen-embed { pointer-events: none; }
+
+@media (max-width: 720px) {
+  .bs-qwen-dock { right: 8px; left: 8px; width: auto; }
+  .bs-qwen-dock__head { flex-wrap: wrap; row-gap: 6px; }
+  .bs-qwen-dock__repo { order: 3; flex: 1 1 100%; max-width: none; }
+  .bs-qwen-dock__spacer { display: none; }
+  .bs-qwen-dock__actions { margin-left: auto; }
+  .bs-qwen-settings__url { flex: 1 1 220px; width: 100%; }
+}
+
+@media (max-height: 520px) {
+  .bs-qwen-dock { height: calc(100dvh - 46px); min-height: 160px; }
+  .bs-qwen-dock__head { padding-block: 5px; }
+}
+
+@media (max-width: 480px) {
+  .bs-qwen-dock { bottom: calc(22px + 8px); }
+  .bs-qwen-dock__head { padding-inline: 7px; gap: 6px; }
+  .bs-qwen-dock__identity,
+  .bs-qwen-dock__actions { gap: 5px; }
+  .bs-qwen-dock__btn--designer,
+  .bs-qwen-dock__btn--hide { width: 26px; padding-inline: 0; justify-content: center; }
+  .bs-qwen-dock__btn--designer::before { content: '↗'; font-size: 14px; line-height: 1; }
+  .bs-qwen-dock__btn--hide::before { content: '−'; font-size: 15px; line-height: 1; }
+  .bs-qwen-dock__btn-label { display: none; }
+  .bs-qwen-dock__repo { font-size: 10px; }
+}

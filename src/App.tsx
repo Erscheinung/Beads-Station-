@@ -34,6 +34,7 @@ import { dispatchSemanticCommand, getRecipeRuntimeContext, setRecipeRuntimeConte
 import { requestDestructiveAction } from './state/destructiveActions'
 import { DestructiveActionGuard } from './components/DestructiveActionGuard'
 import { MediaPeek } from './components/MediaPeek'
+import { LocalQwenDock } from './components/LocalQwenDock'
 import { HeadlessCornerStack, HeadlessWatcherDock } from './components/HeadlessAgentView'
 import { persistDurableUserConfigKey } from './lib/durableUserConfig'
 import { installCopyOnSelect } from './lib/copyOnSelect'
@@ -721,6 +722,7 @@ export default function App() {
         <HeadlessWatcherDock />
       </div>
       <WhichKey />
+      <LocalQwenDock repoPath={active.path} />
       <IssueDetail repoPath={active.path} />
       <CommandPalette repoPath={active.path} />
       <DestructiveActionGuard /><MediaPeek />
