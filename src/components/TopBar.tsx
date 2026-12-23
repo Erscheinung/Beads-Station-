@@ -9,7 +9,8 @@ import { NeedsYouChip } from './NeedsYouChip'
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ProviderMarkPath } from './ProviderMark'
-import { DESIGNER_VIEWS, getDesignerView, openDesignerView, useDesignerView } from '../state/designerNav'
+import { getDesignerView, openDesignerView, useDesignerView, visibleDesignerViews } from '../state/designerNav'
+import { setLocalQwenDockOpen, showLocalQwenDesignerTab, showLocalQwenShortcut, toggleLocalQwenDock, useLocalQwenDockOpen, useLocalQwenPreferences } from '../state/localQwen'
 import { setSkin, type Skin } from '../state/skin'
 import { LAUNCHERS, agentLaunchCommand, useSessionPreferences, type LauncherId } from '../state/sessionPreferences'
 import { agentStartCommand, geminiStartCommand } from '../state/agentHooks'
@@ -109,6 +110,16 @@ export function TopBar({ skin, context, status, launchers }: {
   const hint = (id: string) => bindings[id] ? ` (${shortcutLabel(bindings[id])})` : ''
   const [menu, setMenu] = useState<{ id: LauncherId; x: number; y: number } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
+  const localQwenPrefs = useLocalQwenPreferences()
+  const qwenDockOpen = useLocalQwenDockOpen()
+  const designerViews = visibleDesignerViews(showLocalQwenDesignerTab(localQwenPrefs))
+  // Local Qwen: the dock in the Terminal, its own tab in the Designer when that placement is on.
+  const onLocalQwen = () => {
+    if (skin === 'terminal') { toggleLocalQwenDock(); return }
+    if (showLocalQwenDesignerTab(localQwenPrefs)) { openDesignerView('qwen'); return }
+    setSkin('terminal')
+    setLocalQwenDockOpen(true)
+  }
 
   return <header className="bs-toolbar bs-topbar bs-app-chrome" data-skin={skin}>
     <span className="bs-topbar__mark" title="Beads Station" aria-hidden />
@@ -118,8 +129,8 @@ export function TopBar({ skin, context, status, launchers }: {
       </button>
       <span className="bs-topbar__sep" aria-hidden />
       <button className="bs-topbar__place bs-topbar__place--group" aria-pressed={skin === 'designer'} onClick={() => openDesignerView(getDesignerView())} title={`Designer: back to the view you last used${hint('toggleSkin')}`}>Designer</button>
-      {DESIGNER_VIEWS.map((item, index) => {
-        const prev = index > 0 ? DESIGNER_VIEWS[index - 1] : null
+      {designerViews.map((item, index) => {
+        const prev = index > 0 ? designerViews[index - 1] : null
         const divider = prev && prev.group !== item.group
         return <span key={item.id} className="bs-topbar__view-slot">
           {divider && <span className="bs-topbar__cluster-sep" aria-hidden />}
@@ -149,6 +160,13 @@ export function TopBar({ skin, context, status, launchers }: {
           onContextMenu={event => { event.preventDefault(); setMenu({ id, x: Math.min(event.clientX, window.innerWidth - 240), y: event.clientY + 6 }) }}
         ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id={id} /></svg><span className="bs-topbar__launcher-name" aria-hidden>{label}</span></button>
       })}
+      {showLocalQwenShortcut(localQwenPrefs) && <button
+        className={`bs-topbar__launcher bs-topbar__launcher--qwen${skin === 'terminal' && qwenDockOpen ? ' bs-topbar__launcher--active' : ''}`}
+        aria-label="Toggle Local Qwen (KC AI)"
+        aria-pressed={skin === 'terminal' ? qwenDockOpen : view === 'qwen'}
+        title={`Local Qwen (KC AI) at ${localQwenPrefs.url}. Opens the page from your own server; starts nothing.`}
+        onClick={onLocalQwen}
+      ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id="qwen" /></svg><span className="bs-topbar__launcher-name" aria-hidden>Qwen</span></button>}
     </div>
     {skin === 'terminal' && <NeedsYouChip />}
     {status}

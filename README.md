@@ -11,15 +11,15 @@
 
 <p align="center">
   <a href="../../releases/latest"><b>Download</b></a> ·
-  <a href="docs/releases/v0.2.7.md">What is new in 0.2.7</a> ·
-  <a href="docs/roadmap-0.2/prompts/HANDS-ON-0.2.7.md">Hands-on checklist</a>
+  <a href="docs/releases/v0.2.8.md">What is new in 0.2.8</a> ·
+  <a href="docs/releases/v0.2.7.md">0.2.7 notes</a>
 </p>
 
 <p align="center">
   <img src="docs/images/releases/v0.2.6/developer-fahrenheit.png" width="880" alt="Ticket board above a terminal in the Fahrenheit theme">
 </p>
 
-> **Early preview, v0.2.7.** The terminal workspace is a usable daily driver on macOS. Everything in this release is covered by unit, Rust and Chromium browser tests; checks in the packaged app are listed in the hands-on checklist. Screenshots come from the browser test harness with a made-up sample project.
+> **Early preview, v0.2.8.** The terminal workspace is a usable daily driver on macOS. Everything in this release is covered by unit, Rust and Chromium browser tests. Screenshots come from the browser test harness with a made-up sample project.
 
 ## Why
 
@@ -30,6 +30,12 @@ You run Claude Code, Codex and Gemini in real terminals, next to Neovim, and you
 - **Knows what your agents are doing.** Waiting and finished rings, usage limits per split, headless child agents shown as they work.
 - **Your editor, untouched.** Real Neovim/LazyVim with your config; app shortcuts never steal editor keys.
 - **A Designer view** for requests, sessions, history and review, reading what the terminals already did.
+
+## New in 0.2.8
+
+- **Optional Local Qwen (KC AI) integration (off by default).** Enable under **Settings → Agents & Tools → Local Qwen (KC AI)** with a loopback-only URL (`http://127.0.0.1:3090`), choose placement (**Terminal TopBar shortcut**, **Designer tab**, or **Both**), and pick the default dock view (**Chat**, **Overview**, or **Jobs**).
+- **Terminal TopBar shortcut & floating dock.** Adds a 4th `Qwen` ring-and-tail icon beside Claude, Codex, and Gemini in the TopBar launcher pill, toggling a floating Local Qwen dock card (`mode=dock`) without starting any model or background process.
+- **Designer `Local Qwen` tab.** Embeds the modular KC AI workspace (`mode=tab`) in Designer view, syncing the active workspace folder and Paper/Standard look over an origin-restricted, read-only `postMessage` bridge.
 
 ## New in 0.2.7
 

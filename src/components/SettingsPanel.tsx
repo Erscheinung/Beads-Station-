@@ -23,6 +23,8 @@ import { providerAvailability, providerLabel, setInteractiveChatProvider, useInt
 import { resetUiCustomization, setUiCustomization, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP, useUiCustomization } from '../state/uiCustomization'
 import { RecipeSettings } from './RecipeSettings'
 import { TodoistSettings } from './TodoistSettings'
+import { LocalQwenSettings } from './LocalQwenSettings'
+import { resetLocalQwenPreferences } from '../state/localQwen'
 import appPackage from '../../package.json'
 import { resetCharmPreferences, setCharmPreferences, useCharmPreferences, SCENE_IDS, SCENE_LABEL, IDLE_MINUTES_RANGE, prefersReducedMotion, type IdleArea, type SceneId } from '../state/charmPreferences'
 import { resetNotificationPreferences, setNotificationPreferences, useNotificationPreferences, SOUND_NAMES, type SoundEvent, type SoundName } from '../state/notificationPreferences'
@@ -233,6 +235,7 @@ export function SettingsPanel() {
       case 'Charm': resetCharmPreferences(); break
       case 'Keyboard shortcuts': resetBindings(); setError(''); break
       case 'Sessions': resetSessionPreferences(); setInteractiveChatProvider('claude'); break
+      case 'Local Qwen (KC AI)': resetLocalQwenPreferences(); break
       default: return
     }
     setResetNotice(`${section} reset to defaults`)
@@ -482,6 +485,7 @@ export function SettingsPanel() {
           <p className="bs-settings__note">Opening a folder does not start an agent. A saved conversation is not proof of a running process; a session removed by Claude may no longer be resumable.</p>
         </>}
         {section === 'Todoist' && <TodoistSettings />}
+        {section === 'Local Qwen (KC AI)' && <LocalQwenSettings />}
         {section === 'Recipes' && <RecipeSettings />}
         {section === 'About' && <>
           <p className="bs-settings__intro">Beads Station is a terminal-first workspace for local development.</p>
