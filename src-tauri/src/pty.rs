@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 struct PtyHandle {
     master: Mutex<Box<dyn MasterPty + Send>>,
@@ -329,8 +329,12 @@ fn clear_statusline_cache_for_tty(tty: &str) {
 }
 
 /// Everything a pane's shell is given, wherever the PTY lives.
-pub(crate) fn configure_pane_command(cmd: &mut CommandBuilder, master: &dyn MasterPty, cmd_color: Option<&str>) {
+pub(crate) fn configure_pane_command(cmd: &mut CommandBuilder, master: &dyn MasterPty, cmd_color: Option<&str>, presence_file: Option<&str>) {
     configure_terminal_command(cmd);
+    // Claude on my phone (presence.rs): only while that setting is on.
+    if let Some(file) = presence_file {
+        cmd.env(crate::presence::PRESENCE_ENV, file);
+    }
     // Agent hooks run without a controlling terminal; this is how one
     // finds the pane it belongs to (see agent_hooks.rs).
     cmd.env("BEADS_STATION_PANE", "1");
@@ -369,7 +373,6 @@ fn default_shell_command() -> CommandBuilder {
 
 #[cfg(unix)]
 fn app_data_dir(window: &tauri::Window) -> Result<std::path::PathBuf, String> {
-    use tauri::Manager;
     window.app_handle().path().app_data_dir().map_err(|error| error.to_string())
 }
 
@@ -383,6 +386,7 @@ fn spawn_hosted(
     cols: u16,
     rows: u16,
     cmd_color: Option<&str>,
+    presence_file: Option<&str>,
     permit: tokio::sync::OwnedSemaphorePermit,
 ) -> Result<u32, String> {
     use serde_json::json;
@@ -418,7 +422,7 @@ fn spawn_hosted(
             .request(json!({ "op": "attach", "key": key }))
             .and_then(|_| client.request(json!({ "op": "resize", "key": key, "cols": cols.max(1), "rows": rows.max(1), "redraw": true })))
     } else {
-        client.request(json!({ "op": "spawn", "key": key, "cwd": cwd, "cols": cols.max(1), "rows": rows.max(1), "cmdColor": cmd_color }))
+        client.request(json!({ "op": "spawn", "key": key, "cwd": cwd, "cols": cols.max(1), "rows": rows.max(1), "cmdColor": cmd_color, "presenceFile": presence_file }))
     };
     if let Err(error) = started {
         client.forget(&key);
@@ -441,6 +445,8 @@ pub async fn pty_spawn(
     persist_key: Option<String>,
     // Additive: `#rrggbb` for typed commands (BS_CMD_COLOR); None leaves them uncoloured.
     cmd_color: Option<String>,
+    // Additive: Claude on my phone is on, so the shell learns the marker file.
+    phone_presence: Option<bool>,
 ) -> Result<u32, String> {
     if event_key.is_empty()
         || event_key.len() > 100
@@ -450,14 +456,18 @@ pub async fn pty_spawn(
     {
         return Err("Invalid terminal event key".into());
     }
+    let presence_file = (phone_presence == Some(true))
+        .then(|| crate::presence::pane_marker(window.app_handle()))
+        .flatten()
+        .map(|path| path.to_string_lossy().into_owned());
     #[allow(unused_mut)]
     let mut permit = crate::spawngov::terminal_permit()?;
     // A pane that asked to be kept goes to the terminal host. If the host
     // cannot be reached the pane still gets a shell, owned by this process.
     #[cfg(unix)]
     if let Some(key) = persist_key.filter(|key| !key.is_empty()) {
-        let (window, cwd, event_key, color) = (window.clone(), cwd.clone(), event_key.clone(), cmd_color.clone());
-        let attempt = tauri::async_runtime::spawn_blocking(move || spawn_hosted(window, key, &cwd, &event_key, cols, rows, color.as_deref(), permit))
+        let (window, cwd, event_key, color, presence) = (window.clone(), cwd.clone(), event_key.clone(), cmd_color.clone(), presence_file.clone());
+        let attempt = tauri::async_runtime::spawn_blocking(move || spawn_hosted(window, key, &cwd, &event_key, cols, rows, color.as_deref(), presence.as_deref(), permit))
             .await
             .map_err(|e| e.to_string())?;
         match attempt {
@@ -484,7 +494,7 @@ pub async fn pty_spawn(
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
         let mut cmd = default_shell_command();
         cmd.cwd(&cwd);
-        configure_pane_command(&mut cmd, pair.master.as_ref(), cmd_color.as_deref());
+        configure_pane_command(&mut cmd, pair.master.as_ref(), cmd_color.as_deref(), presence_file.as_deref());
         let child = pair
             .slave
             .spawn_command(cmd)

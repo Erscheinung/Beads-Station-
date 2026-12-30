@@ -36,9 +36,12 @@ mod menu;
 mod conversation_changes;
 mod media_peek;
 mod meter;
+mod presence;
 mod projects;
 mod pty;
 mod external_agents;
+mod reminders;
+mod remote_control;
 #[cfg(unix)]
 mod pty_host;
 mod sense;
@@ -151,6 +154,8 @@ pub fn run() {
                 let requests = app.state::<app_lifecycle::OpenRequests>();
                 app_lifecycle::queue_open_requests(app.handle(), &requests, folders);
             }
+            // A crash may have left the "at the Mac" file behind (presence.rs).
+            presence::remove_marker(app.handle());
             telemetry::start(app.handle().clone());
             // RV3.2 debug — open the Web Inspector on launch so bd invoke
             // returns can be watched live (release WKWebview is otherwise
@@ -323,6 +328,11 @@ pub fn run() {
             agent_hooks::agent_hooks_status,
             agent_hooks::agent_hooks_set_installed,
             command_probe::command_probe,
+            presence::presence_configure,
+            reminders::reminders_prepare,
+            reminders::reminders_create,
+            reminders::reminders_complete,
+            remote_control::remote_control_probe,
             artifacts::artifact_capture,
             artifacts::artifact_preview,
             artifacts::artifact_review,
@@ -346,6 +356,7 @@ pub fn run() {
                 app_lifecycle::request_close(app_handle, &state, "menu-quit");
             }
         }
+        tauri::RunEvent::Exit => presence::shutdown(app_handle),
         // Finder "Open With", a folder dropped on the Dock icon, or `open -a`.
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Opened { urls } => {

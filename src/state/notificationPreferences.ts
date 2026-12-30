@@ -51,10 +51,27 @@ export interface NotificationPreferences {
   dockBadge: boolean
   /** Also post to macOS Notification Center while the app is in the background. */
   systemNotifications: boolean
+  /** 0.2.9: Claude sessions the app starts get Remote Control, so the Claude phone app can push and approve. */
+  phoneClaude: boolean
+  /** Minutes without input before the user counts as away (presence.ts). */
+  phoneIdleMinutes: number
+  /** 0.2.9, experimental, macOS: a reminder in Apple Reminders for a pane that waits while the user is away. */
+  phoneReminders: boolean
+  /** How long a pane has to wait before it gets a reminder. */
+  phoneReminderDelaySeconds: number
 }
 
+export const PHONE_IDLE_MINUTES = { min: 1, max: 60 } as const
+export const PHONE_REMINDER_DELAYS: readonly number[] = [30, 60, 120, 300, 600]
+
 const STORAGE_KEY = 'beads-station.notification-preferences'
-const DEFAULTS: NotificationPreferences = { enabled: true, notifyOnQuiet: true, autoSwitch: false, dockBadge: true, systemNotifications: false, sounds: DEFAULT_SOUNDS }
+const DEFAULTS: NotificationPreferences = { enabled: true, notifyOnQuiet: true, autoSwitch: false, dockBadge: true, systemNotifications: false, sounds: DEFAULT_SOUNDS, phoneClaude: false, phoneIdleMinutes: 5, phoneReminders: false, phoneReminderDelaySeconds: 60 }
+
+/** Whole minutes in range; anything unreadable is the default. */
+export function clampIdleMinutes(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULTS.phoneIdleMinutes
+  return Math.min(PHONE_IDLE_MINUTES.max, Math.max(PHONE_IDLE_MINUTES.min, Math.round(value)))
+}
 
 function load(): NotificationPreferences {
   try {
@@ -66,6 +83,10 @@ function load(): NotificationPreferences {
       dockBadge: parsed.dockBadge !== false,
       systemNotifications: parsed.systemNotifications === true,
       sounds: loadSounds(parsed.sounds),
+      phoneClaude: parsed.phoneClaude === true,
+      phoneIdleMinutes: clampIdleMinutes(parsed.phoneIdleMinutes),
+      phoneReminders: parsed.phoneReminders === true,
+      phoneReminderDelaySeconds: PHONE_REMINDER_DELAYS.includes(parsed.phoneReminderDelaySeconds as number) ? parsed.phoneReminderDelaySeconds as number : DEFAULTS.phoneReminderDelaySeconds,
     }
   } catch {
     return { ...DEFAULTS }

@@ -32,7 +32,7 @@ export const SECTION_KEYWORDS: Record<SettingsSection, string> = {
   General: 'workspace developer explorer board view',
   Appearance: 'theme colors match system appearance light dark auto designer developer interface scale density compact comfortable reset font size line height paper look shuffle',
   Terminal: 'typed command colour color orange prompt zsh highlight font size line height cursor shape blink scrollback history split unsplit zoom close nerd icons editing shortcuts command arrow option click shift enter copy on select',
-  Notifications: 'pane notification ring bell done finished waiting attention auto switch dock badge quiet sound sounds audio volume chime subagent responded alert mute hooks claude antigravity macos',
+  Notifications: 'pane notification ring bell done finished waiting attention auto switch dock badge quiet sound sounds audio volume chime subagent responded alert mute hooks claude antigravity macos phone iphone remote control push approve away idle lock presence apple reminders icloud alert',
   Charm: 'cat pixel mascot face kaomoji idle screensaver scene aquarium rain stars night sky bonsai warp beads life city lighthouse fireflies orbits planets empty areas full window fun animation climb reduce motion',
   'Keyboard shortcuts': 'commands bindings keys reset terminal pane focus switch resize fullscreen arrow tiling leader',
   Sessions: 'handoff note budget limit context percent prompt journal history crash lost backup obsidian vault notes pinned claude codex gemini provider chat resume agents confirm confirmation destructive close launch command flags yolo skip permissions worktree browser editor nvim headless auto continue',

@@ -36,6 +36,12 @@ async function mount() {
   void import("./lib/sessionEndHandoff").then(m => m.installSessionEndHandoff()).catch(() => {});
   // Where the agent hook settings live; needed before the first resume command is shown.
   void import("./state/agentHooks").then(m => m.loadAgentHooks()).catch(() => {});
+  // 0.2.9: follow the Phone settings. With both off this only reads them.
+  void Promise.all([import("./state/presence"), import("./state/remoteControl"), import("./state/phoneReminders")]).then(([presence, remote, reminders]) => {
+    presence.installPresence()
+    remote.installRemoteControl()
+    reminders.installPhoneReminders()
+  }).catch(() => {});
   // Native file drops need the Tauri webview; the browser harness has none.
   if (!import.meta.env.VITE_LIVE_MOCK) {
     void import("./lib/fileDrop").then(m => m.installTerminalFileDrop()).catch(() => {});

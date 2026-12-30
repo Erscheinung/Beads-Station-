@@ -241,6 +241,16 @@ function route(cmd: string, args: Record<string, unknown> | undefined): unknown 
       const revision = ((args?.args as Record<string, unknown> | undefined)?.revision ?? {}) as Record<string, unknown>
       return { ...revision, approvedAt: 2 }
     }
+    // 0.2.9 Phone settings: at the Mac, a current Claude Code, and Reminders that allow us.
+    case 'presence_configure':
+      return { supported: true, away: false }
+    case 'remote_control_probe':
+      return { verdict: 'ready', version: '2.1.358', expansion: null }
+    case 'reminders_prepare':
+    case 'reminders_complete':
+      return null
+    case 'reminders_create':
+      return 'x-apple-reminder://00000000-0000-4000-8000-000000000001'
     case 'app_prepare_update':
       return { version: String(args?.tag ?? ''), bundle: '/Applications/Beads Station.app' }
     case 'agent_hooks_status':

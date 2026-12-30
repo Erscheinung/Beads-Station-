@@ -58,7 +58,7 @@ export function previewSound(event: SoundEvent): void {
 }
 
 /** Which kind of alert a notification is, from where it came from and what it said. */
-export function classifySoundEvent(source: 'bell' | 'osc' | 'quiet' | 'agent', message: string): SoundEvent {
+export function classifySoundEvent(source: 'bell' | 'osc' | 'command' | 'quiet' | 'agent', message: string): SoundEvent {
   if (source === 'quiet' || source === 'agent') return 'responded'
   if (source === 'bell') return 'waiting'
   if (/subagent/i.test(message)) return 'subagent'

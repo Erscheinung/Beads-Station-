@@ -60,6 +60,15 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Apple Reminders alerts (reminders.rs), asked only when that switch is
+	     turned on. The first key covers controlling the Reminders app; the
+	     other two are for macOS versions that also check Reminders access. -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Beads Station adds alerts to its own list in Reminders when you turn on Apple Reminders alerts. Programs you run in a terminal pane may also ask to control another app.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Beads Station adds alerts to its own list when a terminal needs you and you are away.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Beads Station adds alerts to its own list when a terminal needs you and you are away.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

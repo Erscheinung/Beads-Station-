@@ -443,3 +443,47 @@ test('capture Settings changed only', async ({ page }) => {
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${out}/settings-changed-only.png` })
 })
+
+// v0.2.9: the Phone settings and the Away chip. No real phone, lock screen or
+// Reminders is involved: the harness answers for them.
+async function phoneShots(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' })
+    localStorage.setItem('beads-station.notification-preferences', JSON.stringify({ phoneClaude: true, phoneReminders: true }))
+  })
+  await fahrenheitTerminal(page)
+  await page.addInitScript(({ all, ready }) => {
+    localStorage.setItem('beads-station.workspaces.v2', JSON.stringify({ openIds: ['proj-a'], activeId: 'proj-a' }))
+    ;(window as any).__bsMockOverride = { ...(window as any).__bsMockOverride, bd_snapshot: { ready, all, no_db: false } }
+  }, { all, ready })
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+}
+
+test('capture the Phone settings', async ({ page }) => {
+  await phoneShots(page)
+  await page.keyboard.press('Meta+,')
+  await page.getByLabel('Search settings', { exact: true }).fill('phone')
+  await expect(page.getByTestId('remote-control-status')).toHaveAttribute('data-status', 'ready')
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(300)
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await dialog.screenshot({ path: `${out}/phone-claude.png` })
+  await page.getByText('Count me as away after').scrollIntoViewIfNeeded()
+  await dialog.screenshot({ path: `${out}/phone-reminders.png` })
+})
+
+test('capture the Away chip', async ({ page }) => {
+  await phoneShots(page)
+  const [first] = await spawnKeys027(page)
+  await page.getByRole('button', { name: 'Split right', exact: true }).click()
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(2)
+  await emit(page, `pty_data:${first}`, { id: 1, data: '$ npm test\r\n\r\n  42 passed\r\n\u001b]777;notify;Codex;Needs your input\u0007' })
+  await expect(async () => {
+    await emit(page, 'presence:changed', { supported: true, away: true })
+    await expect(page.getByTestId('topbar-away')).toBeVisible({ timeout: 500 })
+  }).toPass()
+  await page.mouse.move(5, 5)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${out}/away-chip.png`, clip: { x: 0, y: 0, width: 1440, height: 420 } })
+})

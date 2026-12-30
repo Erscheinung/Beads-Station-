@@ -21,6 +21,13 @@ describe('settings changed from the default (0.2.7)', () => {
     expect([...changedSettingTitles(values)].sort()).toEqual(['Font size', 'Typed command colour', 'Walking cat'])
   })
 
+  it('marks the Phone rows (0.2.9)', () => {
+    const values = defaults()
+    values.notifications.phoneClaude = true
+    values.notifications.phoneIdleMinutes = 10
+    expect([...changedSettingTitles(values)].sort()).toEqual(['Claude on my phone (Remote Control)', 'Count me as away after'])
+  })
+
   it('reads a row title without its hint text', () => {
     const row = document.createElement('label')
     row.innerHTML = '<span>Font size<small>Shortcuts…</small></span><input>'

@@ -11,15 +11,15 @@
 
 <p align="center">
   <a href="../../releases/latest"><b>Download</b></a> ·
-  <a href="docs/releases/v0.2.8.md">What is new in 0.2.8</a> ·
-  <a href="docs/releases/v0.2.7.md">0.2.7 notes</a>
+  <a href="docs/releases/v0.2.9.md">What is new in 0.2.9</a> ·
+  <a href="docs/releases/v0.2.8.md">0.2.8 notes</a>
 </p>
 
 <p align="center">
   <img src="docs/images/releases/v0.2.6/developer-fahrenheit.png" width="880" alt="Ticket board above a terminal in the Fahrenheit theme">
 </p>
 
-> **Early preview, v0.2.8.** The terminal workspace is a usable daily driver on macOS. Everything in this release is covered by unit, Rust and Chromium browser tests. Screenshots come from the browser test harness with a made-up sample project.
+> **Early preview, v0.2.9.** The terminal workspace is a usable daily driver on macOS. This release is covered by unit, Rust and Chromium browser tests; the new phone features have not been tried on a real Mac or iPhone yet. Screenshots come from the browser test harness with a made-up sample project.
 
 ## Why
 
@@ -30,6 +30,20 @@ You run Claude Code, Codex and Gemini in real terminals, next to Neovim, and you
 - **Knows what your agents are doing.** Waiting and finished rings, usage limits per split, headless child agents shown as they work.
 - **Your editor, untouched.** Real Neovim/LazyVim with your config; app shortcuts never steal editor keys.
 - **A Designer view** for requests, sessions, history and review, reading what the terminals already did.
+
+## New in 0.2.9
+
+Two ways to hear from your agents when you walk away. Both are off by default, in **Settings → Notifications → Phone**, and with both off nothing extra runs. Neither has been tried on a real Mac and iPhone yet: the [hands-on checklist](docs/roadmap-0.2/prompts/HANDS-ON-0.2.9.md) is how to check.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/releases/v0.2.9/phone-claude.png" alt="Phone settings with Claude on my phone turned on"><br><b>Claude on my phone.</b> Sessions you start or resume here get Claude Code's own Remote Control, so you follow and approve them in the Claude app. On macOS its permission alerts stay quiet while you are at the computer. Beads Station runs no server and approves nothing.</td>
+<td width="50%"><img src="docs/images/releases/v0.2.9/phone-reminders.png" alt="Apple Reminders alert settings with a test button"><br><b>Apple Reminders alerts</b> (experimental, macOS). For Codex, Gemini and long commands: a pane that waits while you are away adds a reminder, and iCloud alerts your iPhone. It names the workspace, never the command.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/images/releases/v0.2.9/away-chip.png" alt="Away chip in the top bar beside a waiting Codex pane"><br><b>Away</b> shows in the top bar while either is on and you have locked the screen or stopped typing. Click it for these settings.</td>
+</tr>
+</table>
 
 ## New in 0.2.8
 
@@ -95,9 +109,9 @@ You run Claude Code, Codex and Gemini in real terminals, next to Neovim, and you
 
 Download from [Releases](../../releases/latest). Every installer is built by GitHub Actions from the public source, and each release lists its SHA-256 checksums.
 
-- **macOS (Apple Silicon):** open `Beads.Station_0.2.7_aarch64.dmg` and drag **Beads Station** to **Applications**. The app is ad-hoc signed, not notarized: on first launch, right-click it and choose **Open**, or allow it in **System Settings → Privacy & Security**.
-- **Linux (x86_64):** `chmod +x Beads.Station_0.2.7_amd64.AppImage` and run it, or install the `.deb`. Built on Ubuntu 22.04 for broad glibc compatibility.
-- **Windows (x86_64):** run the NSIS `.exe` installer.
+- **macOS (Apple Silicon):** open `Beads.Station_0.2.9_aarch64.dmg` and drag **Beads Station** to **Applications**. The app is ad-hoc signed, not notarized: on first launch, right-click it and choose **Open**, or allow it in **System Settings → Privacy & Security**.
+- **Linux (x86_64):** `chmod +x Beads.Station_0.2.9_amd64.AppImage` and run it, or install the `.deb`. Built on Ubuntu 22.04 for broad glibc compatibility.
+- **Windows (x86_64):** run `Beads.Station_0.2.9_x64-setup.exe`.
 
 Install [`bd`](https://github.com/steveyegge/beads) for the ticket surfaces. `claude`, `codex`, `agy` and `nvim` are optional and start only when you ask. Each CLI keeps its own login.
 

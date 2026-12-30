@@ -10,6 +10,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { shellQuote } from '../lib/shellQuote'
 import { agentLaunchCommand } from './sessionPreferences'
 import { isAgyCommand } from './commandProbe'
+import { REMOTE_CONTROL_FLAG, withRemoteControl } from './remoteControl'
 
 export type AgentCli = 'claude' | 'codex' | 'gemini'
 export const AGENT_CLI_LABEL: Record<AgentCli, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' }
@@ -76,7 +77,7 @@ const CODEX_SIGNALS = '-c tui.notifications=true -c tui.notification_method=osc9
 // The user's own command for each CLI (Settings → Sessions): an alias such as
 // `ccd` works because the line is typed into an interactive shell.
 function claudeBase(sessionSettings: string | null): string {
-  const claude = agentLaunchCommand('claude')
+  const claude = withRemoteControl(agentLaunchCommand('claude'))
   return sessionSettings ? `${claude} --settings ${shellQuote(sessionSettings)}` : claude
 }
 
@@ -99,7 +100,9 @@ export function agentStartCommand(cli: AgentCli, prompt: string | null = null, s
     : cli === 'gemini'
       ? geminiBase(state.geminiSessionSettings)
       : `${agentLaunchCommand('codex')} ${CODEX_SIGNALS}`
-  return prompt ? `${base} ${shellQuote(prompt)}` : base
+  if (!prompt) return base
+  // `--remote-control [name]` would take a prompt right after it as the name.
+  return `${base}${base.endsWith(REMOTE_CONTROL_FLAG) ? ' --' : ''} ${shellQuote(prompt)}`
 }
 
 /**
