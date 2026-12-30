@@ -23,6 +23,7 @@ import { providerAvailability, providerLabel, setInteractiveChatProvider, useInt
 import { resetUiCustomization, setUiCustomization, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP, useUiCustomization } from '../state/uiCustomization'
 import { RecipeSettings } from './RecipeSettings'
 import { TodoistSettings } from './TodoistSettings'
+import { PhoneSettings } from './PhoneSettings'
 import { LocalQwenSettings } from './LocalQwenSettings'
 import { resetLocalQwenPreferences } from '../state/localQwen'
 import appPackage from '../../package.json'
@@ -404,6 +405,7 @@ export function SettingsPanel() {
             void ensureSystemNotificationPermission().then(granted => { setSystemDenied(!granted); setNotificationPreferences({ systemNotifications: granted }) })
           }} /></label>}
           {showRow('Show the count on the Dock icon badge') && <label className="bs-settings__row"><span>Show the count on the Dock icon</span><input aria-label="Show the count on the Dock icon" type="checkbox" disabled={!notificationPrefs.enabled} checked={notificationPrefs.dockBadge} onChange={e => setNotificationPreferences({ dockBadge: e.target.checked })} /></label>}
+          <PhoneSettings showRow={showRow} />
           {showRow('Sounds audio chime volume waiting responded subagent mute') && <>
           <h4>Sounds</h4>
           {([['waiting', 'Waiting for you', 'An agent asks a question, needs permission, or rings the terminal bell.'], ['responded', 'Agent responded', 'A turn finished or a background terminal went quiet after working.'], ['subagent', 'Subagent finished', 'Claude Code reports a subagent is done (needs the exact signals above).']] as [SoundEvent, string, string][]).map(([event, label, hint]) => (

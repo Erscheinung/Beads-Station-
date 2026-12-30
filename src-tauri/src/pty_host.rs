@@ -160,7 +160,9 @@ impl Host {
         command.cwd(&cwd);
         // Optional and additive: an older app sends no cmdColor.
         let cmd_color = request.get("cmdColor").and_then(Value::as_str);
-        crate::pty::configure_pane_command(&mut command, pair.master.as_ref(), cmd_color);
+        // The same for presenceFile (0.2.9).
+        let presence_file = request.get("presenceFile").and_then(Value::as_str);
+        crate::pty::configure_pane_command(&mut command, pair.master.as_ref(), cmd_color, presence_file);
         let child = pair.slave.spawn_command(command).map_err(|error| format!("spawn failed: {error}"))?;
         let pid = child.process_id();
         drop(pair.slave);

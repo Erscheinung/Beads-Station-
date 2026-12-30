@@ -529,6 +529,8 @@ export interface PaneLocation {
   /** True when this is the selected pane of the visible tab of the visible workspace. */
   active: boolean
   agentBridgeId: string | null
+  /** The agent in this pane: its chat provider, or the CLI last seen in its shell. */
+  agentCli: AgentCli | null
 }
 
 function eachSurface(visit: (projectId: string, surface: TermPanesState) => boolean | void): void {
@@ -551,6 +553,7 @@ export function locatePane(paneId: string): PaneLocation | null {
         tabId: tab.id,
         active: projectId === activeProjectId && tab.id === surface.activeTabId && tab.activePaneId === paneId,
         agentBridgeId: leaf.agent?.bridgeId ?? null,
+        agentCli: leaf.agent ? leaf.agent.provider ?? 'claude' : leaf.agentCli ?? null,
       }
       return true
     }

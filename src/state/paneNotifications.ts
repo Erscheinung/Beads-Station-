@@ -15,8 +15,10 @@ import { setFocused } from './vim'
 import { sendSystemNotification } from '../lib/systemNotifications'
 import { classifySoundEvent, requestSound } from '../lib/sounds'
 import { noteAgentEvent } from './charmSignals'
+import { isAway, subscribePresence } from './presence'
 
-export type PaneNotificationSource = 'bell' | 'osc' | 'quiet' | 'agent'
+// 'command': a long command ended (OSC 133), told apart from text a program sent.
+export type PaneNotificationSource = 'bell' | 'osc' | 'command' | 'quiet' | 'agent'
 
 export interface PaneNotification {
   paneId: string
@@ -29,6 +31,7 @@ const MESSAGE_LIMIT = 200
 const DEFAULT_MESSAGE: Record<PaneNotificationSource, string> = {
   bell: 'Terminal bell',
   osc: 'Needs attention',
+  command: 'Command finished',
   quiet: 'Finished working',
   agent: 'Agent is waiting for you',
 }
@@ -41,7 +44,7 @@ function emit(): void {
   syncDockBadge()
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribePaneNotifications(listener: () => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
@@ -51,7 +54,7 @@ function getSnapshot(): ReadonlyMap<string, PaneNotification> {
 }
 
 export function usePaneNotifications(): ReadonlyMap<string, PaneNotification> {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  return useSyncExternalStore(subscribePaneNotifications, getSnapshot, getSnapshot)
 }
 
 export function getPaneNotifications(): ReadonlyMap<string, PaneNotification> {
@@ -63,6 +66,8 @@ function isAttended(paneId: string): boolean {
   const location = locatePane(paneId)
   if (!location?.active) return false
   if (getSkin() !== 'terminal') return false
+  // The window keeps its focus behind a locked screen (only known while a Phone setting is on).
+  if (isAway()) return false
   return typeof document === 'undefined' || document.hasFocus()
 }
 
@@ -77,10 +82,15 @@ export function notifyPane(paneId: string, source: PaneNotificationSource, messa
   // The status-bar face and the cat react to this even for the pane being watched.
   if (soundEvent !== 'subagent') noteAgentEvent(paneId, soundEvent === 'waiting' ? 'waiting' : /error/i.test(message) ? 'error' : 'done')
   // A subagent finishing is only worth a sound, not a ring on the pane.
-  if (soundEvent === 'subagent' || !preferences.enabled || isAttended(paneId)) return
+  if (soundEvent === 'subagent' || !preferences.enabled) return
   const text = (message.trim() || DEFAULT_MESSAGE[source]).slice(0, MESSAGE_LIMIT)
+  const notification: PaneNotification = { paneId, source, message: text, at: Date.now() }
+  if (isAttended(paneId)) {
+    if (preferences.phoneReminders) seenOnScreen.set(paneId, notification)
+    return
+  }
   const next = new Map(notifications)
-  next.set(paneId, { paneId, source, message: text, at: Date.now() })
+  next.set(paneId, notification)
   notifications = next
   emit()
   // In the background the ring cannot be seen; Notification Center can.
@@ -90,14 +100,37 @@ export function notifyPane(paneId: string, source: PaneNotificationSource, messa
   if (preferences.autoSwitch) scheduleAutoSwitch(paneId)
 }
 
+// ---- on screen, but was anyone there? -----------------------------------
+//
+// A pane that asks while it is the one on screen gets no ring. If the user had
+// already walked off, that question would be lost. So while Reminders alerts are
+// on it is remembered until the next key or click, and becomes a normal
+// notification when the user turns out to be away.
+
+const seenOnScreen = new Map<string, PaneNotification>()
+
+function onPresenceChange(): void {
+  if (!isAway()) { seenOnScreen.clear(); sweep(); return }
+  if (seenOnScreen.size === 0) return
+  const next = new Map(notifications)
+  for (const [paneId, notification] of seenOnScreen) if (locatePane(paneId) && !next.has(paneId)) next.set(paneId, notification)
+  seenOnScreen.clear()
+  notifications = next
+  emit()
+}
+
 let workspaceName: (projectId: string) => string | null = () => null
 /** The project store registers its names here; importing it would be a cycle. */
 export function setWorkspaceNameLookup(lookup: (projectId: string) => string | null): void {
   workspaceName = lookup
 }
-function systemNotificationTitle(paneId: string): string {
+/** The workspace a pane belongs to, by name. */
+export function paneWorkspaceName(paneId: string): string | null {
   const location = locatePane(paneId)
-  const name = location ? workspaceName(location.projectId) : null
+  return location ? workspaceName(location.projectId) : null
+}
+function systemNotificationTitle(paneId: string): string {
+  const name = paneWorkspaceName(paneId)
   return name ? `Beads Station · ${name}` : 'Beads Station'
 }
 
@@ -236,11 +269,14 @@ if (typeof window !== 'undefined') {
   })
   subscribeSkin(sweep)
   window.addEventListener('focus', sweep)
-  window.addEventListener('keydown', () => { lastKeyAt = performance.now() }, true)
+  window.addEventListener('keydown', () => { lastKeyAt = performance.now(); seenOnScreen.clear() }, true)
+  window.addEventListener('pointerdown', () => { seenOnScreen.clear() }, true)
+  subscribePresence(onPresenceChange)
   try { syncAgentWatch() } catch { /* status channel unavailable */ }
 }
 
 export function __resetPaneNotificationsForTest(): void {
+  seenOnScreen.clear()
   notifications = new Map()
   lastKeyAt = 0
   badgeShown = 0

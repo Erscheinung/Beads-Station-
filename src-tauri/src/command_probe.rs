@@ -89,7 +89,7 @@ pub(crate) fn parse_probe(word: &str, output: &str) -> CommandProbe {
 }
 
 /// `alias google='agy --x'` (bash/zsh `command -v` output) to `agy --x`.
-fn alias_expansion(resolved: &str) -> Option<String> {
+pub(crate) fn alias_expansion(resolved: &str) -> Option<String> {
     let rest = resolved.strip_prefix("alias ")?;
     let (_, value) = rest.split_once('=')?;
     Some(value.trim().trim_matches(|c| c == '\'' || c == '"').to_string())
@@ -99,9 +99,15 @@ fn run_probe(word: &str, wants_alternatives: bool) -> Result<CommandProbe, Strin
     if !valid_word(word) {
         return Err("Not a plain command name".into());
     }
+    login_shell_output(&script(word, wants_alternatives), TIMEOUT).map(|text| parse_probe(word, &text))
+}
+
+/// Run a fixed script in the user's interactive login shell and return what it
+/// printed. Callers check any word they put into the script first.
+pub(crate) fn login_shell_output(script: &str, timeout: Duration) -> Result<String, String> {
     let mut child = Command::new(login_shell())
         .arg("-ilc")
-        .arg(script(word, wants_alternatives))
+        .arg(script)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -117,7 +123,7 @@ fn run_probe(word: &str, wants_alternatives: bool) -> Result<CommandProbe, Strin
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() > TIMEOUT => {
+            Ok(None) if started.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("The shell took too long to answer".into());
@@ -126,8 +132,7 @@ fn run_probe(word: &str, wants_alternatives: bool) -> Result<CommandProbe, Strin
             Err(error) => return Err(error.to_string()),
         }
     }
-    let text = reader.join().map_err(|_| "reader failed".to_string())?;
-    Ok(parse_probe(word, &text))
+    reader.join().map_err(|_| "reader failed".to_string())
 }
 
 /// Look a command word up in the user's login shell. Reads nothing but the shell's

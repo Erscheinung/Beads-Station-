@@ -89,6 +89,14 @@
 
 /* 0.2.7: rows changed from the default get a dot; "Changed only" hides the rest. */
 .bs-settings__row[data-changed] > span:first-child::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 6px 1px -12px; border-radius: 50%; background: var(--bs-orange, #ff9e64); vertical-align: middle; }
-.bs-settings--changed-only .bs-settings__row:not([data-changed]), .bs-settings--changed-only .bs-settings__intro, .bs-settings--changed-only .bs-settings__note { display: none; }
+.bs-settings--changed-only .bs-settings__row:not([data-changed]), .bs-settings--changed-only .bs-settings__intro, .bs-settings--changed-only .bs-settings__note, .bs-settings--changed-only .bs-settings__phone-help { display: none; }
 .bs-settings__changed-toggle[aria-pressed='true'] { border-color: var(--bs-orange, #ff9e64); }
 .bs-settings__changed-empty { margin: 12px 0; font-size: 13px; color: var(--bs-fg-muted); }
+
+/* Settings → Notifications → Phone (0.2.9) */
+.bs-settings__phone-help { margin: 2px 0 10px; padding: 8px 12px; border-left: 2px solid var(--bs-border); font-size: 12px; line-height: 1.55; color: var(--bs-fg-muted); }
+.bs-settings__phone-help p { margin: 0 0 6px; }
+.bs-settings__phone-help p:last-child { margin-bottom: 0; }
+.bs-settings__phone-help ol { margin: 0 0 6px; padding-left: 18px; }
+.bs-settings__phone-help [data-status='ready'] { color: var(--bs-fg); }
+.bs-settings__note[data-tone='problem'] { color: var(--bs-orange, #ff9e64); }

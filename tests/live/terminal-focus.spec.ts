@@ -89,7 +89,12 @@ test('fullscreen promotes the terminal to the app canvas and hides unrelated chr
   expect(await pane.evaluate(el => el === (window as any).__bsFullscreenPane)).toBe(true)
 })
 
+// The defaults use Command to focus and Control to resize. Off macOS Control is
+// the main modifier, so both would be the same chord: run this one as a Mac.
+// TODO(you): Linux and Windows need their own default for resizing a split.
 test('directional tiling chords focus adjacent panes and resize their split', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }))
+  await boot(page)
   await page.getByRole('button', { name: 'Split right', exact: true }).click()
   await expect(page.locator('[data-terminal-pane]')).toHaveCount(2)
   await expect(page.locator('[data-bs-split-seam]')).toHaveCount(1)

@@ -622,6 +622,10 @@ Crash guard, PTY flow control, Designer board and bead map, and the 0.1.6 hands-
 
 Cat nudges to tabs and splits, OSC 133 failed commands, Needs you in the top bar and Cmd+K, headless tokens, Peek stepping/compare/other OSes, Designer additions, Settings fixes, a Todoist offer on session end, and measurement scripts. Done in a cloud checkout without `bd`: reconcile the beads on the Mac (suggested epic `Code-027`, one child per row of `docs/roadmap-0.2/PLAN-0.2.7.md`). Details in `CLAUDE.md`; native checks in `docs/roadmap-0.2/prompts/HANDS-ON-0.2.7.md`. Next step: run the hands-on list and the two measurement scripts.
 
+## v0.2.9 handoff (2026-12-30)
+
+Opt-in phone alerts: Claude Code's Remote Control for sessions the app starts or resumes, a presence file that keeps the phone quiet while the user is at the Mac, and experimental Apple Reminders alerts for Codex, Gemini and long commands. Done in a cloud checkout without `bd`: reconcile the beads on the Mac (suggested epic `Code-029`, one child per row of `docs/roadmap-0.2/PLAN-0.2.9.md`). Details in `CLAUDE.md`. Next step: the user runs the `v0.2.9` build from Actions, then `docs/roadmap-0.2/prompts/HANDS-ON-0.2.9.md`; part 4 (hidden for a long time) is the riskiest.
+
 ## Verification and efficient sessions
 
 For model responsibilities and escalation rules, read

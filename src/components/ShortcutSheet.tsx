@@ -2,7 +2,7 @@
 // you are trying to do. Opens with its own shortcut or the keyboard icon in the
 // top bar; Escape, a click outside or the same shortcut closes it.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { COMMANDS, LEADER_SHORTCUTS, shortcutLabel, useCommandBindings } from '../state/commands'
 
 interface Group { title: string; match: (id: string) => boolean }
@@ -23,7 +23,8 @@ export function ShortcutSheet() {
     window.addEventListener('shortcuts:open', toggle)
     return () => window.removeEventListener('shortcuts:open', toggle)
   }, [])
-  useEffect(() => {
+  // Layout effect: an Escape typed as soon as the sheet shows must reach it.
+  useLayoutEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false) } }
     window.addEventListener('keydown', onKey, true)

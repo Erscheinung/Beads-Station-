@@ -11,6 +11,7 @@ import { resolvePanePalette, subscribeTheme } from '../state/theme'
 import { getTerminalAppearance, resolveCmdColor, subscribeTerminalAppearance } from '../state/terminalAppearance'
 import { matchedCommand } from '../state/commands'
 import { notifyPane } from '../state/paneNotifications'
+import { getNotificationPreferences } from '../state/notificationPreferences'
 import { noteCommandEnd, noteTerminalOutput } from '../state/charmSignals'
 import { CommandTracker, formatDuration, isFailure, parseOsc133 } from './osc133'
 import { openExternal } from './openExternal'
@@ -521,7 +522,7 @@ export class TerminalSession {
       if (!end) return true
       noteCommandEnd(this.paneId, end.exitCode, end.durationMs)
       if (end.durationMs >= LONG_COMMAND_MS) {
-        notifyPane(this.paneId, 'osc', isFailure(end) ? `Command failed after ${formatDuration(end.durationMs)} (exit ${end.exitCode})` : `Command finished after ${formatDuration(end.durationMs)}`)
+        notifyPane(this.paneId, 'command', isFailure(end) ? `Command failed after ${formatDuration(end.durationMs)} (exit ${end.exitCode})` : `Command finished after ${formatDuration(end.durationMs)}`)
       }
       return true
     })
@@ -918,7 +919,7 @@ export class TerminalSession {
       if (this.closed) { exit(); return }
       this.releases.push(exit)
       this.settler.markSent({ cols: this.terminal.cols, rows: this.terminal.rows })
-      const id = await invoke<number>('pty_spawn', { cwd, eventKey, cols: this.terminal.cols, rows: this.terminal.rows, persistKey: paneHostKey(this.paneId), cmdColor: resolveCmdColor() })
+      const id = await invoke<number>('pty_spawn', { cwd, eventKey, cols: this.terminal.cols, rows: this.terminal.rows, persistKey: paneHostKey(this.paneId), cmdColor: resolveCmdColor(), phonePresence: getNotificationPreferences().phoneClaude })
       if (this.closed) { await invoke('pty_kill', { id }); return }
       this.id = id
       // A fast-exiting shell can emit exit before spawn's response arrives.

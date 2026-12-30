@@ -264,6 +264,16 @@ Built in a cloud session with automated evidence only; `docs/releases/v0.2.7.md`
 - **File names:** two modules may not differ only in letter case (`foo.ts` beside `Foo.tsx`). Linux builds pass, but macOS and Windows fail. The v0.2.7 tag build did. `scripts/check-file-case.mjs` runs first in `npm run build`; pure logic beside a component goes in `<name>Logic.ts`.
 - Measurement scripts `scripts/measure-panes.sh` and `scripts/measure-resume-cost.py` read only; the UI claims nothing about resume cost until their numbers exist.
 
+## v0.2.9 (plan `docs/roadmap-0.2/PLAN-0.2.9.md`; beads to reconcile on the Mac, suggested epic `Code-029`)
+
+Phone alerts, both switches off by default. Built in a cloud session with automated evidence only; nothing here has run on a real Mac or iPhone. Checks: `HANDS-ON-0.2.9.md`. Ideas not built: `PHONE-IDEAS.md`.
+
+- **Off means off.** With both switches off there is no thread, timer, file, probe or permission prompt. Keep it that way when adding to this.
+- **Remote Control** (`src/state/remoteControl.ts`, `src-tauri/src/remote_control.rs`). The flag is added only after a probe said `ready`; anything else starts Claude normally. `--remote-control` takes an optional name, so a prompt after it needs `--` in between (`agentHooks.ts`).
+- **Presence** (`src-tauri/src/presence.rs`). The marker file must never outlive the user's presence: removed on away, off, quit and every launch. When in doubt remove it, because an extra push is harmless and a silent phone is not. macOS only.
+- **Reminders** (`src/lib/phoneReminderPlan.ts` is pure, `src/state/phoneReminders.ts` drives it, `src-tauri/src/reminders.rs` runs constant AppleScripts with argv). Text comes from a fixed vocabulary; never copy a terminal message into it. One-way: never read a reminder back, never let one approve.
+- **`isAttended`** (`paneNotifications.ts`) is false while away. Pane notifications for ended long commands have source `command`.
+
 ## Future: Svelte migration (`Code-cuh`)
 
 Migrate the React/TSX frontend to Svelte 5 **incrementally and in readable,

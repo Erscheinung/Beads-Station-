@@ -7,6 +7,11 @@ import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 export const LAST_SEEN_VERSION_KEY = 'beads-station.last-seen-version'
 
 export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
+  '0.2.9': [
+    'Claude on your phone (off by default): Claude sessions you start or resume here can be followed and approved in the Claude app, through Claude Code\'s own Remote Control. Your phone stays quiet while you are at the Mac. Settings > Notifications > Phone.',
+    'Apple Reminders alerts (experimental, macOS, off by default): while you are away, a waiting Codex or Gemini pane or a finished long command adds a reminder, and iCloud alerts your iPhone. Alerts only: completing one approves nothing.',
+    'An Away chip in the top bar while either is on and you are away.',
+  ],
   '0.2.7': [
     'The cat now comes to tell you. When a pane in another tab finishes or needs you, it leaps onto that tab and paws at it; in a split it sits on the top edge of that pane. Click it to go there, double-click for all waiting panes, right-click for more (including a nap).',
     'Failed commands: the cat droops its ears when a command fails, and comes over after a few in a row. A command that ran for 30 seconds or more lets you know when it ends. zsh works out of the box; Settings > Charm has snippets for bash and fish.',

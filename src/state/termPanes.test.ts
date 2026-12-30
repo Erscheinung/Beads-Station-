@@ -464,7 +464,7 @@ describe('pane lookup, reveal and agent CLI resume', () => {
     splitActive('v')
     const [first, second] = leavesOf(activeTabRoot()).map(leaf => leaf.paneId)
     const firstTab = activeTerminalTabId()
-    expect(locatePane(second)).toEqual({ projectId: 'locate-a', tabId: firstTab, active: true, agentBridgeId: null })
+    expect(locatePane(second)).toEqual({ agentCli: null, projectId: 'locate-a', tabId: firstTab, active: true, agentBridgeId: null })
     expect(locatePane(first)?.active).toBe(false)
     expect(locatePane('missing')).toBeNull()
 

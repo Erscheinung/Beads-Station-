@@ -34,5 +34,6 @@ describe('matchingSections ranking', () => {
   it('puts a section whose word starts with the query before one matching inside a word', () => {
     expect(matchingSections('cat')[0]).toBe('Charm')
     expect(matchingSections('cat')).toContain('Notifications')
+    for (const query of ['phone', 'remote control', 'reminders', 'away']) expect(matchingSections(query)).toContain('Notifications')
   })
 })
