@@ -18,6 +18,8 @@
 //!   event     {"event":"data","key":K,"data":"…","replay":bool}
 //!             {"event":"exit","key":K}
 //!             {"event":"taken","key":K}   another client attached this terminal
+//!   {"op":"ack","key":K,"bytes":N} says how much a view has shown, for a view
+//!   that asked for it with "flow":true on spawn or attach (0.3.2).
 //! Changes must stay additive: an updated app has to talk to a host that an
 //! older version started.
 
@@ -27,9 +29,11 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use crate::pty::{OutputFlow, FLOW_MAX_WAIT};
 
 pub const PROTOCOL: u64 = 1;
 pub const HOST_FLAG: &str = "--pty-host";
@@ -101,15 +105,20 @@ struct Output {
     history_bytes: usize,
     modes: BTreeMap<u32, bool>,
     subscriber: Option<(u64, ClientWriter)>,
+    paced: bool,
 }
 
 struct HostTerminal {
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    /// Typed input, written by the terminal's own thread. A program that is not
+    /// reading blocks that write, and must not block requests for other panes.
+    input: mpsc::Sender<Vec<u8>>,
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
     pid: Option<u32>,
     size: Mutex<(u16, u16)>,
     output: Mutex<Output>,
+    /// Used only while the attached app asked for it: an older app never acknowledges.
+    flow: OutputFlow,
 }
 
 struct Host {
@@ -124,6 +133,11 @@ fn valid_key(key: &str) -> bool {
 
 fn text<'a>(request: &'a Value, field: &str) -> Result<&'a str, String> {
     request.get(field).and_then(Value::as_str).ok_or_else(|| format!("missing {field}"))
+}
+
+/// The app returns `ack` for what it has shown. Absent from apps before 0.3.2.
+fn wants_flow(request: &Value) -> bool {
+    request.get("flow").and_then(Value::as_bool) == Some(true)
 }
 
 fn dimension(request: &Value, field: &str) -> u16 {
@@ -153,7 +167,7 @@ impl Host {
         let pair = native_pty_system()
             .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
             .map_err(|error| format!("openpty failed: {error}"))?;
-        let writer = pair.master.take_writer().map_err(|error| error.to_string())?;
+        let mut writer = pair.master.take_writer().map_err(|error| error.to_string())?;
         let mut reader = pair.master.try_clone_reader().map_err(|error| error.to_string())?;
         let mut command = CommandBuilder::new("zsh");
         command.arg("-il");
@@ -166,13 +180,24 @@ impl Host {
         let child = pair.slave.spawn_command(command).map_err(|error| format!("spawn failed: {error}"))?;
         let pid = child.process_id();
         drop(pair.slave);
+        let (input, typed) = mpsc::channel::<Vec<u8>>();
+        std::thread::spawn(move || {
+            // Ends when the terminal is dropped, or when its program is gone.
+            for bytes in typed {
+                if writer.write_all(&bytes).and_then(|()| writer.flush()).is_err() {
+                    break;
+                }
+            }
+        });
+        let paced = wants_flow(request);
         let terminal = Arc::new(HostTerminal {
             master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
+            input,
+            flow: OutputFlow::default(),
             child: Mutex::new(child),
             pid,
             size: Mutex::new((cols, rows)),
-            output: Mutex::new(Output { history: VecDeque::new(), history_bytes: 0, modes: BTreeMap::new(), subscriber: Some(client) }),
+            output: Mutex::new(Output { history: VecDeque::new(), history_bytes: 0, modes: BTreeMap::new(), subscriber: Some(client), paced }),
         });
         terminals.insert(key.clone(), terminal.clone());
         drop(terminals);
@@ -182,6 +207,7 @@ impl Host {
             let mut decoder = crate::pty::Utf8Stream::default();
             let mut buffer = [0u8; 16384];
             loop {
+                terminal.flow.wait_for_room(FLOW_MAX_WAIT);
                 let data = match reader.read(&mut buffer) {
                     Ok(0) => break,
                     Ok(count) => decoder.push(&buffer[..count]),
@@ -222,6 +248,9 @@ impl Host {
             replay.push_str(&restate_modes(&output.modes));
             send(&client.1, &json!({ "event": "data", "key": key, "data": replay, "replay": true }));
             output.subscriber = Some(client);
+            output.paced = wants_flow(request);
+            // What the last view had not shown yet is part of the replay now.
+            terminal.flow.reset();
         }
         let (cols, rows) = *lock(&terminal.size);
         Ok(json!({ "pid": terminal.pid, "cols": cols, "rows": rows }))
@@ -229,7 +258,7 @@ impl Host {
 
     fn handle(self: &Arc<Self>, request: &Value, client: (u64, ClientWriter)) -> Result<Value, String> {
         match text(request, "op")? {
-            "hello" => Ok(json!({ "protocol": PROTOCOL, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION") })),
+            "hello" => Ok(json!({ "protocol": PROTOCOL, "flow": true, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION") })),
             "spawn" => self.spawn(request, client),
             "attach" => self.attach(request, client),
             "alive" => {
@@ -243,9 +272,12 @@ impl Host {
             }
             "write" => {
                 let terminal = self.terminal(request)?;
-                let mut writer = lock(&terminal.writer);
-                writer.write_all(text(request, "data")?.as_bytes()).map_err(|error| error.to_string())?;
-                writer.flush().map_err(|error| error.to_string())?;
+                terminal.input.send(text(request, "data")?.as_bytes().to_vec()).map_err(|_| "this terminal has ended")?;
+                Ok(Value::Null)
+            }
+            "ack" => {
+                let terminal = self.terminal(request)?;
+                terminal.flow.acknowledged(request.get("bytes").and_then(Value::as_u64).unwrap_or(0) as usize);
                 Ok(Value::Null)
             }
             "resize" => {
@@ -307,8 +339,13 @@ impl HostTerminal {
         let mut output = lock(&self.output);
         track_modes(&mut output.modes, &data);
         if let Some((_, writer)) = &output.subscriber {
-            if !send(writer, &json!({ "event": "data", "key": key, "data": data })) {
+            if send(writer, &json!({ "event": "data", "key": key, "data": data })) {
+                if output.paced {
+                    self.flow.sent(data.len());
+                }
+            } else {
                 output.subscriber = None;
+                self.flow.reset();
             }
         }
         output.history_bytes += data.len();
@@ -342,6 +379,7 @@ fn serve_client(host: Arc<Host>, stream: UnixStream, client_id: u64) {
         let mut output = lock(&terminal.output);
         if output.subscriber.as_ref().is_some_and(|(id, _)| *id == client_id) {
             output.subscriber = None;
+            terminal.flow.reset();
         }
     }
     host.clients.fetch_sub(1, Ordering::SeqCst);
@@ -402,6 +440,8 @@ pub struct HostClient {
     next_request: AtomicU64,
     pending: Mutex<HashMap<u64, mpsc::Sender<Result<Value, String>>>>,
     sinks: Mutex<HashMap<String, Sink>>,
+    /// The host understands `ack`. False for a host started by an app before 0.3.2.
+    flow: AtomicBool,
 }
 
 impl HostClient {
@@ -413,6 +453,7 @@ impl HostClient {
             next_request: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
             sinks: Mutex::new(HashMap::new()),
+            flow: AtomicBool::new(false),
         });
         let dispatch = client.clone();
         std::thread::spawn(move || {
@@ -482,6 +523,20 @@ impl HostClient {
         })
     }
 
+    pub fn has_flow(&self) -> bool {
+        self.flow.load(Ordering::SeqCst)
+    }
+
+    /// The view has shown this much of a terminal's output. Nobody waits for an answer.
+    pub fn acknowledge(&self, key: &str, bytes: usize) {
+        if bytes == 0 || !self.has_flow() {
+            return;
+        }
+        let mut line = json!({ "op": "ack", "key": key, "bytes": bytes }).to_string();
+        line.push('\n');
+        let _ = lock(&self.writer).write_all(line.as_bytes());
+    }
+
     /// Route a terminal's events. Register before `spawn` or `attach`.
     pub fn listen(&self, key: &str, sink: Sink) {
         lock(&self.sinks).insert(key.to_string(), sink);
@@ -508,15 +563,20 @@ fn start_host(socket: &Path) -> Result<(), String> {
         .map_err(|error| format!("could not start the terminal host: {error}"))
 }
 
+/// Check that both sides speak the same protocol, and learn what this host can do.
+fn hello(client: Arc<HostClient>) -> Result<Arc<HostClient>, String> {
+    let answer = client.request(json!({ "op": "hello" }))?;
+    match answer.get("protocol").and_then(Value::as_u64) {
+        Some(PROTOCOL) => {
+            client.flow.store(answer.get("flow").and_then(Value::as_bool) == Some(true), Ordering::SeqCst);
+            Ok(client)
+        }
+        other => Err(format!("terminal host speaks protocol {other:?}, expected {PROTOCOL}")),
+    }
+}
+
 /// Connect to the host at `socket`, starting one when none answers.
 pub fn connect_or_start(socket: &Path, start: impl Fn(&Path) -> Result<(), String>) -> Result<Arc<HostClient>, String> {
-    let hello = |client: Arc<HostClient>| -> Result<Arc<HostClient>, String> {
-        let answer = client.request(json!({ "op": "hello" }))?;
-        match answer.get("protocol").and_then(Value::as_u64) {
-            Some(PROTOCOL) => Ok(client),
-            other => Err(format!("terminal host speaks protocol {other:?}, expected {PROTOCOL}")),
-        }
-    };
     if let Ok(client) = HostClient::connect(socket) {
         return hello(client);
     }
@@ -568,7 +628,7 @@ pub fn existing_client(app_data: &Path) -> Option<Arc<HostClient>> {
     if let Some(client) = lock(&CLIENT).as_ref() {
         return Some(client.clone());
     }
-    let client = HostClient::connect(&socket_path(app_data)).ok()?;
+    let client = hello(HostClient::connect(&socket_path(app_data)).ok()?).ok()?;
     *lock(&CLIENT) = Some(client.clone());
     Some(client)
 }
@@ -678,6 +738,68 @@ mod tests {
         wait_until("exit event", || lock(&ended).contains(&"exit"));
         assert_eq!(second.request(json!({ "op": "alive", "keys": [KEY] })).unwrap(), json!([]));
         assert!(second.request(json!({ "op": "attach", "key": KEY })).is_err(), "a dead shell is never attached");
+        let _ = std::fs::remove_file(socket);
+    }
+
+    #[test]
+    fn a_program_that_does_not_read_its_input_blocks_nobody_else() {
+        let socket = test_host("blocked");
+        let client = connect_or_start(&socket, |_| Err("no host".into())).unwrap();
+        let (busy, idle) = ("test-terminal-0003", "test-terminal-0004");
+        let (busy_output, _) = collect(&client, busy);
+        let (output, _) = collect(&client, idle);
+        for key in [busy, idle] {
+            client.request(json!({ "op": "spawn", "key": key, "cwd": "/tmp", "cols": 80, "rows": 24 })).unwrap();
+        }
+        client.request(json!({ "op": "write", "key": busy, "data": "stty raw -echo; echo is-$((40+2)); sleep 30\r" })).unwrap();
+        wait_until("the busy program", || lock(&busy_output).contains("is-42"));
+        let asked = Instant::now();
+        client.request(json!({ "op": "write", "key": busy, "data": "x".repeat(200_000) })).unwrap();
+        client.request(json!({ "op": "write", "key": idle, "data": "echo still-$((40+3))\r" })).unwrap();
+        wait_until("the other terminal", || lock(&output).contains("still-43"));
+        assert!(asked.elapsed() < Duration::from_secs(4), "took {:?}", asked.elapsed());
+        for key in [busy, idle] {
+            client.request(json!({ "op": "kill", "key": key })).unwrap();
+        }
+        let _ = std::fs::remove_file(socket);
+    }
+
+    #[test]
+    fn output_waits_for_a_view_that_acknowledges_and_never_for_an_older_app() {
+        let socket = test_host("flow");
+        let client = connect_or_start(&socket, |_| Err("no host".into())).unwrap();
+        assert!(client.has_flow());
+        // About 24 MB as fast as it can be written.
+        let flood = "yes 0123456789012345678901234567890123456789012345678901234567890 | head -c 24000000; echo flood-$((40+2))\r";
+        let run = |key: &str, flow: bool| {
+            let (output, _) = collect(&client, key);
+            client.request(json!({ "op": "spawn", "key": key, "cwd": "/tmp", "cols": 80, "rows": 24, "flow": flow })).unwrap();
+            client.request(json!({ "op": "write", "key": key, "data": flood })).unwrap();
+            output
+        };
+        // Older app: it never acknowledges, so it is never made to wait.
+        let output = run("test-terminal-0005", false);
+        wait_until("an unthrottled flood", || lock(&output).contains("flood-42"));
+        // A view that has shown nothing yet is not buried.
+        let key = "test-terminal-0006";
+        let output = run(key, true);
+        wait_until("the first output", || lock(&output).len() > 1_000_000);
+        std::thread::sleep(Duration::from_millis(400));
+        let held = lock(&output).len();
+        assert!(held < 6_000_000, "{held} bytes were pushed at a view that acknowledged none");
+        // Once it says it has caught up, the rest arrives.
+        let mut told = 0;
+        for _ in 0..2000 {
+            let seen = lock(&output).len();
+            client.acknowledge(key, seen - told);
+            told = seen;
+            if lock(&output).contains("flood-42") { break }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(lock(&output).contains("flood-42"));
+        for key in ["test-terminal-0005", key] {
+            client.request(json!({ "op": "kill", "key": key })).unwrap();
+        }
         let _ = std::fs::remove_file(socket);
     }
 
