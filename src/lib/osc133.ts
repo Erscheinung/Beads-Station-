@@ -65,8 +65,27 @@ export function isInterrupt(exitCode: number | null): boolean {
   return exitCode === 130 || exitCode === 143
 }
 
-export function isFailure(end: CommandEnd): boolean {
-  return end.exitCode !== null && end.exitCode !== 0 && !isInterrupt(end.exitCode)
+// Programs that use exit status 1 for "no match" or "they differ".
+const ANSWERS_WITH_ONE = /^(?:[efz]?grep|rg|ag|ack|pgrep|diff|cmp|colordiff|test|\[|\[\[|expr|which)$/
+
+/**
+ * True when exit status 1 from this command line is an answer, not a failure.
+ * The line is read off the screen, so it may start with the prompt; only the
+ * last command of a pipeline decides the status.
+ */
+export function answersWithExitOne(commandLine: string): boolean {
+  // Up to the first prompt sign is the prompt; without one, the line starts with the command.
+  const typed = commandLine.replace(/^[^$%>#\u276f\u279c\u03bb]*[$%>#\u276f\u279c\u03bb]\s+/, '')
+  const words = (typed.split(/\|\|?|&&|;/).pop() ?? '').trim().split(/\s+/)
+  // The program itself, not its arguments: `npm run test` and `pytest test` do fail with 1.
+  while (words.length > 1 && (/^\w+=/.test(words[0]) || /^(?:sudo|env|command|time|nice|nohup)$/.test(words[0]))) words.shift()
+  const program = (words[0] ?? '').split('/').pop() ?? ''
+  return ANSWERS_WITH_ONE.test(program) || (program === 'git' && /^(?:diff|grep)$/.test(words.slice(1).find(word => !word.startsWith('-')) ?? ''))
+}
+
+export function isFailure(end: CommandEnd, commandLine = ''): boolean {
+  if (end.exitCode === null || end.exitCode === 0 || isInterrupt(end.exitCode)) return false
+  return !(end.exitCode === 1 && answersWithExitOne(commandLine))
 }
 
 /** For "a long command finished" messages: 1m 12s, 45s. */
@@ -80,7 +99,7 @@ export function formatDuration(ms: number): string {
   return `${hours}h ${minutes % 60}m`
 }
 
-/** Shell lines for shells the app does not set up itself (zsh panes already report). */
+/** Lines for shells the app cannot set up: bash, and fish on another machine. zsh and fish panes report already; a second `D` mark is ignored. */
 export const SHELL_SNIPPETS: Readonly<Record<'bash' | 'fish', string>> = {
   bash: String.raw`# Beads Station: report command ends (OSC 133), add to ~/.bashrc
 PS0='\[\e]133;C\a\]'"$PS0"

@@ -344,7 +344,7 @@ export function nudgeCat(state: CatState, kind: 'waiting' | 'done', target: CatT
   if (state.mode === 'drag') return state
   // On the floor there is nothing to point at: you can already see the pane, so a click just pets.
   if (target.y <= 0) return { ...notifyCat(state, kind, target.x, rng), nudgeFor: null }
-  const goalX = clamp(target.x, 0.02, 0.98)
+  const goalX = clamp(target.x, 0, 1)
   const mood: CatMood = kind === 'waiting' ? 'alert' : 'heart'
   // Already up high (on a seam, a tab, mid-jump): jump straight across to the new spot.
   if (state.mode !== 'away' && isAloft(state)) {

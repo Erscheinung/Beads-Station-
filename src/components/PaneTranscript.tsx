@@ -4,7 +4,11 @@
 // pane-adjacent action, Fork here, opens a new split of its own.
 
 import { useRef, useState } from 'react'
-import { TurnView } from './designer/ConversationView'
+import { ChatThread, TurnView } from './designer/ConversationView'
+import { conversationTitle, lastAnswer } from './ConversationReader'
+import { copyText } from '../lib/copyText'
+import { openInEditor } from '../lib/openInEditor'
+import { ProviderMark } from './ProviderMark'
 import { ConversationSearch, useConversationFind } from './designer/ConversationSearch'
 import { addShelfItem } from './designer/shelf'
 import { filterTurns, turnProse, usageLine, type TranscriptTurn } from './designer/transcripts'
@@ -28,6 +32,8 @@ export function PaneTranscript({ paneId, cwd, cli, sessionId }: { paneId: string
   const running = isRunningSession(stamp?.modifiedMs, now)
   const last = transcript ? lastTurnLabel(transcript.turns, stamp?.modifiedMs, now) : null
 
+  const answer = lastAnswer(transcript)
+
   const pin = (turn: TranscriptTurn, index: number) => {
     const prose = turnProse(turn)
     const workspace = activeWorkspace()
@@ -40,14 +46,15 @@ export function PaneTranscript({ paneId, cwd, cli, sessionId }: { paneId: string
   return <aside className="bs-pane-transcript" data-testid="pane-transcript" data-transcript-pane={paneId} aria-label={`${label} transcript`}
     onMouseDown={event => event.stopPropagation()}>
     <div className="bs-restored__head">
-      <span className={`bs-restored__badge bs-restored__badge--${cli}`}>{label}</span>
-      <span className="bs-restored__title">Transcript</span>
+      <span className="bs-restored__mark" data-provider={cli} title={label}><ProviderMark id={cli} size={18} /></span>
+      <span className="bs-restored__names">
+      <span className="bs-restored__title">{conversationTitle(transcript) ?? 'Transcript'}</span>
       <span className="bs-restored__meta">
         {transcript ? usageLine(transcript.usage) : 'Loading…'}
         {last ? ` · ${last}` : ''}
         {running && <span data-testid="pane-transcript-running" style={{ marginLeft: 6, color: 'var(--bs-green)' }}><span className="bs-pulse-dot" style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: 'var(--bs-green)', marginRight: 4 }} aria-hidden />running</span>}
-      </span>
-      <span className="bs-restored__spacer" />
+      </span></span>
+      {answer && <button className="bs-restored__link" title="Copy the newest answer as Markdown" onClick={() => copyText(answer)}>Copy answer</button>}
       <button className="bs-restored__link" aria-label="Hide transcript" title="Hide the transcript" onClick={() => setTranscriptOpen(paneId, false)}>Hide</button>
     </div>
     <div className="bs-restored__head">
@@ -55,13 +62,14 @@ export function PaneTranscript({ paneId, cwd, cli, sessionId }: { paneId: string
     </div>
     <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {behind > 0 && <button className="bs-new-turns-pill" data-testid="pane-transcript-new-turns" onClick={jumpToEnd}>New turns ↓{behind > 1 ? ` (${behind})` : ''}</button>}
-      <div ref={scroller} onScroll={onScroll} className="bs-saved-screen bs-restored__body" data-testid="pane-transcript-scroll" tabIndex={0} style={{ height: '100%' }}>
+      <div ref={scroller} onScroll={onScroll} className="bs-restored__body bs-conv-reading" data-testid="pane-transcript-scroll" tabIndex={0}>
         {error && !transcript && <p className="bs-restored__note" role="alert">{error}</p>}
         {transcript?.truncated && <p className="bs-restored__note">This session is large; the most recent part is shown.</p>}
         {transcript && turns.length === 0 && <p className="bs-restored__note">{query ? 'No turn matches that search.' : 'Nothing readable in this session yet.'}</p>}
-        {turns.map((turn, index) => <TurnView key={`${turn.at ?? ''}:${index}:${turn.role}`} turn={turn} agentLabel={label} provider={cli} highlight={find.words}
+        <ChatThread turns={turns} lazy={!query && turns.length > 30} renderTurn={(turn, index) => <TurnView turn={turn} agentLabel={label} provider={cli} highlight={find.words}
           pinned={pinned === index} onPin={() => pin(turn, index)}
-          onFork={canFork(cli) ? () => { forkSession({ cwd, provider: cli, sessionId }) } : undefined} />)}
+          onOpenFile={path => { void openInEditor({ path }, { cwd }) }} onOpenPath={(path, line, col) => { void openInEditor({ path, line, col }, { cwd }) }}
+          onFork={canFork(cli) ? () => { forkSession({ cwd, provider: cli, sessionId }) } : undefined} />} />
       </div>
     </div>
   </aside>

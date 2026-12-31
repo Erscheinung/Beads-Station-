@@ -28,10 +28,7 @@ fn expand_home(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// "dir", "file" or "missing" for each path, in order. Symlinks are followed
-/// by the stat, which only tells a folder from a file; nothing is read.
-#[tauri::command]
-pub fn pin_kinds(paths: Vec<String>) -> Vec<String> {
+fn pin_kinds_sync(paths: &[String]) -> Vec<String> {
     paths
         .iter()
         .take(MAX_STAT_PATHS)
@@ -44,6 +41,15 @@ pub fn pin_kinds(paths: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+/// "dir", "file" or "missing" for each path, in order. Symlinks are followed
+/// by the stat, which only tells a folder from a file; nothing is read.
+#[tauri::command]
+pub async fn pin_kinds(paths: Vec<String>) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || pin_kinds_sync(&paths))
+        .await
+        .unwrap_or_default()
+}
+
 /// Things `open` would launch or install rather than show: reveal them instead.
 fn runs_code(path: &Path) -> bool {
     matches!(
@@ -52,11 +58,8 @@ fn runs_code(path: &Path) -> bool {
     )
 }
 
-/// Open a pinned file or folder with the system (Finder, or the file's default
-/// app). Programs and installers are revealed in Finder, never launched.
-#[tauri::command]
-pub fn pin_open(path: String) -> Result<(), String> {
-    let target = expand_home(&path);
+fn pin_open_sync(path: &str) -> Result<(), String> {
+    let target = expand_home(path);
     if !target.exists() {
         return Err(format!("{path} no longer exists"));
     }
@@ -87,6 +90,15 @@ pub fn pin_open(path: String) -> Result<(), String> {
         command
     };
     command.spawn().map(|_| ()).map_err(|e| format!("open: {e}"))
+}
+
+/// Open a pinned file or folder with the system (Finder, or the file's default
+/// app). Programs and installers are revealed in Finder, never launched.
+#[tauri::command]
+pub async fn pin_open(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || pin_open_sync(&path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -258,11 +270,11 @@ mod tests {
         assert_eq!(note.content.len(), MAX_NOTE_BYTES);
     }
 
-    #[test]
-    fn kinds_tell_folders_from_files() {
+    #[tokio::test]
+    async fn kinds_tell_folders_from_files() {
         let dir = scratch("kinds");
         fs::write(dir.join("f.txt"), "x").unwrap();
-        let kinds = pin_kinds(vec![dir.to_string_lossy().into(), dir.join("f.txt").to_string_lossy().into(), dir.join("nope").to_string_lossy().into()]);
+        let kinds = pin_kinds(vec![dir.to_string_lossy().into(), dir.join("f.txt").to_string_lossy().into(), dir.join("nope").to_string_lossy().into()]).await;
         assert_eq!(kinds, vec!["dir", "file", "missing"]);
     }
 }

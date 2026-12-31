@@ -4,7 +4,7 @@
 // RV1 checklist). These tests lock the tree algebra: split, close/collapse,
 // tab lifecycle, directional focus — the parts that silently corrupt state.
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   useTermPanes as _use, // referenced to keep the module import side-effect
   splitActive,
@@ -42,6 +42,7 @@ import {
   setPaneAgentCli,
   activateRestoredPane,
   takePaneStartupCommand, setPaneAgentSession, paneResumeCommand, normalizeBrowserUrl, spawnBrowser, setBrowserUrl, paneHostKey,
+  subscribeTermPanes, updatePaneScreen, flushTermPanePersistence,
 } from './termPanes'
 import { setSessionPreferences } from './sessionPreferences'
 
@@ -718,5 +719,58 @@ describe('bringing a folder in from outside', () => {
     const newPane = panes.activeTerminalPaneId()
     expect([parent.a.paneId, parent.b.paneId].sort()).toEqual([first, newPane].sort())
     expect(panes.leavesOf(root).map(leaf => leaf.paneId)).toContain(second)
+  })
+})
+
+describe('updatePaneScreen lazy persistence', () => {
+  beforeEach(() => reset())
+
+  it('saves screens without notifying subscribers, flushes lazily or on hide, and skips re-stringifying unchanged workspaces', () => {
+    vi.useFakeTimers()
+    try {
+      setActiveProject('screen-a', '/tmp/screen-a')
+      const paneA = leavesOf(activeTabRoot())[0].paneId
+      setActiveProject('screen-b', '/tmp/screen-b')
+      const paneB = leavesOf(activeTabRoot())[0].paneId
+      flushTermPanePersistence()
+
+      const listener = vi.fn()
+      const unsub = subscribeTermPanes(listener)
+      const stringifySpy = vi.spyOn(JSON, 'stringify')
+
+      const screen = { lines: ['hello world'], cols: 80, rows: 24, buffer: 'normal' as const, cursorX: 5, cursorY: 0, capturedAt: 12345 }
+      updatePaneScreen(paneB, screen)
+      expect(listener).not.toHaveBeenCalled()
+      // Lazy write: not persisted synchronously.
+      expect(stringifySpy).not.toHaveBeenCalled()
+
+      // Flushing on pagehide persists the screen without re-stringifying screen-a's cached state.
+      window.dispatchEvent(new Event('pagehide'))
+      const savedAfterHide = localStorage.getItem('beads-station.termPanes')
+      expect(savedAfterHide).toContain('hello world')
+      // Only screen-b's sanitized state object was stringified (not screen-a's).
+      const stateStringifies = stringifySpy.mock.calls.filter(([arg]) => typeof arg === 'object' && arg !== null && 'tabs' in arg)
+      expect(stateStringifies).toHaveLength(1)
+
+      // Update again and let the lazy timer flush; verify reload round-trip.
+      const screen2 = { ...screen, lines: ['after timer'], capturedAt: 23456 }
+      updatePaneScreen(paneA, screen2)
+      expect(listener).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(2_100)
+      const savedJson = localStorage.getItem('beads-station.termPanes')
+      expect(savedJson).toContain('after timer')
+
+      setActiveProject('screen-other', '/tmp/screen-other')
+      restoreProjects(savedJson)
+      setActiveProject('screen-a', '/tmp/screen-a')
+      expect(leavesOf(activeTabRoot())[0].savedScreen).toEqual(screen2)
+      setActiveProject('screen-b', '/tmp/screen-b')
+      expect(leavesOf(activeTabRoot())[0].savedScreen).toEqual(screen)
+
+      stringifySpy.mockRestore()
+      unsub()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

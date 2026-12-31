@@ -1,4 +1,4 @@
-import { test, expect, seedConfirmed } from './helpers'
+import { test, expect, seedConfirmed, emit } from './helpers'
 import type { Page } from '@playwright/test'
 
 // 0.2.1 holistic upgrade: restored agent panes read as conversations and
@@ -92,7 +92,42 @@ test('with the opt-in setting, a restored pane whose conversation is known reope
   await expect(page.locator('[data-restored-pane]')).toHaveCount(0)
 })
 
+test('with that setting on, picking another conversation still only shows it', async ({ page }) => {
+  const panes = structuredClone(restoredClaudePane) as any
+  const leaf = panes.projects['proj-a'].tabs[0].root
+  delete leaf.agentSessionId
+  leaf.savedScreen.capturedAt = Date.now() - 30 * 86_400_000 // Older than every conversation: none is recovered.
+  await open(page, { panes, prefs: { autoResumeAgents: true } })
+  const pane = page.locator('[data-restored-pane]')
+  await pane.getByRole('button', { name: 'Other conversations' }).click()
+  await pane.getByRole('menuitemradio', { name: /Fix the header spacing/ }).click()
+  await expect(pane.getByTestId('restored-conversation')).toBeVisible()
+  expect(await log(page, 'pty_spawn')).toEqual([])
+})
+
+test('an agent started from the pane menu gets the same signals as from the top bar, and a menu whose pane is gone takes no keys', async ({ page }) => {
+  await open(page)
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  await page.locator('.xterm-screen').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Start Claude beside it' }).click()
+  // The line is typed once the new shell has shown its prompt.
+  await expect.poll(async () => (await log(page, 'pty_spawn')).length).toBe(2)
+  await emit(page, `pty_data:${(await log(page, 'pty_spawn'))[1].args.eventKey}`, { id: 2, data: '$ ' })
+  await expect.poll(async () => (await log(page, 'pty_write')).map((entry: any) => entry.args.data).join('')).toContain('claude --settings')
+
+  await page.locator('.xterm-screen').first().click({ button: 'right' })
+  await expect(page.getByRole('menu', { name: 'Pane actions' })).toBeVisible()
+  await page.evaluate(() => (document.querySelectorAll('[data-workspace-tab]')[1] as HTMLElement).click()) // No pointer event: as a shortcut does it.
+  await expect(page.getByRole('menu', { name: 'Pane actions' })).toHaveCount(0)
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  await page.locator('.xterm-helper-textarea').first().focus()
+  await page.keyboard.type('zq')
+  await expect.poll(async () => (await log(page, 'pty_write')).map((entry: any) => entry.args.data).join('')).toMatch(/zq$/)
+})
+
 test('the top bar reaches every Designer view from the Terminal and back with one key', async ({ page }) => {
+  // Wide enough that every view has its own button; narrow-030.spec.ts covers the menu.
+  await page.setViewportSize({ width: 1440, height: 800 })
   await open(page)
   const places = page.getByRole('navigation', { name: 'Views' })
   await expect(places.getByRole('button', { name: 'Terminal', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -124,7 +159,9 @@ test('launchers start the configured command in a new pane, only on a click', as
   const launchers = page.getByRole('group', { name: 'Start an agent in a new pane' })
   await expect(launchers.getByRole('button')).toHaveCount(3)
   const gemini = launchers.getByRole('button', { name: 'Start Gemini chat', exact: true })
-  await expect(gemini).toHaveAttribute('title', /google/)
+  // Hovering tells what is left of the account; it starts nothing.
+  await gemini.hover()
+  await expect(page.getByTestId('usage-card')).toBeVisible()
   const before = (await log(page, 'pty_spawn')).length
   const panesBefore = (await page.evaluate(() => (window as any).__bsTerm.paneCount)) as number
   await gemini.click()

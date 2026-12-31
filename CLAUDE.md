@@ -274,6 +274,23 @@ Phone alerts, both switches off by default. Built in a cloud session with automa
 - **Reminders** (`src/lib/phoneReminderPlan.ts` is pure, `src/state/phoneReminders.ts` drives it, `src-tauri/src/reminders.rs` runs constant AppleScripts with argv). Text comes from a fixed vocabulary; never copy a terminal message into it. One-way: never read a reminder back, never let one approve.
 - **`isAttended`** (`paneNotifications.ts`) is false while away. Pane notifications for ended long commands have source `command`.
 
+## v0.3.0 (plan `docs/roadmap-0.2/PLAN-0.3.0.md`, epic `Code-h5p`)
+
+Automated evidence only; hands-on list in `docs/roadmap-0.2/prompts/HANDS-ON-0.3.0.md`.
+
+- **Leader** (`src/state/leaderTree.ts`) is one tree for every focus; `useVimNav.ts` only arms it and passes keys. Add a key there and it shows in the menu, Settings and the shortcut sheet. `keyModes.ts` holds the modes that take every key (pane letters, quick select, resize); Escape always leaves.
+- **Usage card** (`UsageCard.tsx`, `state/usageCard.ts`). Hover reads local files and starts no CLI; only Gemini's **Read now** runs `agy usage`. A card that is not pinned must never consume a key: Escape belongs to the editor.
+- **Agent settings** (`src-tauri/src/agent_config.rs`, `AgentQuickSettings.tsx`). Writes are limited to an allowlist of keys or to a listed file whose `revision` still matches; a file with a masked value is refused; the old version goes to `config-backups` in app data. Modes that skip every check are never offered as a choice.
+- **Themes.** Signature themes are in `src/themes/signature.ts`; `deriveChrome` in `themeImport.ts` corrects colours and `themeContrast.test.ts` checks every bundled theme. Use `--bs-on-accent` and friends for text on a fill, `--bs-font-ui` for interface text, never a hex value.
+- **Headless view**: `headlessSummary.ts` is the pure model behind Summary, Changes and Activity. An exit without a result is not success.
+- **Desk** (`src/components/designer/desk/`) is the default Designer view and reads one bounded transcript. It folds the agents column, so tests that need that column set `beads-station.designer-view.v2` to `requests`.
+- **Board work** (`src/lib/boardWork.ts`, `board/BoardWork.tsx`, `BoardReader.tsx`, `src-tauri/src/code_notes.rs`). Handing a ticket over claims it first and starts nothing when that fails; work that already has a pane is shown, never started twice; no key starts an agent. `Leaf.ticket` and `Leaf.task` tie a pane to its work. An agent's state comes from its pane (`isWriting`, pane notifications), never from the ticket's status. `.beads` is only created after the user confirms the first save.
+- **Games** (`src/charm/games/`) load on demand and draw from a snapshot of the panes; one animation loop, none between rounds.
+- **Terminal padding** is on `.xterm` because FitAddon subtracts it. Position maths must use `.xterm-screen`.
+- **Top bar** folds the Designer views into a menu when they do not fit (`useCrowded`); browser tests that click a view button need a 1440 px window.
+- **CI**: `checks.yml` runs on pull requests (types, unit, browser in three shards, Rust on three systems). `release.yml` uses `docs/releases/<tag>.md` as the release text.
+- `shots-030.spec.ts` with `BS_LOOK=<folder> BS_THEMES=a,b` renders every new surface; README images come from it.
+
 ## Future: Svelte migration (`Code-cuh`)
 
 Migrate the React/TSX frontend to Svelte 5 **incrementally and in readable,

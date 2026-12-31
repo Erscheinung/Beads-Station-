@@ -5,6 +5,7 @@
 // pure rules (what counts as injected, grouping, days, windowing) live in
 // chatModel.ts. Colours come from the active theme variables.
 
+import { copyText } from '../../lib/copyText'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { MarkdownText } from '../LazyMarkdown'
 import { ProviderMark, type ProviderMarkId } from '../ProviderMark'
@@ -165,9 +166,10 @@ export function TurnView({ turn, pinned, onPin, onFork, onOpenFile, onOpenPath, 
       {turn.files.length > 0 && <p className="bs-chat-files">Changed: {turn.files.map(file => onOpenFile
         ? <button key={file} className="bs-chat-file bs-chat-file-button" title={`Open ${file.split('/').pop()} in your editor`} onClick={() => onOpenFile(file)}>{file.split('/').slice(-2).join('/')}</button>
         : <code key={file} className="bs-chat-file">{file.split('/').slice(-2).join('/')}</code>)}</p>}
-      {(time || canFork || canPin) && <div className="bs-chat-actions">
+      {(time || canFork || canPin || prose) && <div className="bs-chat-actions">
         {time && <time className="bs-chat-time" dateTime={turn.at ?? undefined}>{time}</time>}
         {canFork && <button className="bs-chat-act" onClick={onFork} aria-label="Fork here" title="Fork the whole session into a new split (the CLIs cannot fork at one message)"><ForkIcon /></button>}
+        {prose && <button className="bs-chat-act" onClick={() => copyText(prose)} aria-label={user ? 'Copy this prompt' : 'Copy this answer'} title="Copy as Markdown"><span className="codicon codicon-copy" aria-hidden /></button>}
         {canPin && <button className={`bs-chat-act${pinned ? ' bs-chat-act--on' : ''}`} onClick={onPin} aria-label="Pin this answer" aria-pressed={Boolean(pinned)} title="Keep this in Pinned, to type into a prompt later"><PinIcon /></button>}
       </div>}
     </div>

@@ -39,6 +39,16 @@ describe('idle scenes', () => {
         expect((performance.now() - started) / 60).toBeLessThan(20)
         expect(scene.render().length).toBeLessThanOrEqual(MAX_COLS * MAX_ROWS + MAX_ROWS)
       })
+      it('uses multiple tones on visible glyphs', () => {
+        const scene = createScene(id, 60, 20, 8)
+        const used = new Set<string>()
+        for (let i = 0; i < 120; i++) {
+          scene.step()
+          const frame = scene.render(), tones = scene.tones()
+          for (let j = 0; j < frame.length; j++) if (frame[j] !== ' ' && TONES.includes(tones[j])) used.add(tones[j])
+        }
+        expect(used.size).toBeGreaterThan(1)
+      })
       it('actually animates', () => {
         const all = frames(id, 9, 300)
         expect(new Set(all).size).toBeGreaterThan(5)
@@ -68,9 +78,9 @@ describe('idle scenes', () => {
     expect(count(list[199])).toBeGreaterThan(count(list[0]))
   })
 
-  it('offers at least nine scenes, five of them new', () => {
-    expect(SCENE_IDS.length).toBeGreaterThanOrEqual(9)
-    for (const id of ['warp', 'beadrain', 'life', 'city', 'lighthouse', 'fireflies', 'orbits'] as const) expect(SCENE_IDS).toContain(id)
+  it('registers every idle picture', () => {
+    expect(SCENE_IDS.length).toBeGreaterThanOrEqual(16)
+    for (const id of ['warp', 'beadrain', 'life', 'city', 'lighthouse', 'fireflies', 'orbits', 'crossing', 'jellyfish', 'rooftop', 'mycelium', 'terminal'] as const) expect(SCENE_IDS).toContain(id)
   })
 
   it('warp spreads outward: late frames have stars far from the centre', () => {

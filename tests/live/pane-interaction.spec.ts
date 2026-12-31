@@ -28,7 +28,7 @@ test('unsplit can be undone with Join tabs, keeping every pane', async ({ page }
 
 test('Restore split brings the previous layout back after Unsplit', async ({ page }) => {
   const restore = page.getByRole('button', { name: 'Restore split layout', exact: true })
-  await expect(restore).toBeDisabled()
+  await expect(restore).toHaveCount(0)
   await page.getByRole('button', { name: 'Split right', exact: true }).click()
   const panes = await page.locator('[data-terminal-pane]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-terminal-pane')))
   await page.getByRole('button', { name: 'Unsplit to tabs', exact: true }).click()
@@ -38,7 +38,7 @@ test('Restore split brings the previous layout back after Unsplit', async ({ pag
   await expect(page.getByRole('tab', { name: /Terminal tab/ })).toHaveCount(0)
   const after = await page.locator('[data-terminal-pane]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-terminal-pane')))
   expect(after.sort()).toEqual(panes.sort())
-  await expect(restore).toBeDisabled()
+  await expect(restore).toHaveCount(0)
 })
 
 test('terminal tabs reorder by dragging with the pointer', async ({ page }) => {

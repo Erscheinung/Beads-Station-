@@ -20,6 +20,7 @@ export const COMMANDS = [
   { id: 'designer', label: 'Go to Designer' },
   { id: 'terminal', label: 'Go to Terminal' },
   { id: 'toggleSkin', label: 'Switch between Terminal and Designer', binding: 'Mod+Shift+D' },
+  { id: 'designer.desk', label: 'Designer: Desk (what happened, what needs you)' },
   { id: 'designer.requests', label: 'Designer: Requests' },
   { id: 'designer.session', label: 'Designer: Session' },
   // Command+Y is "show history" in browsers.
@@ -52,6 +53,15 @@ export const COMMANDS = [
   { id: 'resizeRight', label: 'Resize terminal split right', binding: 'Ctrl+Shift+ArrowRight', repo: true },
   { id: 'resizeUp', label: 'Resize terminal split up', binding: 'Ctrl+Shift+ArrowUp', repo: true },
   { id: 'resizeDown', label: 'Resize terminal split down', binding: 'Ctrl+Shift+ArrowDown', repo: true },
+  { id: 'paneHints', label: 'Jump to a pane by letter', repo: true },
+  { id: 'quickSelect', label: 'Copy or open a path, link or commit on screen by letter', binding: 'Mod+;', repo: true },
+  { id: 'lastPane', label: 'Back to the last pane', repo: true },
+  { id: 'equalizeSplits', label: 'Make terminal splits equal', repo: true },
+  { id: 'rotateSplit', label: 'Turn the split around this pane', repo: true },
+  { id: 'paneToTab', label: 'Move this pane to its own tab', repo: true },
+  { id: 'promptPrevious', label: 'Scroll to the previous prompt', repo: true },
+  { id: 'promptNext', label: 'Scroll to the next prompt', repo: true },
+  { id: 'copyLastOutput', label: 'Copy the output of the last command', repo: true },
   { id: 'terminalFontLarger', label: 'Terminal text larger', binding: 'Mod+=' },
   { id: 'terminalFontSmaller', label: 'Terminal text smaller', binding: 'Mod+-' },
   { id: 'terminalFontReset', label: 'Terminal text default size', binding: 'Mod+0' },
@@ -108,42 +118,6 @@ export const COMMANDS = [
 ] satisfies { id: string; label: string; binding?: string; repo?: boolean }[]
 export type CommandId = typeof COMMANDS[number]['id'] | `recipe:${string}`
 
-export interface LeaderShortcut {
-  key: string
-  label: string
-}
-
-// Leader chords are intentionally not configurable: they are the small,
-// context-sensitive navigation layer used to keep editor and shell input
-// untouched. These tables are the single source for WhichKey and Settings.
-export const LEADER_SHORTCUTS: Record<'global' | 'terminal', readonly LeaderShortcut[]> = {
-  global: [
-    { key: 'p', label: 'Cycle project' },
-    { key: 'k', label: 'Command palette' },
-    { key: 'g', label: 'Go to a view… (t r s h p m a l)' },
-    { key: '\\', label: 'Toggle explorer' },
-    { key: 'b', label: 'Focus board' },
-    { key: 'c', label: 'Focus chat' },
-    { key: 's', label: 'Focus sidebar' },
-    { key: 'a', label: 'New agent pane' },
-    { key: 'e', label: 'Open files explorer' },
-    { key: 'q', label: 'Quit' },
-  ],
-  terminal: [
-    { key: 'g', label: 'Go to a view… (t r s h p m a l)' },
-    { key: 's', label: 'Split terminal horizontally' },
-    { key: 'v', label: 'Split terminal vertically' },
-    { key: 't', label: 'New terminal tab' },
-    { key: 'z', label: 'Zoom / restore terminal pane' },
-    { key: 'a', label: 'New agent pane' },
-    { key: 'e', label: 'Open files explorer' },
-    { key: 'x', label: 'Close focused terminal pane' },
-    { key: 'b', label: 'Focus board' },
-    { key: 'c', label: 'Focus chat' },
-    { key: 'p', label: 'Cycle project' },
-    { key: '1–9', label: 'Switch terminal tab' },
-  ],
-}
 const KEY = 'beads-station.command-bindings.v1'
 // Defaults before 0.1.7. Option changes the character a key reports on macOS
 // and Shift changes it on digits and punctuation, so several of these could
@@ -158,6 +132,11 @@ const RETIRED_DEFAULTS = new Set([
 ])
 const RECIPE_KEY = 'beads-station.recipe-bindings.v1'
 const defaults: Record<string, string> = Object.fromEntries(COMMANDS.map(c => [c.id, ('binding' in c ? c.binding : '') || '']))
+// Off macOS, Mod is Control, so Control+Shift+arrow already moves between
+// panes. Resizing is Leader w r there, or any shortcut the user records.
+if (typeof navigator !== 'undefined' && navigator.platform && !/Mac|iPhone|iPad/.test(navigator.platform) && /Win|Linux/.test(navigator.platform)) {
+  for (const id of ['resizeLeft', 'resizeRight', 'resizeUp', 'resizeDown']) defaults[id] = ''
+}
 let bindings = { ...defaults }
 let recipeBindings: Record<string, { label: string; binding: string }> = {}
 // Commands with no saved entry are new since the user last changed a shortcut.

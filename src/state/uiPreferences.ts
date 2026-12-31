@@ -28,6 +28,7 @@ function load(): UiPreferences {
 }
 function emit() { try { localStorage.setItem(KEY, JSON.stringify(state)) } catch { /* non-browser */ }; persistDurableUserConfigKey(KEY); listeners.forEach(l => l()) }
 export function useUiPreferences() { return useSyncExternalStore(l => { listeners.add(l); return () => listeners.delete(l) }, () => state, () => state) }
+export function getUiPreferences(): UiPreferences { return state }
 export function setUiPreferences(next: Partial<UiPreferences>) { state = { ...state, ...next }; emit() }
 // Selecting a view that includes the Explorer is also an explicit request to
 // see it. This matters when a dev/package profile retained the independent

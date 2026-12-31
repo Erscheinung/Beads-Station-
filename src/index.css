@@ -38,6 +38,18 @@
   --bs-yellow:  #e0af68;
   --bs-green:   #9ece6a;
   --bs-red:     #f7768e;
+  --bs-info:    #7aa2f7;
+  --bs-bg-sunken: #1a1b26;
+  /* Text on a filled control; themeImport.ts sets these per theme. Never write #fff on a theme colour. */
+  --bs-on-accent: #1a1b26;
+  --bs-on-orange: #1a1b26;
+  --bs-on-red:    #1a1b26;
+  --bs-on-green:  #1a1b26;
+  /* Provider marks keep their own hue in every theme. */
+  --bs-claude: #d97757;
+  --bs-codex:  #19b38a;
+  --bs-gemini: #7ba4f4;
+  --bs-qwen:   #a78bfa;
 
   /* Semantic */
   --bs-accent: var(--bs-blue);
@@ -53,6 +65,9 @@
   --bg-elev: var(--bs-bg-elev);
   --border: var(--bs-border);
   --accent: var(--bs-blue);
+
+  /* For reading: menus, cards and sheets. Terminal text stays monospaced. */
+  --bs-font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
 }
 
 :root[data-bs-density='compact'] { --bs-density-factor: .75; }
@@ -137,23 +152,12 @@ body {
 .bs-tabstrip::-webkit-scrollbar-track { background: transparent; }
 .bs-tabstrip::-webkit-scrollbar-thumb { background: var(--bs-border); border-radius: 2px; }
 .bs-tab:hover:not(.bs-tab--active) { background: color-mix(in srgb, var(--bs-bg-elev) 50%, transparent); }
-
-/* Diagonal hairline separator between adjacent bufferline tabs. The right
- * edge of every tab carries a 1px slash skewed -12deg; the trailing tab
- * suppresses it so the strip doesn't dead-end with a visual edge. */
-.bs-tab { position: relative; }
-.bs-tab::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 1px;
-  background: var(--bs-border);
-  transform: skewX(-12deg);
-  pointer-events: none;
-}
-.bs-tab:last-child::after { display: none; }
+.bs-tab-item { display: flex; flex-shrink: 0; background: transparent; border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+.bs-tab-item--active { background: var(--bs-bg-elev); border-color: var(--bs-blue); }
+.bs-tab { position: relative; background: transparent; color: var(--bs-fg-muted); }
+.bs-tab--active { color: var(--bs-fg); }
+.bs-tab-close { color: var(--bs-fg-muted); }
+.bs-tab-item--active .bs-tab-close { color: var(--bs-fg); }
 
 /* Phase 3 board styles — tokyonight tokens only. The card's inline boxShadow
  * holds the per-priority inset bar; on hover we compose a 1px hairline lift
@@ -165,44 +169,39 @@ body {
 /* Phase 5 — issue tree */
 .bs-issuetype { display:inline-block; width:14px; text-align:center; font-family:"codicon"; font-size:13px; color: var(--bs-fg-faint); margin-right: 6px; }
 .bs-issuetype--epic::before    { content: "\eb44"; color: var(--bs-magenta); }
-.bs-issuetype--feature::before { content: "\ec10"; color: var(--bs-blue); }
+.bs-issuetype--feature::before { content: "\ec10"; color: var(--bs-info); }
 .bs-issuetype--task::before    { content: "\eab3"; color: var(--bs-cyan); }
 .bs-issuetype--bug::before     { content: "\eaaf"; color: var(--bs-red); }
 .bs-issuetype--chore::before   { content: "\eb6d"; color: var(--bs-fg-faint); }
 .bs-issuetype--unknown::before { content: "\eabc"; color: var(--bs-fg-faint); }
 
 .bs-status-dot { display:inline-block; width:6px; height:6px; border-radius:3px; border:1px solid transparent; flex-shrink:0; }
-.bs-status--open               { background: var(--bs-blue);    border-color: color-mix(in srgb, var(--bs-blue) 60%, var(--bs-bg)); }
+.bs-status--open               { background: var(--bs-info);    border-color: color-mix(in srgb, var(--bs-info) 60%, var(--bs-bg)); }
 .bs-status--in_progress        { background: var(--bs-yellow);  border-color: color-mix(in srgb, var(--bs-yellow) 60%, var(--bs-bg)); }
 .bs-status--blocked            { background: var(--bs-red);     border-color: color-mix(in srgb, var(--bs-red) 60%, var(--bs-bg)); }
-.bs-status--closed             { background: var(--bs-fg-faint);border-color: transparent; opacity: 0.6; }
+.bs-status--closed             { background: var(--bs-fg-faint);border-color: transparent; }
 .bs-status--deferred           { background: transparent;       border-color: var(--bs-fg-faint); }
 
-.bs-tree-chevron { display:inline-block; width:12px; text-align:center; transition: transform 80ms ease; color: var(--bs-fg-faint); cursor: pointer; }
+.bs-tree-chevron { display:inline-block; width:12px; text-align:center; transition: transform 80ms ease; color: var(--bs-fg-faint); cursor: pointer; flex-shrink: 0; }
 .bs-tree-chevron--expanded { transform: rotate(90deg); }
 .bs-tree-chevron--leaf     { visibility: hidden; }
 
-.bs-tree-row { position: relative; display: flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12px; line-height: 18px; height: 28px; min-height: 28px; max-height: 28px; box-sizing: border-box; overflow: hidden; cursor: pointer; }
-.bs-tree-row--group { color: var(--bs-fg-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-.bs-tree-row--active { background: var(--bs-bg-elev); box-shadow: inset 1px 0 0 var(--bs-blue); }
+.bs-tree-row { position: relative; display: flex; align-items: center; gap: 5px; padding: 3px 8px; font-size: 12px; line-height: 18px; height: 28px; min-height: 28px; max-height: 28px; box-sizing: border-box; overflow: hidden; cursor: pointer; }
+.bs-tree-row--group { color: var(--bs-fg-muted); font-size: 11px; }
+.bs-tree-row--active { background: var(--bs-bg-elev); box-shadow: inset 2px 0 0 var(--bs-accent); }
 .bs-tree-row:hover:not(.bs-tree-row--active) { background: color-mix(in srgb, var(--bs-bg-elev) 50%, transparent); }
+.bs-tree-row:focus-visible { outline: 2px solid var(--bs-accent); outline-offset: -2px; }
 
-/* Indent guides — absolute children of each row at left=(d+0.5)*16px. Default
- * --bs-border-faint; --bs-border on rows whose ancestor at depth d is on the
- * cursor row's path (the lit-on-active-branch rule). The 1px hairline runs the
- * full row height so adjacent rows visually stitch into a continuous guide. */
+/* Indent guides — absolute children of each row, lit on the active branch. */
 .bs-tree-guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--bs-border-faint); pointer-events: none; }
 .bs-tree-guide--lit { background: var(--bs-border); }
 
-/* Tree container + leaf row spans. Mostly inherits row defaults; the id
- * fades to --bs-fg-faint and the title flexes to fill remaining width. */
 .bs-tree { padding: 4px 0; }
 .bs-tree-grouplabel { color: inherit; }
-/* Sidebar header ("BEADS · ALL (16)") — was unstyled, so it sat flush against
- * the window's left edge and clipped. Inset it to match the tree rows. */
-.bs-issuelist-header { padding: 6px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bs-fg-muted); border-bottom: 1px solid var(--bs-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bs-tree-id { color: var(--bs-fg-faint); font-size: 11px; }
+.bs-issuelist-header { padding: 6px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bs-fg-muted); border-bottom: 1px solid var(--bs-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-tree-id { color: var(--bs-fg-muted); font-size: 11px; }
 .bs-tree-title { color: var(--bs-fg); font-size: 12px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .bs-tree-chevron { transition: none; } }
 
 /* Phase 6 — claude tool surface */
 
@@ -258,7 +257,7 @@ body {
 .bs-modal-sub           { font-size: 11px; color: var(--bs-fg-muted); margin: 0 0 16px 0; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; word-break: break-all; }
 .bs-modal-actions       { display: flex; gap: 8px; justify-content: flex-end; }
 .bs-modal-btn           { padding: 6px 14px; border: 1px solid var(--bs-border); font-family: inherit; font-size: 12px; cursor: pointer; }
-.bs-modal-btn--primary  { background: var(--bs-blue); color: var(--bs-bg-dark); border-color: var(--bs-blue); }
+.bs-modal-btn--primary  { background: var(--bs-accent); color: var(--bs-on-accent); border-color: var(--bs-accent); }
 .bs-modal-btn--ghost    { background: var(--bs-bg-elev); color: var(--bs-fg); }
 
 /* Tab status dot — second 6px circle to the right of the existing
@@ -676,16 +675,6 @@ body {
 }
 
 /* Notification panel (Code-s8b): one row per waiting pane. */
-.bs-notification-panel { width: min(560px, calc(100vw - 48px)); max-width: none; }
-.bs-notification-panel__list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
-.bs-notification-panel__list li { display: flex; gap: 8px; align-items: stretch; border-top: 1px solid var(--bs-border); padding: 6px 0; }
-.bs-notification-panel__list li > button { font: inherit; font-size: 11px; color: var(--bs-fg); background: var(--bs-bg-elev); border: 1px solid var(--bs-border); cursor: pointer; padding: 4px 8px; }
-.bs-notification-panel__jump { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; text-align: left; }
-.bs-notification-panel__jump:focus-visible { outline: 2px solid var(--bs-blue); outline-offset: 1px; }
-.bs-notification-panel__where { color: var(--bs-fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bs-notification-panel__message { grid-column: 1; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bs-notification-panel__time { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--bs-fg-muted); }
-.bs-toolbar__waiting { color: var(--bs-yellow); border-color: var(--bs-yellow); }
 
 /* Browser pane (Code-470). */
 .bs-browser__inline { border: none; background: transparent; color: var(--bs-blue); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
@@ -736,7 +725,7 @@ body {
 .bs-chat-act { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--bs-fg-muted); cursor: pointer; }
 .bs-chat-act:hover { background: var(--bs-bg-dark); color: var(--bs-fg); }
 .bs-chat-act--on { color: var(--bs-orange); }
-.bs-chat-thinking { color: var(--bs-fg-faint, var(--bs-fg-muted)); opacity: 0.75; font-style: italic; font-size: 11.5px; }
+.bs-chat-thinking { color: var(--bs-fg-faint, var(--bs-fg-muted)); font-style: italic; font-size: 11.5px; }
 .bs-chat-tool { align-self: flex-start; max-width: 100%; min-width: 0; }
 .bs-chat-tool > summary { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; box-sizing: border-box; cursor: pointer; list-style: none; padding: 1px 9px 1px 7px; border: 1px solid var(--bs-border); border-radius: 999px; background: var(--bs-bg-dark); color: var(--bs-fg-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bs-chat-tool > summary:hover { border-color: var(--bs-fg-faint, var(--bs-fg-muted)); }
@@ -783,7 +772,8 @@ body {
  * cursor and grow rightwards while text is composed. Clipping them to the
  * terminal keeps the browser from scrolling the whole window sideways before the
  * line wraps. */
-.xterm { overflow: hidden; contain: paint; }
+/* Room on the left so a split's seam never touches the first letter. FitAddon subtracts this padding when it counts columns. */
+.xterm { overflow: hidden; contain: paint; box-sizing: border-box; padding: 4px 2px 0 8px; }
 .xterm .composition-view { max-width: 100%; overflow: hidden; }
 .xterm .xterm-helper-textarea { overflow: hidden; resize: none; }
 [data-terminal-pane] { overflow: hidden; }
@@ -799,7 +789,7 @@ body {
 .bs-pane-transcript-seam:hover, .bs-pane-transcript-seam:focus-visible { background: var(--bs-blue); opacity: 0.5; outline: none; }
 .bs-pane-transcript-toggle { position: absolute; top: 6px; right: 10px; z-index: 3; padding: 1px 8px; border-radius: 10px; font-size: 11px; cursor: pointer; color: var(--bs-fg-muted); background: var(--bs-bg-dark); border: 1px solid var(--bs-border); opacity: 0.85; }
 .bs-pane-transcript-toggle[aria-pressed="true"] { color: var(--bs-fg); border-color: var(--bs-blue); }
-.bs-new-turns-pill { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 5px 12px; border-radius: 999px; border: none; background: var(--bs-blue); color: #fff; font-weight: 600; font-size: 12px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+.bs-new-turns-pill { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 5px 12px; border-radius: 999px; border: none; background: var(--bs-blue); color: var(--bs-on-accent); font-weight: 600; font-size: 12px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
 
 /* ---------- History reads like a conversation (Code-d2o.7, Code-r5t.5) ----------
    Prose in a readable sans at a measured line length, in the same bubble and
@@ -810,7 +800,7 @@ body {
 .bs-conv-reading .bs-chat-user { margin: 10px 0 2px; }
 .bs-conv-reading .bs-chat-assistant .bs-md p, .bs-conv-reading .bs-chat-assistant .bs-md li { line-height: 1.7; }
 .bs-conv-reading .bs-chat-assistant .bs-md h1, .bs-conv-reading .bs-chat-assistant .bs-md h2, .bs-conv-reading .bs-chat-assistant .bs-md h3 { font-size: 15px; margin-top: 14px; }
-.bs-conv-reading .bs-md code, .bs-conv-reading .bs-md pre code { font-size: 12px; }
+.bs-conv-reading .bs-md code, .bs-conv-reading .bs-md pre, .bs-conv-reading .bs-md pre code { font-family: var(--du-font-mono, 'JetBrains Mono', ui-monospace, Menlo, monospace); font-size: 12px; }
 .bs-conv-reading .bs-chat-tool > summary { font-size: 11.5px; }
 .bs-conv-reading .bs-chat-thinking { font-size: 12px; }
 
@@ -823,7 +813,8 @@ body {
   --bs-bg: #f9f5ee; --bs-bg-dark: #f1ebdf; --bs-bg-elev: #fbf8f2; --bs-bg-float: #fffdf8;
   --bs-fg: #35322e; --bs-fg-muted: #6b665e; --bs-fg-faint: #958f84;
   --bs-border: #e0d7c6; --bs-border-faint: #ebe4d6;
-  --bs-orange: #c2410c; --bs-blue: #1d4ed8; --bs-green: #15803d; --bs-red: #b91c1c; --bs-yellow: #a16207; --bs-cyan: #0e7490; --bs-magenta: #a21caf; --bs-purple: #6d28d9;
+  --bs-orange: #c2410c; --bs-blue: #1d4ed8; --bs-green: #15803d; --bs-red: #b91c1c; --bs-yellow: #a16207; --bs-cyan: #0e7490; --bs-magenta: #a21caf; --bs-purple: #6d28d9; --bs-info: #1d4ed8; --bs-bg-sunken: #f1ebdf;
+  --bs-accent: var(--bs-orange); --bs-on-accent: #ffffff; --bs-on-orange: #ffffff; --bs-on-red: #ffffff; --bs-on-green: #ffffff; --bs-claude: #a8482a; --bs-codex: #0b6e54; --bs-gemini: #2f5fc4; --bs-qwen: #6d28d9;
   --bs-shadow-modal: 0 2px 6px rgba(53, 50, 46, .10);
   color: var(--bs-fg);
   background-color: var(--bs-bg);

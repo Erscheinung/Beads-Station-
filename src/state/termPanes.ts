@@ -54,6 +54,8 @@ export interface Leaf {
   theme?: string
   /** 0.2.7: the ticket this shell was opened for ("Open terminal here" on a Request). A label only. */
   ticket?: string
+  /** 0.3.0: what an agent started from the Board was asked to do, in a few words. A label only. */
+  task?: string
   /**
    * RV2 — additive agent-pane payload. Absent/undefined => legacy shell leaf.
    * Present => this leaf hosts a Claude agent session (ClaudeChat) instead of
@@ -291,6 +293,13 @@ PROJECTS.set(BOOT_PROJECT, state)
 
 const PERSIST_KEY = 'beads-station.termPanes'
 const PERSIST_VERSION = 2
+const PERSIST_MS = 150
+const SCREEN_PERSIST_MS = 2_000
+
+// Cache serialized JSON per immutable TermPanesState so updating one workspace
+// (e.g. a pane screen checkpoint) does not re-sanitize or stringify every
+// unchanged workspace.
+const serializedProjectCache = new WeakMap<TermPanesState, string>()
 
 /** Deep-copy a node, resetting every leaf's ptyId to null (stale after reload). */
 function sanitizeNode(node: Node): Node {
@@ -338,18 +347,27 @@ function sanitizeState(s: TermPanesState): TermPanesState {
   }
 }
 
+function serializeOneProject(s: TermPanesState): string {
+  let cached = serializedProjectCache.get(s)
+  if (cached === undefined) {
+    cached = JSON.stringify(sanitizeState(s))
+    serializedProjectCache.set(s, cached)
+  }
+  return cached
+}
+
 export function serializeProjects(): string {
   // Snapshot every project surface EXCEPT the boot scratch. The live `state`
   // is the active project's surface; the stashed copy in PROJECTS may be stale,
   // so overwrite the active entry with `state` before reading the map.
-  const map: Record<string, TermPanesState> = {}
   const snapshot = new Map(PROJECTS)
   if (activeProjectId !== BOOT_PROJECT) snapshot.set(activeProjectId, state)
+  const parts: string[] = []
   for (const [pid, s] of snapshot) {
     if (pid === BOOT_PROJECT) continue
-    map[pid] = sanitizeState(s)
+    parts.push(`${JSON.stringify(pid)}:${serializeOneProject(s)}`)
   }
-  return JSON.stringify({ v: PERSIST_VERSION, projects: map })
+  return `{"v":${PERSIST_VERSION},"projects":{${parts.join(',')}}}`
 }
 
 export function restoreProjects(json: string | null): void {
@@ -370,16 +388,45 @@ export function restoreProjects(json: string | null): void {
 }
 
 let _persistTimer: ReturnType<typeof setTimeout> | null = null
-function schedulePersist(): void {
-  if (_persistTimer !== null) return
-  _persistTimer = setTimeout(() => {
+let _persistDueAt = 0
+let _persistDirty = false
+
+function writePersistedProjects(): void {
+  if (_persistTimer !== null) {
+    clearTimeout(_persistTimer)
     _persistTimer = null
-    try {
-      localStorage.setItem(PERSIST_KEY, serializeProjects())
-    } catch {
-      /* quota / non-browser — ignore */
-    }
-  }, 150)
+  }
+  _persistDueAt = 0
+  _persistDirty = false
+  try {
+    localStorage.setItem(PERSIST_KEY, serializeProjects())
+  } catch {
+    /* quota / non-browser — ignore */
+  }
+}
+
+function schedulePersist(delayMs = PERSIST_MS): void {
+  _persistDirty = true
+  const dueAt = Date.now() + delayMs
+  if (_persistTimer !== null && _persistDueAt <= dueAt) return
+  if (_persistTimer !== null) clearTimeout(_persistTimer)
+  _persistDueAt = dueAt
+  _persistTimer = setTimeout(writePersistedProjects, delayMs)
+}
+
+try {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && _persistDirty) flushTermPanePersistence()
+    })
+  }
+  if (typeof window !== 'undefined') {
+    const flushIfDirty = () => { if (_persistDirty) flushTermPanePersistence() }
+    window.addEventListener('pagehide', flushIfDirty)
+    window.addEventListener('beforeunload', flushIfDirty)
+  }
+} catch {
+  /* non-browser — ignore */
 }
 
 // Rehydrate persisted surfaces BEFORE any project switch. restore only fills
@@ -462,7 +509,15 @@ function computeSig(): string {
   return `${activeProjectId}|${state.activeTabId}|${bridges}`
 }
 
+// The pane that was active before the current one, for "back to the last pane".
+// Kept per workspace: a visit to another one is not a pane change in this one.
+const currentPane = new Map<string, string | null>()
+const lastPane = new Map<string, string | null>()
+
 function emit(): void {
+  const nowActive = activeTab(state)?.activePaneId ?? null
+  const before = currentPane.get(activeProjectId) ?? null
+  if (nowActive !== before) { lastPane.set(activeProjectId, before); currentPane.set(activeProjectId, nowActive) }
   if (_zoomed && _zoomed !== activeTab(state).activePaneId) {
     _zoomed = null
     zoomListeners.forEach(l => l())
@@ -778,7 +833,7 @@ export function registerPty(paneId: string, ptyId: number): void {
   emit()
 }
 
-/** Store a bounded display snapshot without treating it as a live attachment. */
+/** Store a bounded display snapshot without notifying React subscribers. */
 export function updatePaneScreen(paneId: string, savedScreen: SavedTerminalScreen): void {
   const update = (source: TermPanesState): TermPanesState => {
     const tab = source.tabs.find(candidate => findLeaf(candidate.root, paneId))
@@ -790,14 +845,20 @@ export function updatePaneScreen(paneId: string, savedScreen: SavedTerminalScree
   }
   const before = state
   state = update(state)
+  if (state !== before) {
+    PROJECTS.set(activeProjectId, state)
+    schedulePersist(SCREEN_PERSIST_MS)
+    return
+  }
   for (const [projectId, project] of PROJECTS) {
-    if (project === before && state !== before) PROJECTS.set(projectId, state)
-    else {
-      const next = update(project)
-      if (next !== project) PROJECTS.set(projectId, next)
+    if (projectId === activeProjectId) continue
+    const next = update(project)
+    if (next !== project) {
+      PROJECTS.set(projectId, next)
+      schedulePersist(SCREEN_PERSIST_MS)
+      return
     }
   }
-  if (state !== before) emit()
 }
 
 /** Record which agent CLI, if any, owns the foreground of a shell pane. */
@@ -967,11 +1028,7 @@ export function claimedAgentSessions(): Set<string> {
 
 /** Synchronous close/crash checkpoint; localStorage is the atomic browser-owned value. */
 export function flushTermPanePersistence(): void {
-  if (_persistTimer !== null) {
-    clearTimeout(_persistTimer)
-    _persistTimer = null
-  }
-  try { localStorage.setItem(PERSIST_KEY, serializeProjects()) } catch { /* optional */ }
+  writePersistedProjects()
 }
 
 // ---- mutations ---------------------------------------------------------
@@ -1088,6 +1145,26 @@ export function openTicketTerminal(cwd: string, ticketId: string): string {
     state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({ ...existing, ticket: ticketId.slice(0, 64) })) })
     emit()
   }
+  return paneId
+}
+
+/**
+ * Start a command for a piece of work from the Board, in `cwd`. Beside the
+ * active pane while there is room, otherwise in a new tab, so handing over a
+ * few tickets does not cut the panes into strips. Explicit user action only.
+ */
+export function launchWork(cwd: string, command: string, label: { cli: AgentCli; ticket?: string; task?: string }): string {
+  let paneId: string
+  if (leavesOf(activeTab(state).root).length >= 2) { newTab(); paneId = activeTab(state).activePaneId }
+  else paneId = splitBeside(null, 'v', cwd)
+  const tab = activeTab(state)
+  state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({
+    ...existing, cwd, agentCli: label.cli,
+    ...(label.ticket ? { ticket: label.ticket.slice(0, 64) } : {}),
+    ...(label.task ? { task: label.task.slice(0, 160) } : {}),
+  })) })
+  startupCommands.set(paneId, command)
+  emit()
   return paneId
 }
 
@@ -1574,6 +1651,75 @@ export function resizePane(direction: PaneDirection): void {
   if (!split) return
   const delta = direction === 'left' || direction === 'up' ? -RESIZE_STEP : RESIZE_STEP
   setRatio(split.splitId, split.ratio + delta)
+}
+
+/** Give every pane of the tab the same share: a split's ratio follows how many panes each side holds. */
+export function equalizeSplits(): void {
+  const tab = activeTab(state)
+  // Only panes tiled along the same axis share it; a stack inside a row counts as one column.
+  const span = (node: Node, dir: SplitDir): number => node.kind === 'split' && node.dir === dir ? span(node.a, dir) + span(node.b, dir) : 1
+  const even = (node: Node): Node => {
+    if (node.kind === 'leaf') return node
+    const a = span(node.a, node.dir)
+    return { ...node, ratio: a / (a + span(node.b, node.dir)), a: even(node.a), b: even(node.b) }
+  }
+  if (tab.root.kind === 'leaf') return
+  state = replaceTab(state, tab.id, { ...tab, root: even(tab.root) })
+  emit()
+}
+
+/** The split that directly holds a pane. */
+function parentSplit(node: Node, paneId: string): Split | null {
+  if (node.kind === 'leaf') return null
+  if ([node.a, node.b].some(child => child.kind === 'leaf' && child.paneId === paneId)) return node
+  return parentSplit(node.a, paneId) ?? parentSplit(node.b, paneId)
+}
+
+/** Turn the split around the active pane: side by side becomes stacked, and back. */
+export function rotateSplit(): void {
+  const tab = activeTab(state)
+  const split = parentSplit(tab.root, tab.activePaneId)
+  if (!split) return
+  state = replaceTab(state, tab.id, { ...tab, root: mapSplit(tab.root, split.splitId, s => ({ ...s, dir: s.dir === 'h' ? 'v' : 'h' })) })
+  emit()
+}
+
+/** Exchange two panes of the visible tab. Their shells keep running: only the leaves change places. */
+export function swapPanes(firstId: string, secondId: string): boolean {
+  const tab = activeTab(state)
+  const first = findLeaf(tab.root, firstId)
+  const second = findLeaf(tab.root, secondId)
+  if (!first || !second || first === second) return false
+  const swap = (node: Node): Node => {
+    if (node.kind === 'leaf') return node === first ? second : node === second ? first : node
+    return { ...node, a: swap(node.a), b: swap(node.b) }
+  }
+  state = replaceTab(state, tab.id, { ...tab, root: swap(tab.root) })
+  emit()
+  return true
+}
+
+/** Lift a pane out of its split into a tab of its own, right after the current one. */
+export function movePaneToNewTab(paneId: string): boolean {
+  const tab = state.tabs.find(t => findLeaf(t.root, paneId))
+  if (!tab || tab.root.kind === 'leaf') return false
+  const leaf = findLeaf(tab.root, paneId)!
+  const rest = removeLeaf(tab.root, paneId)!
+  const moved: Tab = { id: uid('tab'), root: leaf, activePaneId: paneId }
+  const kept: Tab = { ...tab, root: rest, activePaneId: tab.activePaneId === paneId ? leavesOf(rest)[0].paneId : tab.activePaneId }
+  state = { ...state, tabs: state.tabs.flatMap(t => t.id === tab.id ? [kept, moved] : [t]), activeTabId: moved.id }
+  emit()
+  return true
+}
+
+/** Alt-Tab for panes: the one that was active before this one, in this workspace. */
+export function focusLastPane(): boolean {
+  const target = lastPane.get(activeProjectId) ?? null
+  const tab = target ? state.tabs.find(t => findLeaf(t.root, target)) : undefined
+  if (!target || !tab) return false
+  state = { ...replaceTab(state, tab.id, { ...tab, activePaneId: target }), activeTabId: tab.id }
+  emit()
+  return true
 }
 
 /** C-w w — cycle to the next leaf in reading order. */

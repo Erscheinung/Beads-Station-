@@ -14,6 +14,7 @@ import { Store } from '@tauri-apps/plugin-store'
 const STORE_FILE = 'user-preferences.json'
 const STORE_KEY = 'config'
 const DURABLE_EXACT_KEYS = new Set([
+  'beads-station.board-preferences.v1',
   'beads-station.ui-preferences',
   'beads-station.ui-customization.v1',
   'beads-station.terminal-appearance',
@@ -65,6 +66,12 @@ function isDurableKey(key: string): boolean {
 
 export function isDurableUserConfigKey(key: string): boolean {
   return isDurableKey(key)
+}
+
+function sameValues(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  return keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key])
 }
 
 function readBrowserValues(): Record<string, string> {
@@ -126,13 +133,18 @@ export async function hydrateDurableUserConfig(): Promise<void> {
     }
 
     const values = { ...browserValues, ...(native?.values ?? {}) }
-    const migrated: DurableUserConfig = { schemaVersion: DURABLE_CONFIG_SCHEMA_VERSION, values }
-    try {
-      await store.set(STORE_KEY, migrated)
-      await store.save()
-      for (const [key, value] of Object.entries(values)) putBrowserValue(key, value)
-    } catch {
-      /* app-data persistence is best-effort; browser state remains usable */
+    const shouldSave = native ? !sameValues(native.values, values) : Object.keys(values).length > 0
+    if (shouldSave) {
+      const migrated: DurableUserConfig = { schemaVersion: DURABLE_CONFIG_SCHEMA_VERSION, values }
+      try {
+        await store.set(STORE_KEY, migrated)
+        await store.save()
+      } catch {
+        /* app-data persistence is best-effort; browser state remains usable */
+      }
+    }
+    for (const [key, value] of Object.entries(values)) {
+      if (browserValues[key] !== value) putBrowserValue(key, value)
     }
   })()
   return hydratePromise

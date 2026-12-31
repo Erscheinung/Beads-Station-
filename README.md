@@ -11,15 +11,15 @@
 
 <p align="center">
   <a href="../../releases/latest"><b>Download</b></a> ·
-  <a href="docs/releases/v0.2.9.md">What is new in 0.2.9</a> ·
-  <a href="docs/releases/v0.2.8.md">0.2.8 notes</a>
+  <a href="docs/releases/v0.3.0.md">What is new in 0.3.0</a> ·
+  <a href="docs/releases">All release notes</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/releases/v0.2.6/developer-fahrenheit.png" width="880" alt="Ticket board above a terminal in the Fahrenheit theme">
+  <img src="docs/images/releases/v0.3.0/workspace.png" width="900" alt="Tickets on the left, Claude and a shell side by side, in the Bathyscope theme">
 </p>
 
-> **Early preview, v0.2.9.** The terminal workspace is a usable daily driver on macOS. This release is covered by unit, Rust and Chromium browser tests; the new phone features have not been tried on a real Mac or iPhone yet. Screenshots come from the browser test harness with a made-up sample project.
+> **Early preview, v0.3.0.** The terminal workspace is a daily driver on macOS. Releases are covered by unit, Rust and Chromium browser tests; what those cannot show is listed in each release's hands-on checklist. Screenshots come from the browser test harness with a made-up sample project.
 
 ## Why
 
@@ -31,105 +31,73 @@ You run Claude Code, Codex and Gemini in real terminals, next to Neovim, and you
 - **Your editor, untouched.** Real Neovim/LazyVim with your config; app shortcuts never steal editor keys.
 - **A Designer view** for requests, sessions, history and review, reading what the terminals already did.
 
-## New in 0.2.9
+## A tour
 
-Two ways to hear from your agents when you walk away. Both are off by default, in **Settings → Notifications → Phone**, and with both off nothing extra runs. Neither has been tried on a real Mac and iPhone yet: the [hands-on checklist](docs/roadmap-0.2/prompts/HANDS-ON-0.2.9.md) is how to check.
-
-<table>
-<tr>
-<td width="50%"><img src="docs/images/releases/v0.2.9/phone-claude.png" alt="Phone settings with Claude on my phone turned on"><br><b>Claude on my phone.</b> Sessions you start or resume here get Claude Code's own Remote Control, so you follow and approve them in the Claude app. On macOS its permission alerts stay quiet while you are at the computer. Beads Station runs no server and approves nothing.</td>
-<td width="50%"><img src="docs/images/releases/v0.2.9/phone-reminders.png" alt="Apple Reminders alert settings with a test button"><br><b>Apple Reminders alerts</b> (experimental, macOS). For Codex, Gemini and long commands: a pane that waits while you are away adds a reminder, and iCloud alerts your iPhone. It names the workspace, never the command.</td>
-</tr>
-<tr>
-<td colspan="2"><img src="docs/images/releases/v0.2.9/away-chip.png" alt="Away chip in the top bar beside a waiting Codex pane"><br><b>Away</b> shows in the top bar while either is on and you have locked the screen or stopped typing. Click it for these settings.</td>
-</tr>
-</table>
-
-## New in 0.2.8
-
-- **Optional Local Qwen (KC AI) integration (off by default).** Enable under **Settings → Agents & Tools → Local Qwen (KC AI)** with a loopback-only URL (`http://127.0.0.1:3090`), choose placement (**Terminal TopBar shortcut**, **Designer tab**, or **Both**), and pick the default dock view (**Chat**, **Overview**, or **Jobs**).
-- **Terminal TopBar shortcut & floating dock.** Adds a 4th `Qwen` ring-and-tail icon beside Claude, Codex, and Gemini in the TopBar launcher pill, toggling a floating Local Qwen dock card (`mode=dock`) without starting any model or background process.
-- **Designer `Local Qwen` tab.** Embeds the modular KC AI workspace (`mode=tab`) in Designer view, syncing the active workspace folder and Paper/Standard look over an origin-restricted, read-only `postMessage` bridge.
-
-## New in 0.2.7
+### Terminals that know what is running in them
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/releases/v0.2.7/cat-nudge-tab.png" alt="The cat sitting on a terminal tab"><br><b>The cat comes to tell you.</b> A pane in another tab finished or needs you: the cat leaps onto that tab and paws at it until you look. Click it to go there.</td>
-<td width="50%"><img src="docs/images/releases/v0.2.7/cat-nudge-split.png" alt="The cat on top of a split"><br><b>In a split,</b> it sits on the top edge of the pane that needs you. It droops its ears when a command fails, and right-click sends it for a nap.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/leader.png" alt="The leader menu over two panes, Relay Lime theme"><br><b>One key opens everything.</b> <code>Cmd+P</code> names each next key: panes, tabs, agents, views, copy. <code>f</code> jumps to a pane by letter.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/pane-menu.png" alt="Right-click menu on a pane, Velvet Rope theme"><br><b>Right-click a pane</b> to copy the last output, find, split, zoom, start an agent beside it or give it its own theme.</td>
 </tr>
 <tr>
-<td><img src="docs/images/releases/v0.2.7/needs-you.png" alt="Needs you count in the top bar"><br><b>Needs you</b> in the top bar: waiting panes, human gates and work to review, one click away.</td>
-<td><img src="docs/images/releases/v0.2.7/command-palette-needs-you.png" alt="Cmd+K with Needs you first"><br><b>Cmd+K</b> lists the same items first.</td>
-</tr>
-<tr>
-<td><img src="docs/images/releases/v0.2.7/peek-compare.png" alt="Peek comparing an image with the last commit"><br><b>Peek compare.</b> Swipe between an image and its last committed version; arrow keys step through the folder.</td>
-<td><img src="docs/images/releases/v0.2.7/history-changes.png" alt="History showing a conversation's commits"><br><b>History</b> shows the commits a conversation made, with their diffs.</td>
-</tr>
-<tr>
-<td><img src="docs/images/releases/v0.2.7/request-templates.png" alt="Request templates"><br><b>Request templates</b> for bugs, features and spikes. <code>h j k l</code> on the Requests board.</td>
-<td><img src="docs/images/releases/v0.2.7/settings-changed-only.png" alt="Settings showing changed rows"><br><b>Settings</b> marks what you changed and keeps your search across sections.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/usage.png" alt="Usage card under the Claude icon, Ion Glass theme"><br><b>What is left, on hover.</b> Session and week limits for Claude, Codex and Gemini, with when they reset and how old the number is.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/restored.png" alt="A restored conversation, Silver Halide theme"><br><b>Pick up after a restart.</b> The pane shows the conversation and starts nothing until you press Enter.</td>
 </tr>
 </table>
 
-## Tour of 0.2.6
+### Agents you can follow
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/releases/v0.2.6/headless-view.png" alt="Headless agent view"><br><b>Headless agents, explained.</b> What the agent is doing now, files read and edited, tool calls folded into steps, and a Result card at the end.</td>
-<td width="50%"><img src="docs/images/releases/v0.2.6/peek.png" alt="Peek overlay over a pane"><br><b>Peek.</b> Cmd+click an image or video path to see it over the pane. Zoom, pan, play, or hand it to Preview or Quick Look.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/headless-summary.png" alt="A headless agent summary, Plotter theme"><br><b>Headless agents, readable.</b> What it was asked, what it is doing now and how it ended.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/headless-changes.png" alt="Diffs made by a headless agent, Fired Clay theme"><br><b>Its changes as diffs,</b> as they happen.</td>
 </tr>
 <tr>
-<td><img src="docs/images/releases/v0.2.6/designer-requests.png" alt="Designer requests with Needs Your Eye"><br><b>Designer.</b> A Needs Your Eye inbox, grouped views, a right rail that folds away, and one Run Bar to start work.</td>
-<td><img src="docs/images/releases/v0.2.6/quick-capture.png" alt="Quick capture"><br><b>Quick capture.</b> Cmd Shift N from anywhere writes a request and can open it in a live session.</td>
-</tr>
-<tr>
-<td><img src="docs/images/releases/v0.2.6/idle-city.png" alt="Night city idle scene"><br><b>Idle scenes.</b> Eleven ASCII scenes when you step away. Any key dismisses them and still reaches the terminal.</td>
-<td><img src="docs/images/releases/v0.2.6/idle-lighthouse.png" alt="Lighthouse idle scene"><br><b>Charm, optional.</b> A pixel cat that climbs split seams and reacts to the terminal, a status-bar face, and scenes that can stay off the pane you were reading.</td>
-</tr>
-<tr>
-<td><img src="docs/images/releases/v0.2.6/settings-search.png" alt="Settings search"><br><b>Settings search</b> jumps to the section with the match. In Cmd+K, commands and Settings always come first.</td>
-<td><img src="docs/images/releases/v0.2.6/usage-chip.png" alt="Usage in the status bar"><br><b>Usage per split.</b> Context and 5-hour and weekly limits for Claude, Codex and Gemini, with their age.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/agent-settings.png" alt="Agent settings as controls, Bathyscope theme"><br><b>Settings without the file.</b> Model, effort and permissions for each CLI, for every project or one. The previous version is kept.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/peek.png" alt="An image peeked at over a pane"><br><b>Peek.</b> <code>Cmd+click</code> an image or video path to see it over the pane, or compare it with the last commit.</td>
 </tr>
 </table>
 
-<details>
-<summary><b>More screenshots</b></summary>
+### Work, with or without tickets
 
-| | |
-| --- | --- |
-| ![Designer Session](docs/images/releases/v0.2.6/designer-session.png) | ![Designer History](docs/images/releases/v0.2.6/designer-history.png) |
-| ![Bead map](docs/images/releases/v0.2.6/designer-bead-map.png) | ![Designer Agents](docs/images/releases/v0.2.6/designer-agents.png) |
-| ![Pinned](docs/images/releases/v0.2.6/designer-shelf.png) | ![Find in pane](docs/images/releases/v0.2.6/find-bar.png) |
-| ![Workspace picker](docs/images/releases/v0.2.6/workspace-picker-fahrenheit.png) | ![About](docs/images/releases/v0.2.6/about.png) |
+<table>
+<tr>
+<td width="50%"><img src="docs/images/releases/v0.3.0/desk.png" alt="The Desk, Seal Paper theme"><br><b>Desk.</b> The newest answer, what needs you and where to pick up.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/board.png" alt="The board, Fired Clay theme"><br><b>Board.</b> Give a ticket, a task or a TODO note from your code to an agent, and see which agent needs you. It is useful before you have a single ticket.</td>
+</tr>
+</table>
 
-</details>
+### Themes with a character of their own
+
+<p align="center"><img src="docs/images/releases/v0.3.0/themes.png" width="900" alt="The same workspace in eight themes"></p>
+
+Relay Lime, Bathyscope, Velvet Rope, Plotter, Fired Clay, Silver Halide, Seal Paper and Ion Glass are new. There are 48 built in, over a thousand more under **Browse all**, and each split can have its own.
+
+### And a cat
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/releases/v0.3.0/game-run.png" alt="Cat Run across two terminal panes, Plotter theme"><br><b>Cat Run</b> plays over the text and splits already on your screen, and pauses when an agent needs you.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/scene.png" alt="Night city idle scene"><br><b>Sixteen idle scenes</b> when you step away. All of it can be turned off in Settings → Charm.</td>
+</tr>
+</table>
 
 ## Install
 
 Download from [Releases](../../releases/latest). Every installer is built by GitHub Actions from the public source, and each release lists its SHA-256 checksums.
 
-- **macOS (Apple Silicon):** open `Beads.Station_0.2.9_aarch64.dmg` and drag **Beads Station** to **Applications**. The app is ad-hoc signed, not notarized: on first launch, right-click it and choose **Open**, or allow it in **System Settings → Privacy & Security**.
-- **Linux (x86_64):** `chmod +x Beads.Station_0.2.9_amd64.AppImage` and run it, or install the `.deb`. Built on Ubuntu 22.04 for broad glibc compatibility.
-- **Windows (x86_64):** run `Beads.Station_0.2.9_x64-setup.exe`.
+- **macOS (Apple Silicon):** open `Beads.Station_0.3.0_aarch64.dmg` and drag **Beads Station** to **Applications**. The app is ad-hoc signed, not notarized: on first launch, right-click it and choose **Open**, or allow it in **System Settings → Privacy & Security**.
+- **Linux (x86_64):** `chmod +x Beads.Station_0.3.0_amd64.AppImage` and run it, or install the `.deb`. Built on Ubuntu 22.04 for broad glibc compatibility.
+- **Windows (x86_64):** run `Beads.Station_0.3.0_x64-setup.exe`.
 
 Install [`bd`](https://github.com/steveyegge/beads) for the ticket surfaces. `claude`, `codex`, `agy` and `nvim` are optional and start only when you ask. Each CLI keeps its own login.
 
-## What is new in 0.2.7
-
-- **The cat comes to tell you:** it leaps onto the tab, or the top of the split, that finished or needs you. Click to go there, double-click for waiting panes, right-click for a nap.
-- **Failed commands:** OSC 133 prompt marks (zsh built in, snippets for bash and fish). The cat droops its ears on a failure, and commands over 30 seconds notify when they end.
-- **Needs you** in the top bar and at the top of Cmd+K.
-- **Headless tokens and cost**, when the CLI reports them.
-- **Designer:** Open terminal here in a ticket's worktree, `h j k l` on the Requests board, request templates, a Session filter with "new since capture", and what each conversation changed in History.
-- **Peek:** step through the folder, compare with the last commit, Open and Reveal on Windows and Linux.
-- **Settings** keeps its search and marks changed rows. **Links open in your browser** again. **Todoist handoff** offered when an agent session ends.
-- **Read-only scripts** to measure memory per pane and whether resuming costs tokens.
-
-Full notes, known gaps and the test checklist: [docs/releases/v0.2.7.md](docs/releases/v0.2.7.md).
-
 ## Earlier releases
 
+- **0.2.9:** opt-in phone alerts: Claude Code's Remote Control for sessions started here, and experimental Apple Reminders for the rest.
+- **0.2.8:** optional Local Qwen dock and Designer tab, off by default.
+- **0.2.7:** the cat comes to the pane that needs you, failed commands, Needs you, request templates, Peek compare.
 - **0.2.6:** new icon, live reflow, Peek, headless agent view, a livelier cat and seven idle scenes, Needs Your Eye, Settings search.
 - **0.2.5:** headless agents show their work, 40 themes plus a 1,239-scheme catalogue, History as a chat, optional Todoist, the first charm.
 - **0.2.4:** headless child agent watcher, full-colour restored screens, Antigravity restore, multi-OS builds.

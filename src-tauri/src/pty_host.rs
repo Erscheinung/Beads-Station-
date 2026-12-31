@@ -259,7 +259,8 @@ impl Host {
                 // A program redraws on a size change. After an attach the size
                 // is often the same, and it still has to redraw for the new view.
                 if unchanged && request.get("redraw").and_then(Value::as_bool) == Some(true) {
-                    if let Some(group) = lock(&terminal.master).process_group_leader() {
+                    let group = lock(&terminal.master).process_group_leader();
+                    if let Some(group) = group {
                         // SAFETY: signalling a process group we started; a stale id only fails.
                         unsafe { libc::killpg(group, libc::SIGWINCH) };
                     }
@@ -274,8 +275,10 @@ impl Host {
             "foreground" => {
                 let terminal = self.terminal(request)?;
                 let want_session = request.get("wantSession").and_then(Value::as_bool) == Some(true);
+                // Drop the PTY master lock before scanning processes or calling lsof.
+                let group = lock(&terminal.master).process_group_leader();
                 // Additive fields: an older app ignores `program` and `cwd`.
-                let found = crate::pty::foreground_of(lock(&terminal.master).as_ref(), want_session);
+                let found = crate::pty::foreground_of_group(group, want_session);
                 Ok(json!({ "cli": found.cli, "sessionId": found.session_id, "program": found.program, "cwd": found.cwd }))
             }
             "kill" => {

@@ -8,6 +8,8 @@ async function bootDesigner(page: import('@playwright/test').Page): Promise<void
   await page.goto('/?ui=designer')
   await page.waitForFunction(() => (window as any).__bsMockReady === true)
   await expect(page.locator('#root')).toBeVisible()
+  // The Desk folds the agents column; Requests shows both.
+  await page.getByRole('button', { name: 'Requests', exact: true }).click()
 }
 
 test('navigation and agents columns resize, clamp, reset and persist', async ({ page }) => {

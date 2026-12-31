@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState } from 'react'
 import './ThemePicker.css'
 import { paletteAppearance, type ThemePalette } from '../lib/themeImport'
 import { catalogueThemeId, loadCatalogue, paletteFromScheme, themeLabel, type Catalogue, type CompactScheme } from '../themes/catalogueLoader'
+import { SIGNATURE_THEMES } from '../themes/signature'
 import { BUNDLED_THEMES, setThemePreview } from '../state/theme'
+
+const SIGNATURE_MOOD = new Map(SIGNATURE_THEMES.map(t => [t.id, t.mood]))
 
 /** What a card needs to draw itself; cheap to build for a catalogue row without parsing a palette. */
 export interface ThemeCardData {
@@ -34,7 +37,7 @@ export function ThemeCard({ card, selected, onSelect, onDoubleClick }: {
   onDoubleClick?: () => void
 }) {
   const [black, red, green, yellow, blue, magenta, cyan] = card.ansi
-  return <button type="button" className="bs-theme-card" aria-pressed={selected} onClick={onSelect} onDoubleClick={onDoubleClick} title={card.label}>
+  return <button type="button" className="bs-theme-card" aria-pressed={selected} onClick={onSelect} onDoubleClick={onDoubleClick} title={SIGNATURE_MOOD.get(card.id) ?? card.label}>
     <span className="bs-theme-card__screen" style={{ background: card.background, color: card.foreground }}>
       <span><span style={{ color: green }}>~</span> <span style={{ color: blue }}>ls</span> src</span>
       <span><span style={{ color: cyan }}>app</span> <span style={{ color: yellow }}>notes</span> <span style={{ color: red }}>fail</span></span>
@@ -44,7 +47,7 @@ export function ThemeCard({ card, selected, onSelect, onDoubleClick }: {
   </button>
 }
 
-/** Dark and Light groups of cards. `current` is highlighted. */
+/** The app's own themes, then Dark and Light groups of cards. `current` is highlighted. */
 export function ThemeGrid({ cards, current, onPick, onUse }: {
   cards: ThemeCardData[]
   current: string | null
@@ -53,10 +56,11 @@ export function ThemeGrid({ cards, current, onPick, onUse }: {
   onUse?: (card: ThemeCardData) => void
 }) {
   const groups = useMemo(() => {
+    const own: ThemeCardData[] = []
     const dark: ThemeCardData[] = []
     const light: ThemeCardData[] = []
-    for (const card of cards) (paletteAppearance({ background: card.background }) === 'light' ? light : dark).push(card)
-    return [['Dark', dark], ['Light', light]] as const
+    for (const card of cards) if (SIGNATURE_MOOD.has(card.id)) own.push(card); else (paletteAppearance({ background: card.background }) === 'light' ? light : dark).push(card)
+    return [['Beads Station', own], ['Dark', dark], ['Light', light]] as const
   }, [cards])
   return <>{groups.map(([title, group]) => group.length > 0 && <section key={title} className="bs-theme-group" aria-label={`${title} themes`}>
     <h5>{title}</h5>

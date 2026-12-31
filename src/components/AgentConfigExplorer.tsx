@@ -2,9 +2,11 @@
 // Code, Codex and Gemini/Antigravity are configured with, globally and in the
 // open workspace: settings, instruction files, agents, skills, commands, MCP.
 //
-// Read-only. Files come from agent_config.rs, which lists only known config
-// locations, never credential files, and masks secret values before the text
-// reaches the page. "Open in editor" hands the file to the user's own editor.
+// Files come from agent_config.rs, which lists only known config locations,
+// never credential files, and masks secret values before the text reaches the
+// page. A file with a masked value cannot be saved from here; "Open in editor"
+// hands it to the user's own editor. The common settings have controls of their
+// own (AgentQuickSettings).
 // Opens from a launcher's right-click menu or the palette.
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
@@ -12,9 +14,11 @@ import { invoke } from '@tauri-apps/api/core'
 import { getProject, getActiveProjectId } from '../state/projects'
 import { openInEditor } from '../lib/openInEditor'
 import { LAUNCHERS, type LauncherId } from '../state/sessionPreferences'
+import { ProviderMark } from './ProviderMark'
+import { AgentQuickSettings } from './AgentQuickSettings'
 
 export interface ConfigEntry { root: 'global' | 'project'; rel: string; group: string; display: string; path: string }
-interface ConfigFile { display: string; path: string; text: string; truncated: boolean; masked: number }
+interface ConfigFile { display: string; path: string; text: string; truncated: boolean; masked: number; revision?: string }
 
 // ---------- open state ----------
 
@@ -52,8 +56,14 @@ export function AgentConfigExplorer() {
   const [selected, setSelected] = useState<ConfigEntry | null>(null)
   const [file, setFile] = useState<ConfigFile | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** The text being edited; null while reading. */
+  const [draft, setDraft] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
+  const [saved, setSaved] = useState(false)
   const project = getActiveProjectId()
   const workspace = project ? getProject(project)?.path ?? null : null
+
+  const dirty = draft !== null && file !== null && draft !== file.text
 
   useEffect(() => { if (provider) setTab(provider) }, [provider])
 
@@ -62,43 +72,59 @@ export function AgentConfigExplorer() {
     let cancelled = false
     setEntries(null); setSelected(null); setFile(null); setError(null)
     invoke<ConfigEntry[]>('agent_config_list', { provider: tab, workspace })
-      .then(list => { if (!cancelled) { setEntries(list ?? []); setSelected((list ?? [])[0] ?? null) } })
+      .then(list => { if (!cancelled) { setEntries(list ?? []) } })
       .catch(failure => { if (!cancelled) { setEntries([]); setError(String(failure)) } })
     return () => { cancelled = true }
   }, [provider, tab, workspace])
 
   useEffect(() => {
-    if (!selected) { setFile(null); return }
+    setDraft(null); setSaved(false); setFile(null); setError(null)
+    if (!selected) return
     let cancelled = false
-    setFile(null)
     invoke<ConfigFile>('agent_config_read', { provider: tab, root: selected.root, rel: selected.rel, workspace })
       .then(read => { if (!cancelled) setFile(read) })
       .catch(failure => { if (!cancelled) setError(String(failure)) })
     return () => { cancelled = true }
-  }, [selected, tab, workspace])
+  }, [selected, tab, workspace, reload])
 
   useEffect(() => {
     if (!provider) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); closeAgentConfig() } }
+    const onKey = (event: KeyboardEvent) => {
+      // Escape leaves the editor first, and never throws away what was typed.
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        if (dirty) return
+        if (draft !== null) setDraft(null); else closeAgentConfig()
+      }
+    }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [provider])
+  }, [provider, dirty, draft])
+
+  const save = () => {
+    if (!selected || !file || draft === null || !dirty) return
+    const text = draft
+    invoke<string>('agent_config_save', { provider: tab, root: selected.root, rel: selected.rel, workspace, text, revision: file.revision ?? '' })
+      .then(revision => { setFile({ ...file, text, revision }); setDraft(null); setError(null); setSaved(true) })
+      .catch(failure => setError(String(failure)))
+  }
+  const leave = (then: () => void) => { if (!dirty) then() }
 
   const sections = useMemo(() => groupEntries(entries ?? []), [entries])
   if (!provider) return null
 
-  return <div className="bs-shortcuts__overlay" onMouseDown={closeAgentConfig}>
+  return <div className="bs-shortcuts__overlay" onMouseDown={() => leave(closeAgentConfig)}>
     <div className="bs-shortcuts bs-agentconfig" role="dialog" aria-label="Agent configuration" data-testid="agent-config" onMouseDown={event => event.stopPropagation()}>
       <header>
         <strong>Agent configuration</strong>
-        <span>Read-only. Secret values are hidden. Esc closes.</span>
         <span className="bs-agentconfig__spacer" />
         <div role="tablist" aria-label="Agent" className="bs-agentconfig__tabs">
-          {LAUNCHERS.map(({ id, label }) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+          {LAUNCHERS.map(({ id, label }) => <button key={id} role="tab" aria-selected={tab === id} disabled={dirty} onClick={() => setTab(id)}><span style={{ color: `var(--bs-${id})`, display: 'inline-flex' }}><ProviderMark id={id} size={14} /></span>{label}</button>)}
         </div>
       </header>
       <div className="bs-agentconfig__body">
         <nav className="bs-agentconfig__tree" aria-label="Configuration files">
+          <button aria-current={selected ? undefined : 'true'} disabled={dirty} onClick={() => setSelected(null)}>Quick settings</button>
           {entries === null && <p className="bs-agentconfig__muted">Looking…</p>}
           {entries !== null && sections.length === 0 && <p className="bs-agentconfig__muted">No configuration found for this agent{workspace ? ' here or in your home folder' : ''}.</p>}
           {sections.map(section => <section key={section.root}>
@@ -106,20 +132,31 @@ export function AgentConfigExplorer() {
             {section.groups.map(group => <div key={group.group} className="bs-agentconfig__group">
               <h5>{group.group}</h5>
               {group.entries.map(entry => <button key={`${entry.root}:${entry.rel}`} title={entry.display}
+                disabled={dirty}
                 aria-current={selected?.root === entry.root && selected.rel === entry.rel ? 'true' : undefined}
                 onClick={() => setSelected(entry)}>{entryLabel(entry)}</button>)}
             </div>)}
           </section>)}
         </nav>
-        <article className="bs-agentconfig__view" aria-label="File">
+        <article className="bs-agentconfig__view" aria-label={selected ? 'File' : 'Quick settings'}>
+          {!selected && <AgentQuickSettings key={tab} provider={tab} workspace={workspace} />}
           {error && <p role="alert" className="bs-agentconfig__muted">{error}</p>}
           {selected && <div className="bs-agentconfig__filebar">
             <code>{file?.display ?? selected.display}</code>
             {file && file.masked > 0 && <span className="bs-agentconfig__muted">{file.masked} secret value{file.masked === 1 ? '' : 's'} hidden</span>}
             <span className="bs-agentconfig__spacer" />
-            <button onClick={() => { closeAgentConfig(); void openInEditor({ path: selected.path }) }}>Open in editor</button>
+            {saved && <span className="bs-agentconfig__muted" role="status">Saved. The previous version is kept.</span>}
+            {draft !== null ? <>
+              <button onClick={() => { setDraft(null); if (error) setReload(count => count + 1) }}>{dirty ? 'Discard changes' : 'Stop editing'}</button>
+              <button className="bs-agentconfig__save" disabled={!dirty} onClick={save}>Save</button>
+            </> : <>
+              {file && !file.truncated && file.masked === 0 && file.revision && <button onClick={() => { setDraft(file.text); setSaved(false) }}>Edit</button>}
+              <button onClick={() => { closeAgentConfig(); void openInEditor({ path: selected.path }) }}>Open in editor</button>
+            </>}
           </div>}
-          {file && <pre data-testid="agent-config-text">{file.text}{file.truncated ? '\n… (longer than 256 KB; open it in the editor to see the rest)' : ''}</pre>}
+          {file && draft !== null && <textarea autoFocus aria-label={`Edit ${file.display}`} spellCheck={false} value={draft} onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); event.stopPropagation(); save() } }} />}
+          {file && draft === null && <pre data-testid="agent-config-text">{file.text}{file.truncated ? '\n… (longer than 256 KB; open it in the editor to see the rest)' : ''}</pre>}
         </article>
       </div>
     </div>

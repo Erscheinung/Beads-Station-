@@ -1,4 +1,4 @@
-// The idle scene: after a quiet spell, a dimmed layer with an ASCII scene over
+// The idle scene: after a quiet spell, an opaque layer with an ASCII scene over
 // the whole window. It never takes input. Any key or pointer use dismisses it,
 // and that event is only observed (capture phase, never stopped or prevented),
 // so the keystroke that wakes the app still reaches the terminal.
@@ -8,6 +8,7 @@ import { charmTimeScale, SCENE_LABEL, type CharmPreferences, type IdleArea, type
 import { isHeavyOutput, lastAnyOutputAt, subscribeOutputPulse } from '../state/charmSignals'
 import { getHeadlessRuns } from '../state/headlessWatch'
 import { activePaneId } from '../state/termPanes'
+import type { CharmRequest } from './CharmHost'
 import { createIdle, dismissesIdle, idleActivity, idleTick, nextIdleCheck, pickRegion, setThreshold, type IdleContext, type IdleState, type Region } from './idle'
 import { chooseScene, createScene, frameHtml, SCENE_FPS, type Scene } from './scenes'
 
@@ -43,7 +44,10 @@ function regionFor(area: IdleArea): Region | null | 'none' {
   return pickRegion(area, { width: window.innerWidth, height: window.innerHeight }, focused, others)
 }
 
-export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number; choice: CharmPreferences['scene']; area?: IdleArea }) {
+export function IdleLayer({ minutes, choice, area = 'full', request, dismiss }: {
+  minutes: number; choice: CharmPreferences['scene']; area?: IdleArea
+  request?: Extract<CharmRequest, { kind: 'scene' }>; dismiss?: () => void
+}) {
   const thresholdMs = (minutes * 60_000) / charmTimeScale()
   const stateRef = useRef<IdleState>(createIdle(performance.now(), thresholdMs))
   const timer = useRef<number | null>(null)
@@ -58,6 +62,15 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
   const areaRef = useRef(area)
   areaRef.current = area
 
+  // An explicit request also works without an empty pane or an idle timer.
+  const dismissRef = useRef(dismiss)
+  dismissRef.current = dismiss
+  useEffect(() => {
+    if (!request) return
+    stateRef.current.showing = true
+    setShown({ id: request.id ?? chooseScene(choiceRef.current, appearances++), region: null })
+  }, [request])
+
   // Keep the threshold current without losing the last-activity time.
   useEffect(() => { stateRef.current = setThreshold(stateRef.current, thresholdMs) }, [thresholdMs])
 
@@ -66,6 +79,7 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
     const clear = () => { if (timer.current !== null) { window.clearTimeout(timer.current); timer.current = null } }
     const arm = () => {
       clear()
+      if (document.hidden) return
       const at = nextIdleCheck(stateRef.current, performance.now(), context())
       if (at === null) return
       timer.current = window.setTimeout(() => {
@@ -89,9 +103,17 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
       if (stateRef.current.showing && !dismissesIdle(event.type, moved)) return
       const result = idleActivity(stateRef.current, now)
       stateRef.current = result.state
-      if (result.dismissed) { setScene(null); arm() }
+      if (result.dismissed) { setScene(null); dismissRef.current?.(); arm() }
     }
-    const onVisibility = () => { if (document.hidden) clear(); else arm() }
+    const onVisibility = () => {
+      if (!document.hidden) { arm(); return }
+      clear()
+      if (stateRef.current.showing) {
+        stateRef.current = idleActivity(stateRef.current, performance.now()).state
+        setScene(null)
+        dismissRef.current?.()
+      }
+    }
     // Listeners observe only: no preventDefault, no stopPropagation.
     const types = ['keydown', 'pointerdown', 'pointermove', 'wheel'] as const
     for (const type of types) window.addEventListener(type, onInput, { capture: true, passive: true })
@@ -104,7 +126,7 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
     }
   }, [])
 
-  // While a scene is up: one rAF loop at ~12 fps, and a watch for work starting.
+  // While a scene is up: one timer at ~12 fps, and a watch for work starting.
   useEffect(() => {
     if (!scene) return
     const pre = preRef.current, layer = layerRef.current
@@ -115,29 +137,21 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
     const generator: Scene = createScene(scene, cols, rows, Math.floor(Math.random() * 2 ** 31))
     const paint = () => { pre.innerHTML = frameHtml(generator.render(), generator.tones()) }
     paint()
-    let raf = 0, last = 0, accumulated = 0
-    const interval = 1000 / SCENE_FPS
-    const loop = (time: number) => {
-      raf = requestAnimationFrame(loop)
-      if (document.hidden) { last = 0; return }
-      accumulated += last ? time - last : 0
-      last = time
-      if (accumulated < interval) return
-      const steps = Math.min(3, Math.floor(accumulated / interval))
-      accumulated = 0
-      for (let i = 0; i < steps; i++) generator.step()
+    // A timer, not animation frames: the display would wake this 60 to 120 times a second for 12 frames.
+    const frames = window.setInterval(() => {
+      if (document.hidden) return
+      generator.step()
       paint()
       layer.classList.toggle('bs-idle--flash', generator.flash)
-    }
-    raf = requestAnimationFrame(loop)
+    }, 1000 / SCENE_FPS)
     // Output or a dialog arriving means the user's work matters more than the scene.
     const check = () => {
       const next = idleTick(stateRef.current, performance.now(), context())
-      if (!next.showing) { stateRef.current = next; setScene(null) }
+      if (!next.showing) { stateRef.current = next; setScene(null); dismissRef.current?.() }
     }
     const offPulse = subscribeOutputPulse(check)
     const dialogWatch = window.setInterval(check, 3000)
-    return () => { cancelAnimationFrame(raf); offPulse(); window.clearInterval(dialogWatch) }
+    return () => { window.clearInterval(frames); offPulse(); window.clearInterval(dialogWatch) }
   }, [scene])
 
   // A scene dismissed because work arrived (not input) starts the wait again.

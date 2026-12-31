@@ -20,12 +20,7 @@
 //   zR (within 250ms) — expand all rows in sidebar
 //   zM (within 250ms) — collapse all rows in sidebar
 //
-// Leader (Space, then within 1s):
-//   p — project:cycle
-//   b — focus board
-//   c — focus chat
-//   s — focus sidebar
-//   q — quit, with confirm
+// Leader (Space): one menu of keys, defined in state/leaderTree.ts.
 //
 // Leader can also be armed with Cmd-P (mac) / Ctrl-P from ANY focus —
 // including a focused chat/agent input or xterm, where a bare Space would
@@ -36,24 +31,17 @@
 // scrolling on Space, Tab focus-traversal, etc.
 
 import { useEffect } from 'react'
-import { invoke } from '@tauri-apps/api/core'
-import { enterLeaderGoLayer, getLeaderLayer, setFocused, setLeaderActive } from '../state/vim'
-import { runLeaderGo } from '../state/leaderGo'
-import { openPalette } from '../state/palette'
+import { getLeaderActive, getLeaderPath, setFocused, setLeaderActive, setLeaderPath } from '../state/vim'
+import { pressLeaderKey } from '../state/leaderTree'
 import { matchedCommand, dispatchCommand } from '../state/commands'
 import {
-  splitActive,
-  closeActivePane,
-  newTab,
-  switchTab,
   cycleTab,
   moveFocus,
   cyclePane,
-  toggleZoom,
   setInsert,
   typeIntoActiveShell,
 } from '../state/termPanes'
-import { killPty } from '../components/TerminalPanes'
+import { closeFocusedPane } from '../components/TerminalPanes'
 
 const GQ_COMBO_TIMEOUT_MS = 700
 const COMBO_TIMEOUT_MS = 250
@@ -118,7 +106,6 @@ function dispatchSidebarCmd(cmd: string): void {
 
 export function useVimNav(): void {
   useEffect(() => {
-    let leaderTimer: number | null = null
     // Pending leading key for multi-char combos (g, z). The 'g' family
     // splits between gq (quit, 700ms window) and gg (first row, 250ms);
     // we track the timestamp and the leading char and route on the
@@ -129,10 +116,18 @@ export function useVimNav(): void {
     let pendingCw = false
     let pendingCwAt = 0
     const CW_TIMEOUT_MS = 900
-    // RV2 fix — set per-event: true when a leader chord is mid-resolution so
-    // the editable-target bypass lets the second key through even while an
-    // agent/chat input holds focus.
-    let leaderChordActive = false
+    // Set while the leader was armed from a shell that had the keyboard, so
+    // Escape and finished commands put the cursor back into it.
+    let returnToShell = false
+    const handBack = () => {
+      const focused = (window as unknown as { __bsVim?: { focused: string } }).__bsVim?.focused
+      if (returnToShell || focused === 'terminal') typeIntoActiveShell()
+    }
+    const cancelLeader = () => {
+      setLeaderActive(false)
+      if (returnToShell) typeIntoActiveShell()
+      returnToShell = false
+    }
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return
@@ -149,6 +144,8 @@ export function useVimNav(): void {
       // leader (a tested, documented binding) — Cmd+K is the cmdk convention.
       const command = matchedCommand(event)
       if (command) {
+        // A shortcut ends an open leader menu; the next letter is the user's again.
+        if (getLeaderActive()) cancelLeader()
         // Modal surfaces take focus themselves. Keep xterm focused for view
         // and pane commands so fullscreen/zoom/resize do not erase the cursor
         // merely because their shortcut was routed through the app.
@@ -178,7 +175,7 @@ export function useVimNav(): void {
           activeIsFileNav: boolean
         }
       }).__bsTerm
-      const vimMirror = (window as unknown as { __bsVim?: { focused: string } }).__bsVim
+      const vimMirror = (window as unknown as { __bsVim?: { focused: string; leaderActive: boolean } }).__bsVim
       const termFocused = (vimMirror?.focused ?? 'board') === 'terminal'
 
       // ----- RV3.4: global leader escape-hatch (Cmd/Ctrl-P) -----
@@ -194,16 +191,39 @@ export function useVimNav(): void {
       // (terminal pane-op switch, or the global switch via leaderChordActive).
       if ((event.metaKey || event.ctrlKey) && (event.key === 'p' || event.key === 'P')
           && !event.altKey && !event.shiftKey) {
-        // Blur any focused editable + drop insert so the resolved command lands
-        // cleanly (mirrors the bare-Space-in-editable handling below).
-        if (isEditableTarget(event.target)) {
-          const el = document.activeElement as HTMLElement | null
-          el?.blur?.()
+        // Pressing it again puts the menu away, so it is never a trap.
+        if (vimMirror?.leaderActive) { cancelLeader() } else {
+          returnToShell = termFocused && !!termMirror?.insert
+          // Blur any focused editable + drop insert so the resolved command lands
+          // cleanly (mirrors the bare-Space-in-editable handling below).
+          if (isEditableTarget(event.target)) {
+            const el = document.activeElement as HTMLElement | null
+            el?.blur?.()
+          }
+          if (termMirror?.insert) setInsert(false)
+          setLeaderActive(true)
         }
-        if (termMirror?.insert) setInsert(false)
-        setLeaderActive(true)
-        leaderChordActive = true
         event.preventDefault()
+        return
+      }
+
+      // ----- Leader: once armed, the next plain key belongs to the menu from
+      // ANY focus. One tree serves every surface (state/leaderTree.ts). -----
+      if (vimMirror?.leaderActive && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (['Shift', 'CapsLock'].includes(event.key)) return
+        event.preventDefault()
+        const path = getLeaderPath()
+        if (event.key === 'Escape') { cancelLeader(); return }
+        if (event.key === 'Backspace') { if (path.length) setLeaderPath(path.slice(0, -1)); else cancelLeader(); return }
+        const focused = document.activeElement
+        if (isEditableTarget(focused)) (focused as HTMLElement).blur?.()
+        // Disarm first: a command may arm it again or open something of its own.
+        setLeaderActive(false)
+        const result = pressLeaderKey(path, event.key)
+        if (result.kind === 'layer') { setLeaderPath(result.path); return }
+        // A key that means nothing cancels, like Escape: the cursor goes back where it was.
+        if (result.kind === 'unknown' || !result.moves) handBack()
+        returnToShell = false
         return
       }
 
@@ -250,9 +270,7 @@ export function useVimNav(): void {
               return
             }
             if (k === 'q') {
-              const { killPtyId, killBridgeId } = closeActivePane()
-              if (killPtyId !== null) killPty(killPtyId)
-              if (killBridgeId) invoke('claude_kill', { projectId: killBridgeId }).catch(() => {})
+              closeFocusedPane()
               pendingCw = false
               event.preventDefault()
               return
@@ -298,10 +316,8 @@ export function useVimNav(): void {
         // NOT swallow those — let them bubble to the focused FileTree. Leader
         // (Space), C-w focus moves, and Esc are still handled here (above/below).
         if (termMirror?.activeIsFileNav && !ctrl) {
-          const leaderArmed = !!(window as unknown as { __bsVim?: { leaderActive: boolean } })
-            .__bsVim?.leaderActive
           const navKeys = ['j', 'k', 'h', 'l', 'g', 'G', 'Enter', 's', 'y', 'n']
-          if (!leaderArmed && k !== ' ' && k !== 'Escape' && navKeys.includes(k)) {
+          if (k !== ' ' && k !== 'Escape' && navKeys.includes(k)) {
             return // do not preventDefault — the FileTree's handler consumes it
           }
         }
@@ -318,94 +334,6 @@ export function useVimNav(): void {
           return
         }
 
-        // Leader (Space) opens the pane-op leader menu below via the shared
-        // leader machinery — but in terminal focus the bindings differ, so
-        // handle the leader-second-key here when leaderActive is set.
-        const leaderNow = !!(window as unknown as { __bsVim?: { leaderActive: boolean } })
-          .__bsVim?.leaderActive
-        if (leaderNow && !ctrl) {
-          const layer = getLeaderLayer()
-          setLeaderActive(false)
-          if (leaderTimer !== null) {
-            window.clearTimeout(leaderTimer)
-            leaderTimer = null
-          }
-          // Esc cancels the leader menu without firing a pane command.
-          if (k === 'Escape') {
-            event.preventDefault()
-            return
-          }
-          // Space g <key>: go to a view.
-          if (layer === 'g') {
-            runLeaderGo(k)
-            event.preventDefault()
-            return
-          }
-          switch (k) {
-            case 'g':
-              enterLeaderGoLayer()
-              event.preventDefault()
-              return
-            case 's':
-              splitActive('h')
-              event.preventDefault()
-              return
-            case 'v':
-              splitActive('v')
-              event.preventDefault()
-              return
-            case 't':
-              newTab()
-              event.preventDefault()
-              return
-            case 'z':
-              toggleZoom()
-              event.preventDefault()
-              return
-            case 'a':
-              // RV2 — spawn a new agent pane on the active project (App.tsx
-              // handles the event; keeps useVimNav decoupled from project state).
-              window.dispatchEvent(new CustomEvent('agent:spawn'))
-              event.preventDefault()
-              return
-            case 'e':
-              // RV3-B — spawn a file-nav pane on the active project.
-              window.dispatchEvent(new CustomEvent('filenav:spawn'))
-              event.preventDefault()
-              return
-            case 'x': {
-              const { killPtyId, killBridgeId } = closeActivePane()
-              if (killPtyId !== null) killPty(killPtyId)
-              if (killBridgeId) invoke('claude_kill', { projectId: killBridgeId }).catch(() => {})
-              event.preventDefault()
-              return
-            }
-            // Focus-out to other panes (keep global leader semantics so the
-            // user isn't trapped in the terminal region).
-            case 'b':
-              setFocused('board')
-              event.preventDefault()
-              return
-            case 'c':
-              setFocused('chat')
-              event.preventDefault()
-              return
-            case 'p':
-              window.dispatchEvent(new CustomEvent('project:cycle'))
-              event.preventDefault()
-              return
-            default:
-              if (k >= '1' && k <= '9') {
-                switchTab(Number(k) - 1)
-                typeIntoActiveShell()
-                event.preventDefault()
-                return
-              }
-              // Unknown terminal leader key — swallow.
-              event.preventDefault()
-              return
-          }
-        }
         if (k === ' ' && !ctrl) {
           // Persistent leader — no auto-dismiss (see the global activation).
           setLeaderActive(true)
@@ -442,122 +370,20 @@ export function useVimNav(): void {
         // Ctrl/meta combos and non-printing keys fall through to global.
       }
 
-      // ----- Leader is a GLOBAL chord: if it's already armed, the next key
-      // resolves as a leader command REGARDLESS of what element has DOM focus.
-      // This runs BEFORE the editable-target bypass below, because an agent
-      // pane's <input> (or the legacy chat input) holds real focus, and
-      // without this the bypass would swallow the leader's second key and the
-      // command would silently no-op (menu shows, nothing fires). Blur any
-      // focused editable so the resolved command lands cleanly.
-      {
-        const vimNow = (window as unknown as {
-          __bsVim?: { leaderActive: boolean; focused: string }
-        }).__bsVim
-        if (vimNow?.leaderActive && !(event.ctrlKey || event.metaKey || event.altKey)) {
-          const editable = isEditableTarget(event.target)
-          if (editable) {
-            const el = document.activeElement as HTMLElement | null
-            el?.blur?.()
-          }
-          // Fall through to the shared leader-resolution switch below by NOT
-          // returning here; but we must ensure the editable bypass doesn't
-          // eat it. Set a local flag the bypass checks.
-          leaderChordActive = true
-        } else {
-          leaderChordActive = false
-        }
-      }
-
       // Bypass — typing into an editable surface; we have no business
-      // here, the OS / xterm / input element owns the keystroke. EXCEPT when a
-      // leader chord is mid-resolution (handled just above).
-      if (isEditableTarget(event.target) && !leaderChordActive) return
+      // here, the OS / xterm / input element owns the keystroke.
+      if (isEditableTarget(event.target)) return
 
       const key = event.key
       const hasMod =
         event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
 
-      // Read leader state from window mirror to avoid stale closure.
-      const vim = (window as unknown as { __bsVim?: { leaderActive: boolean; focused: string } }).__bsVim
-      const leaderActive = !!vim?.leaderActive
+      const vim = (window as unknown as { __bsVim?: { focused: string } }).__bsVim
       const focused = (vim?.focused ?? 'board') as
         | 'sidebar'
         | 'board'
         | 'chat'
         | 'terminal'
-
-      // ----- Leader sequence -----
-      if (leaderActive) {
-        if (leaderTimer !== null) {
-          window.clearTimeout(leaderTimer)
-          leaderTimer = null
-        }
-        const layer = getLeaderLayer()
-        setLeaderActive(false)
-        // Esc cancels the leader menu without firing a command (LazyVim feel).
-        if (key === 'Escape') {
-          event.preventDefault()
-          return
-        }
-        // Space g <key>: go to a view.
-        if (layer === 'g') {
-          runLeaderGo(key)
-          event.preventDefault()
-          return
-        }
-        switch (key) {
-          case 'g':
-            enterLeaderGoLayer()
-            event.preventDefault()
-            return
-          case 'p':
-            window.dispatchEvent(new CustomEvent('project:cycle'))
-            event.preventDefault()
-            return
-          case 'k':
-            // Phase 9 — leader-k opens the command palette (mnemonic with the
-            // Cmd+K chord). project:cycle stays on leader-p / Shift-Tab.
-            openPalette()
-            event.preventDefault()
-            return
-          case '\\':
-            // leader-\ toggles the sidebar collapse (App owns the state).
-            window.dispatchEvent(new CustomEvent('sidebar:toggle'))
-            event.preventDefault()
-            return
-          case 'b':
-            setFocused('board')
-            event.preventDefault()
-            return
-          case 'c':
-            setFocused('chat')
-            event.preventDefault()
-            return
-          case 's':
-            setFocused('sidebar')
-            event.preventDefault()
-            return
-          case 'a':
-            // RV2 — spawn a new agent pane (works from any focus).
-            window.dispatchEvent(new CustomEvent('agent:spawn'))
-            event.preventDefault()
-            return
-          case 'e':
-            // RV3-B — spawn a file-nav pane (works from any focus).
-            window.dispatchEvent(new CustomEvent('filenav:spawn'))
-            event.preventDefault()
-            return
-          case 'q':
-            event.preventDefault()
-            void tryQuit()
-            return
-          default:
-            // Unknown leader binding — swallow the key so it doesn't
-            // also trigger a non-leader binding below.
-            event.preventDefault()
-            return
-        }
-      }
 
       // ----- Activate leader on bare Space -----
       // Persistent (LazyVim/which-key style): stays armed until a second key
@@ -719,13 +545,14 @@ export function useVimNav(): void {
       }
     }
 
+    // A click ends an open leader menu, wherever it lands. Left armed, the menu
+    // would read the next letters typed into an editor as commands.
+    const onPointerDown = () => { if (getLeaderActive()) { setLeaderActive(false); returnToShell = false } }
+    window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('keydown', onKeyDown)
     return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown)
-      if (leaderTimer !== null) {
-        window.clearTimeout(leaderTimer)
-        leaderTimer = null
-      }
     }
   }, [])
 }

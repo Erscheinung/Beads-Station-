@@ -17,15 +17,15 @@ export type VimFocus = 'sidebar' | 'board' | 'chat' | 'terminal'
 export interface VimState {
   mode: VimMode
   leaderActive: boolean
-  /** Which table the armed leader reads: the root one, or the "g" (go to a view) layer. */
-  leaderLayer: 'root' | 'g'
+  /** Keys pressed since the leader was armed; empty at the top of the menu. */
+  leaderPath: readonly string[]
   focused: VimFocus
 }
 
 let state: VimState = {
   mode: 'normal',
   leaderActive: false,
-  leaderLayer: 'root',
+  leaderPath: [],
   focused: 'board',
 }
 
@@ -77,18 +77,20 @@ export function setFocused(f: VimFocus): void {
 }
 
 export function setLeaderActive(b: boolean): void {
-  if (state.leaderActive === b) return
-  // Arming or disarming always starts from the root table.
-  state = { ...state, leaderActive: b, leaderLayer: 'root' }
+  if (state.leaderActive === b && state.leaderPath.length === 0) return
+  // Arming or disarming always starts from the top of the menu.
+  state = { ...state, leaderActive: b, leaderPath: [] }
   emit()
 }
 
-/** Space g: keep the leader armed and switch to the "go to a view" table. */
-export function enterLeaderGoLayer(): void {
-  state = { ...state, leaderActive: true, leaderLayer: 'g' }
+/** Keep the leader armed and show the layer a key opened. */
+export function setLeaderPath(path: readonly string[]): void {
+  state = { ...state, leaderActive: true, leaderPath: path }
   emit()
 }
 
-export function getLeaderLayer(): 'root' | 'g' {
-  return state.leaderLayer
+export function getLeaderActive(): boolean { return state.leaderActive }
+
+export function getLeaderPath(): readonly string[] {
+  return state.leaderPath
 }

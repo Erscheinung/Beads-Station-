@@ -85,7 +85,7 @@ function pathOf(event: PolicyEvent): string | null {
     if (typeof value === 'string' && value.trim()) return value.trim()
   }
   const text = event.text.trim()
-  if (text && !text.startsWith('{') && !/\s/.test(text)) return text
+  if (text && !text.startsWith('{') && !text.endsWith('…') && (!/\s/.test(text) || text.includes('/'))) return text
   return null
 }
 
@@ -96,7 +96,7 @@ export function classifyTool(event: PolicyEvent): ToolInfo {
   if (name.startsWith('mcp__') || name.startsWith('mcp:')) {
     return { kind: 'other', target: event.text, files: [] }
   }
-  if (name === 'apply_patch') {
+  if (name === 'apply_patch' || event.diff?.startsWith('*** Begin Patch')) {
     const files = patchFiles(event)
     return { kind: 'edit', target: files.length === 1 ? files[0] : files.length > 1 ? `${files.length} files` : '', files }
   }
@@ -175,7 +175,17 @@ const VALUE_FLAGS: Record<HeadlessProviderId, Set<string>> = {
  * a prompt read from stdin (`-`) or anything unclear returns null rather than a guess.
  */
 export function taskFromCommandLine(commandLine: string, provider: HeadlessProviderId): string | null {
-  const tokens = commandLine.trim().split(/\s+/).filter(Boolean)
+  const tokens = commandLine.match(/\S+/g) ?? []
+  const gaps = commandLine.trim().match(/\s+/g) ?? []
+  const words: string[] = []
+  const append = (index: number, word = tokens[index]) => {
+    if (words.length) words.push(gaps[index - 1] ?? ' ')
+    words.push(word)
+  }
+  const task = () => {
+    const value = words.join('').replace(/^['"]|['"]$/g, '').trim()
+    return value && value !== '-' ? value : null
+  }
   if (tokens.length < 2) return null
   if (provider === 'gemini') {
     // `-p <prompt>` / `--prompt <prompt>` / `--prompt=<prompt>`: everything after it up to the next flag.
@@ -183,16 +193,14 @@ export function taskFromCommandLine(commandLine: string, provider: HeadlessProvi
       const t = tokens[i]
       const eq = /^--prompt=(.*)$/.exec(t)
       if (eq || t === '-p' || t === '--prompt' || t === '--print') {
-        const words: string[] = eq ? [eq[1]] : []
-        for (let j = i + 1; j < tokens.length && !tokens[j].startsWith('-'); j++) words.push(tokens[j])
-        const text = words.join(' ').replace(/^['"]|['"]$/g, '').trim()
-        return text && text !== '-' ? text : null
+        if (eq) append(i, eq[1])
+        for (let j = i + 1; j < tokens.length && !tokens[j].startsWith('-'); j++) append(j)
+        return task()
       }
     }
     return null
   }
   const valueFlags = VALUE_FLAGS[provider]
-  const words: string[] = []
   for (let i = 1; i < tokens.length; i++) {
     const t = tokens[i]
     if (t.startsWith('-') && t !== '-') {
@@ -200,10 +208,9 @@ export function taskFromCommandLine(commandLine: string, provider: HeadlessProvi
       continue
     }
     if (provider === 'codex' && words.length === 0 && (t === 'exec' || t === 'e')) continue
-    words.push(t)
+    append(i)
   }
-  const text = words.join(' ').replace(/^['"]|['"]$/g, '').trim()
-  return text && text !== '-' ? text : null
+  return task()
 }
 
 // ---------- Timeline ----------
@@ -235,7 +242,7 @@ export function stepFailed(step: DigestStep): boolean {
 export function stepStatus(step: DigestStep, ctx: { alive: boolean; isNewest: boolean }): StepStatus {
   if (step.result) return stepFailed(step) ? 'failed' : 'done'
   if (!ctx.alive) return 'unfinished'
-  if (step.event.toolId) return 'running'
+  if (step.event.toolId || step.info.kind === 'edit') return 'running'
   return ctx.isNewest ? 'running' : 'done'
 }
 
@@ -270,13 +277,15 @@ export interface Digest {
   /** True once any event of kind other than `status` arrived. */
   hasReal: boolean
   /** Tokens and cost the agent reported, or null: never estimated. */
-  usage: ReportedUsage | null
+  usage: RunUsage | null
+  /** Keep the reply even when a burst of tools evicts it from the timeline. */
+  reply: PolicyEvent | null
 }
 
 const EMPTY_COUNTS: Counts = { tools: 0, read: 0, search: 0, edit: 0, command: 0, web: 0, agent: 0, failed: 0, messages: 0 }
 
 export function emptyDigest(): Digest {
-  return { consumed: 0, base: 0, nodes: [], counts: EMPTY_COUNTS, files: [], pending: {}, prompt: null, result: null, hasReal: false, usage: null }
+  return { consumed: 0, base: 0, nodes: [], counts: EMPTY_COUNTS, files: [], pending: {}, prompt: null, result: null, hasReal: false, usage: null, reply: null }
 }
 
 function addFile(files: FileTouch[], path: string, mode: 'read' | 'edited'): FileTouch[] {
@@ -290,8 +299,15 @@ function addFile(files: FileTouch[], path: string, mode: 'read' | 'edited'): Fil
 
 const add = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0))
 
+// Context is a snapshot, never the sum of input tokens across turns.
+export interface RunUsage extends ReportedUsage {
+  contextTokens?: number
+  contextWindow?: number
+  contextPercent?: number
+}
+
 /** A running total replaces what came before; a per-turn report adds to it. */
-export function mergeUsage(previous: ReportedUsage | null, next: ReportedUsage): ReportedUsage {
+export function mergeUsage(previous: RunUsage | null, next: RunUsage): RunUsage {
   if (next.cumulative || !previous) return next
   return {
     inputTokens: add(previous.inputTokens, next.inputTokens),
@@ -299,25 +315,40 @@ export function mergeUsage(previous: ReportedUsage | null, next: ReportedUsage):
     cacheReadTokens: add(previous.cacheReadTokens, next.cacheReadTokens),
     cacheWriteTokens: add(previous.cacheWriteTokens, next.cacheWriteTokens),
     costUsd: add(previous.costUsd, next.costUsd),
+    contextTokens: next.contextTokens ?? previous.contextTokens,
+    contextWindow: next.contextWindow ?? previous.contextWindow,
+    contextPercent: next.contextPercent ?? previous.contextPercent,
     cumulative: false,
   }
 }
 
-const DOLLAR = '$'
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 })
 
-/** "12k in, 820 out, 9.1k cached, $0.0123" as parts, from what was reported only. */
-export function usageParts(usage: ReportedUsage): string[] {
-  const n = (value: number) => (value >= 10_000 ? `${(value / 1000).toFixed(0)}k` : value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value))
+export function usageParts(usage: RunUsage): string[] {
   const parts: string[] = []
-  if (usage.inputTokens !== undefined) parts.push(`${n(usage.inputTokens)} in`)
-  if (usage.outputTokens !== undefined) parts.push(`${n(usage.outputTokens)} out`)
-  if (usage.cacheReadTokens) parts.push(`${n(usage.cacheReadTokens)} cached`)
-  if (usage.costUsd !== undefined) parts.push(DOLLAR + (usage.costUsd < 1 ? usage.costUsd.toFixed(4) : usage.costUsd.toFixed(2)))
+  const addPart = (value: number | undefined, label: string) => {
+    if (value != null && Number.isFinite(value)) parts.push(`${number.format(value)} ${label}`)
+  }
+  addPart(usage.inputTokens, 'in')
+  addPart(usage.outputTokens, 'out')
+  addPart(usage.cacheReadTokens, 'cached')
+  addPart(usage.cacheWriteTokens, 'cache write')
+  if (usage.costUsd != null) parts.push(usage.costUsd.toLocaleString('en-US', {
+    style: 'currency', currency: 'USD', maximumFractionDigits: 10,
+  }))
+  if (usage.contextTokens != null && usage.contextWindow != null) {
+    parts.push(`${number.format(usage.contextTokens)} / ${number.format(usage.contextWindow)} context`)
+  } else {
+    addPart(usage.contextTokens, 'context')
+    addPart(usage.contextWindow, 'context window')
+  }
+  if (usage.contextPercent != null) parts.push(`${number.format(usage.contextPercent)}% context`)
   return parts
 }
 
 function foldCounts(digest: Digest, event: PolicyEvent): Digest {
-  let { counts, files, pending, prompt, result, hasReal, usage } = digest
+  let { counts, files, pending, prompt, result, hasReal, usage, reply } = digest
+  if ((event.kind === 'text' || event.kind === 'result') && !event.isError && event.text.trim()) reply = event
   if (event.usage) usage = mergeUsage(usage, event.usage)
   if (event.kind !== 'status') hasReal = true
   if (event.kind === 'tool') {
@@ -342,7 +373,7 @@ function foldCounts(digest: Digest, event: PolicyEvent): Digest {
   } else if (event.kind === 'status' && event.label === 'Prompt' && prompt === null) {
     prompt = event.text
   }
-  return { ...digest, counts, files, pending, prompt, result, hasReal, usage }
+  return { ...digest, counts, files, pending, prompt, result, hasReal, usage, reply }
 }
 
 /** Append `events[from..]` to the timeline, copy-on-write so earlier nodes keep their identity. */
@@ -442,9 +473,9 @@ export function finalMessage(digest: Pick<Digest, 'nodes' | 'result'>, alive: bo
 
 function trailingKindRun(steps: DigestStep[]): DigestStep[] {
   const last = steps[steps.length - 1]
-  const run: DigestStep[] = []
-  for (let i = steps.length - 1; i >= 0 && steps[i].info.kind === last.info.kind; i--) run.unshift(steps[i])
-  return run
+  let first = steps.length - 1
+  while (first > 0 && steps[first - 1].info.kind === last.info.kind) first--
+  return steps.slice(first)
 }
 
 /** A short present-tense phrase for what the newest event says the agent is doing; null when nothing is known. */
@@ -460,7 +491,7 @@ export function statusPhrase(digest: Pick<Digest, 'nodes'>, alive: boolean, cwd?
   const running = stepStatus(newest, { alive, isNewest: true }) === 'running'
   if (!running) return 'Reading the tool output'
   const run = trailingKindRun(last.steps)
-  const n = run.length
+  const n = run.filter(step => !step.result).length
   switch (newest.info.kind) {
     case 'read': {
       const files = new Set(run.flatMap(s => s.info.files))
@@ -520,4 +551,142 @@ export function formatDuration(ms: number): string {
   if (s >= 3600) return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`
   if (s >= 60) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
   return `${s}s`
+}
+
+// ---------- Changes ----------
+
+export interface PatchLine {
+  kind: 'add' | 'remove' | 'context' | 'header'
+  text: string
+  before?: number
+  after?: number
+}
+
+export interface FilePatch {
+  path: string
+  lines: PatchLine[]
+  shortened: boolean
+  added: number
+  removed: number
+}
+
+export interface FileChange {
+  path: string
+  edits: { step: DigestStep; patch: FilePatch }[]
+}
+
+/** Only numbered unified hunks have source coordinates. Other patches get sign gutters. */
+function patchLines(lines: string[]): PatchLine[] {
+  let before: number | undefined
+  let after: number | undefined
+  return lines.map(text => {
+    if (text.startsWith('@@')) {
+      const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text)
+      before = match ? Number(match[1]) : undefined
+      after = match ? Number(match[2]) : undefined
+      return { kind: 'header', text }
+    }
+    if (text.startsWith('*** ') || text.startsWith('\\ ')) return { kind: 'header', text }
+    const kind = text.startsWith('+') ? 'add' : text.startsWith('-') ? 'remove' : 'context'
+    return {
+      kind, text: text.replace(/^[ +\-]/, ''),
+      before: kind !== 'add' && before !== undefined ? before++ : undefined,
+      after: kind !== 'remove' && after !== undefined ? after++ : undefined,
+    }
+  })
+}
+
+function editText(event: PolicyEvent) {
+  const input = parseInput(event)
+  const old = input?.old_string ?? input?.old_str
+  const next = input?.new_string ?? input?.new_str ?? input?.content
+  const lines = (value: unknown, sign: string) => typeof value === 'string' && value
+    ? value.replace(/\r?\n$/, '').split(/\r?\n/).map(line => sign + line) : []
+  return [...lines(old, '-'), ...lines(next, '+')]
+}
+
+/**
+ * An edit tool sends the whole old text and the whole new text. Lines that are
+ * the same at the start and end of that pair were not changed: show them once,
+ * as context, and do not count them.
+ */
+export function foldUnchanged(lines: readonly string[]): string[] {
+  const out: string[] = []
+  for (let i = 0; i < lines.length;) {
+    let mid = i
+    while (mid < lines.length && lines[mid].startsWith('-')) mid++
+    let end = mid
+    while (end < lines.length && lines[end].startsWith('+')) end++
+    if (mid === i || end === mid) { out.push(...lines.slice(i, Math.max(end, i + 1))); i = Math.max(end, i + 1); continue }
+    const old = lines.slice(i, mid), next = lines.slice(mid, end)
+    const same = (a: string, b: string) => a.slice(1) === b.slice(1)
+    let head = 0
+    while (head < old.length && head < next.length && same(old[head], next[head])) head++
+    let tail = 0
+    while (tail < old.length - head && tail < next.length - head && same(old[old.length - 1 - tail], next[next.length - 1 - tail])) tail++
+    const context = (line: string) => ' ' + line.slice(1)
+    out.push(...old.slice(0, head).map(context), ...old.slice(head, old.length - tail), ...next.slice(head, next.length - tail), ...old.slice(old.length - tail).map(context))
+    i = end
+  }
+  return out
+}
+
+// Cache by immutable call so a late result or another tool doesn't reparse a patch.
+const parsed = new WeakMap<PolicyEvent, FilePatch[]>()
+
+export function filePatches(step: DigestStep): FilePatch[] {
+  const { event, info } = step
+  const cached = parsed.get(event)
+  if (cached) return cached
+  const fallback = editText(event)
+  const source = event.diff || (event.label?.toLowerCase() === 'apply_patch' ? event.input : '') || fallback.join('\n')
+  const raw = source ? source.replace(/\r?\n$/, '').split(/\r?\n/) : []
+  const sections: { path: string; lines: string[] }[] = []
+  let section = { path: info.files[0] ?? '', lines: [] as string[] }
+  for (let i = 0; i < raw.length; i++) {
+    const line = raw[i]
+    const header = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/.exec(line)
+    if (header || (line.startsWith('--- ') && raw[i + 1]?.startsWith('+++ '))) {
+      let path = header?.[1]
+      if (!path) {
+        const next = raw[++i].slice(4)
+        path = (next === '/dev/null' ? line.slice(4) : next).split('\t')[0].replace(/^[ab]\//, '')
+      }
+      section = { path: path.trim(), lines: [] }
+      sections.push(section)
+    } else if (!/^\*\*\* (Begin|End) Patch$|^diff --git |^index /.test(line)) {
+      section.lines.push(line)
+    }
+  }
+  if (!sections.length) sections.push(section)
+  // The native reader clips long strings with an ellipsis and caps Edit sides at 24 lines.
+  const clipped = source.endsWith('…') || !!event.input?.endsWith('…') || fallback.length > raw.length
+  const patches = sections.map(({ path, lines }, i) => {
+    const rows = patchLines(foldUnchanged(lines))
+    return {
+      path, lines: rows, shortened: clipped && i === sections.length - 1,
+      added: rows.filter(row => row.kind === 'add').length,
+      removed: rows.filter(row => row.kind === 'remove').length,
+    }
+  })
+  parsed.set(event, patches)
+  return patches
+}
+
+export function changeSummary(nodes: TimelineNode[]) {
+  const files = new Map<string, FileChange>()
+  const failures: DigestStep[] = []
+  for (const node of nodes) {
+    if (node.type !== 'group') continue
+    for (const step of node.steps) {
+      if (stepFailed(step)) failures.push(step)
+      if (step.info.kind !== 'edit') continue
+      for (const patch of filePatches(step)) {
+        const file = files.get(patch.path) ?? { path: patch.path, edits: [] }
+        file.edits.push({ step, patch })
+        files.set(patch.path, file)
+      }
+    }
+  }
+  return { files: [...files.values()], failures }
 }

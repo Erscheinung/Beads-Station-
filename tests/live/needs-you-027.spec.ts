@@ -20,13 +20,14 @@ async function waitingPane(page: Page) {
 }
 
 // The mock backend reports one open human gate ("Gate: human"), so the count starts at 1.
-test('the top bar counts what needs your eye, and its popover jumps there', async ({ page }) => {
+test('the top bar counts what needs your eye, and its inbox jumps there', async ({ page }) => {
   const chip = page.getByTestId('topbar-needs-you')
   await expect(chip).toHaveText(/1/)
   await waitingPane(page)
   await expect(chip).toHaveText(/2/)
   await chip.click()
-  const row = page.getByRole('menuitem', { name: /Waiting for your input/ })
+  const inbox = page.getByRole('dialog', { name: 'Needs you' })
+  const row = inbox.getByRole('button', { name: /Waiting for your input/ })
   await expect(row).toBeVisible()
   // toBeVisible ignores clipping by an ancestor; check the row is really on top at its centre.
   const onTop = await row.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && el.contains(hit) })
@@ -36,7 +37,7 @@ test('the top bar counts what needs your eye, and its popover jumps there', asyn
   await expect(chip).toHaveText(/1/)
   // A gate opens the Designer.
   await chip.click()
-  await page.getByRole('menuitem', { name: /Gate: human/ }).click()
+  await inbox.getByRole('button', { name: /Gate: human/ }).click()
   await expect(page.locator('.bs-designer')).toBeVisible()
   await expect(chip).toHaveCount(0)
 })

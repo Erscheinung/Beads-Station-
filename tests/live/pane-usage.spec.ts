@@ -31,7 +31,11 @@ test('a Claude status line report shows the pane chip and the limits in the stat
   const chip = page.getByTestId('session-usage')
   // Context % from the status line, its size and subagents from the (mocked) session file.
   await expect(chip).toHaveText('Claude · ctx 42% · 84k (+2 subagents)')
-  await expect(chip).toHaveAttribute('title', /This session: .* in · 1\.5M cached · 24k out/)
+  await chip.click()
+  const card = page.getByTestId('usage-card')
+  await expect(card.getByRole('region', { name: 'This session' })).toContainText(/From cache1\.5M.*Out24k/)
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
   const usageCall = (await calls(page, 'session_usage'))[0]
   expect(usageCall.args).toMatchObject({ provider: 'claude', sessionId: ID })
 

@@ -51,8 +51,7 @@ pub struct DirListing {
 /// List the immediate children of `path`, honoring .gitignore/.ignore rooted
 /// at that directory's repo. Directories sort before files, then by name
 /// (case-insensitive). One level only — the caller lists a child dir on expand.
-#[tauri::command]
-pub fn list_dir(path: String) -> Result<DirListing, String> {
+fn list_dir_sync(path: String) -> Result<DirListing, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
         return Err(format!("not a directory: {path}"));
@@ -110,6 +109,13 @@ pub fn list_dir(path: String) -> Result<DirListing, String> {
     Ok(DirListing { entries, truncated })
 }
 
+#[tauri::command]
+pub async fn list_dir(path: String) -> Result<DirListing, String> {
+    tauri::async_runtime::spawn_blocking(move || list_dir_sync(path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilePreview {
@@ -126,8 +132,7 @@ pub struct FilePreview {
 /// clamps to [1, HARD_MAX_BYTES]; None => DEFAULT_MAX_BYTES. Non-UTF-8 bytes
 /// are lossy-decoded and flagged `binary` so the FE can warn instead of
 /// rendering garbage.
-#[tauri::command]
-pub fn read_file(path: String, max_bytes: Option<usize>) -> Result<FilePreview, String> {
+fn read_file_sync(path: String, max_bytes: Option<usize>) -> Result<FilePreview, String> {
     let p = Path::new(&path);
     if !p.is_file() {
         return Err(format!("not a file: {path}"));
@@ -161,18 +166,25 @@ pub fn read_file(path: String, max_bytes: Option<usize>) -> Result<FilePreview, 
     })
 }
 
+#[tauri::command]
+pub async fn read_file(path: String, max_bytes: Option<usize>) -> Result<FilePreview, String> {
+    tauri::async_runtime::spawn_blocking(move || read_file_sync(path, max_bytes))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
 
-    #[test]
-    fn list_dir_rejects_non_dir() {
-        assert!(list_dir("/definitely/not/a/dir/xyz".into()).is_err());
+    #[tokio::test]
+    async fn list_dir_rejects_non_dir() {
+        assert!(list_dir("/definitely/not/a/dir/xyz".into()).await.is_err());
     }
 
-    #[test]
-    fn read_file_bounds_and_flags() {
+    #[tokio::test]
+    async fn read_file_bounds_and_flags() {
         // Write a temp file larger than a tiny cap.
         let mut path = std::env::temp_dir();
         path.push(format!("bs-rv3b-test-{}.txt", std::process::id()));
@@ -180,7 +192,7 @@ mod tests {
             let mut f = std::fs::File::create(&path).unwrap();
             f.write_all(b"hello world, this is more than ten bytes").unwrap();
         }
-        let prev = read_file(path.to_string_lossy().into_owned(), Some(10)).unwrap();
+        let prev = read_file(path.to_string_lossy().into_owned(), Some(10)).await.unwrap();
         assert_eq!(prev.content.len(), 10);
         assert!(prev.truncated);
         assert!(!prev.binary);
@@ -188,15 +200,15 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    #[test]
-    fn list_dir_lists_children_dirs_first() {
+    #[tokio::test]
+    async fn list_dir_lists_children_dirs_first() {
         // Build a temp dir with a subdir and a file.
         let mut root = std::env::temp_dir();
         root.push(format!("bs-rv3b-listdir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("subdir")).unwrap();
         std::fs::File::create(root.join("z_file.txt")).unwrap();
-        let listing = list_dir(root.to_string_lossy().into_owned()).unwrap();
+        let listing = list_dir(root.to_string_lossy().into_owned()).await.unwrap();
         // dir sorts before file
         assert_eq!(listing.entries[0].name, "subdir");
         assert!(listing.entries[0].is_dir);

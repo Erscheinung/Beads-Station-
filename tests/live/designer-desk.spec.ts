@@ -208,6 +208,8 @@ test('the Designer paper look, usage card and right rail', async ({ page }) => {
     localStorage.setItem('beads-station.ui-customization.v1', JSON.stringify({ interfaceScale: 100, density: 'comfortable', designerLook: 'paper' }))
   })
   await openDesigner(page)
+  // The Desk folds both side columns; Requests shows them.
+  await page.getByRole('button', { name: 'Requests', exact: true }).click()
   const root = page.locator('.bs-designer')
   await expect.poll(() => root.evaluate(el => getComputedStyle(el).getPropertyValue('--bs-bg').trim())).toBe('#f9f5ee')
   await expect.poll(() => root.evaluate(el => getComputedStyle(el).color)).toBe('rgb(53, 50, 46)')

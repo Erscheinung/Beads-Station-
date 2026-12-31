@@ -1,0 +1,366 @@
+/* Explorer sidebar filter controls, epic headers, enhanced rows, and 250ms peek popover.
+ * Readable at 240px sidebar width; uses --bs-* variables only. */
+
+.bs-explorer-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--bs-border);
+  background: var(--bs-bg-float);
+  flex-shrink: 0;
+}
+
+.bs-explorer-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.bs-explorer-search-icon {
+  position: absolute;
+  left: 6px;
+  color: var(--bs-fg-muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.bs-explorer-search-input {
+  width: 100%;
+  background: var(--bs-bg-sunken);
+  color: var(--bs-fg);
+  border: 1px solid var(--bs-border);
+  border-radius: 3px;
+  padding: 3px 22px 3px 22px;
+  font-size: 11px;
+}
+
+.bs-explorer-search-input::placeholder {
+  color: var(--bs-fg-faint);
+}
+
+.bs-explorer-search-input:focus-visible {
+  outline: 2px solid var(--bs-accent);
+  outline-offset: -1px;
+}
+
+.bs-explorer-search-clear {
+  position: absolute;
+  right: 3px;
+  background: transparent;
+  border: none;
+  color: var(--bs-fg-muted);
+  cursor: pointer;
+  padding: 1px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 2px;
+}
+
+.bs-explorer-search-clear:hover {
+  color: var(--bs-fg);
+}
+
+.bs-explorer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bs-explorer-chip {
+  background: var(--bs-bg-sunken);
+  color: var(--bs-fg-muted);
+  border: 1px solid var(--bs-border);
+  border-radius: 3px;
+  padding: 1px 6px;
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bs-explorer-chip:hover {
+  color: var(--bs-fg);
+  background: var(--bs-bg-elev);
+}
+
+.bs-explorer-chip--active {
+  background: var(--bs-accent);
+  color: var(--bs-on-accent);
+  border-color: var(--bs-accent);
+  font-weight: 600;
+}
+
+.bs-explorer-chip:focus-visible,
+.bs-explorer-sort:focus-visible {
+  outline: 2px solid var(--bs-accent);
+  outline-offset: 1px;
+}
+
+.bs-explorer-sort-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--bs-fg-muted);
+}
+
+.bs-explorer-sort {
+  flex: 1;
+  min-width: 0;
+  background: var(--bs-bg-sunken);
+  color: var(--bs-fg);
+  border: 1px solid var(--bs-border);
+  border-radius: 3px;
+  padding: 2px 5px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+/* Epic group row */
+.bs-tree-epic-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.bs-tree-epic-icon {
+  color: var(--bs-magenta);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.bs-tree-epic-name {
+  color: var(--bs-fg);
+  font-size: 11px;
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-tree-epic-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--bs-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-tree-epic-bar {
+  width: 28px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bs-bg-sunken);
+  border: 1px solid var(--bs-border);
+  overflow: hidden;
+}
+
+.bs-tree-epic-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--bs-green);
+}
+
+.bs-tree-standalone-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--bs-fg-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.bs-tree-standalone-count {
+  margin-left: auto;
+  color: var(--bs-fg-faint);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Enhanced issue row — fits cleanly at 240px */
+.bs-tree-row--in-progress {
+  box-shadow: inset 2px 0 0 var(--bs-yellow);
+}
+
+.bs-tree-row--active.bs-tree-row--in-progress {
+  box-shadow: inset 2px 0 0 var(--bs-accent);
+}
+
+.bs-tree-wip-mark {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  line-height: 14px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--bs-yellow) 18%, var(--bs-bg-sunken));
+  color: var(--bs-yellow);
+  border: 1px solid color-mix(in srgb, var(--bs-yellow) 50%, var(--bs-border));
+  white-space: nowrap;
+}
+
+.bs-tree-id--right {
+  color: var(--bs-fg-muted);
+  font-size: 10px;
+  flex-shrink: 0;
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Hover / focus peek popover */
+.bs-explorer-peek {
+  position: fixed;
+  z-index: 60;
+  width: 276px;
+  max-width: calc(100vw - 16px);
+  background: var(--bs-bg-float);
+  border: 1px solid var(--bs-border);
+  border-radius: 5px;
+  padding: 10px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bs-bg-sunken) 75%, transparent);
+  color: var(--bs-fg);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 11.5px;
+}
+
+.bs-peek-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--bs-fg-muted);
+}
+
+.bs-peek-id {
+  color: var(--bs-fg-muted);
+  font-weight: 600;
+}
+
+.bs-peek-status {
+  margin-left: auto;
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--bs-bg-sunken);
+  color: var(--bs-fg-muted);
+  border: 1px solid var(--bs-border);
+}
+
+.bs-peek-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--bs-fg);
+  line-height: 1.35;
+}
+
+.bs-peek-desc {
+  margin: 0;
+  color: var(--bs-fg-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.bs-peek-rel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10.5px;
+}
+
+.bs-peek-rel-label {
+  color: var(--bs-fg-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bs-peek-rel-list {
+  margin: 0;
+  padding-left: 14px;
+  color: var(--bs-fg);
+}
+
+.bs-peek-actions {
+  display: flex;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--bs-border);
+}
+
+.bs-peek-btn {
+  flex: 1;
+  background: var(--bs-bg-elev);
+  color: var(--bs-fg);
+  border: 1px solid var(--bs-border);
+  border-radius: 3px;
+  padding: 4px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.bs-peek-btn:hover {
+  border-color: var(--bs-accent);
+  color: var(--bs-accent);
+}
+
+.bs-peek-btn--primary {
+  background: var(--bs-accent);
+  color: var(--bs-on-accent);
+  border-color: var(--bs-accent);
+  font-weight: 600;
+}
+
+.bs-peek-btn--primary:hover {
+  background: var(--bs-accent);
+  color: var(--bs-on-accent);
+}
+
+.bs-peek-btn:focus-visible {
+  outline: 2px solid var(--bs-accent);
+  outline-offset: 1px;
+}
+
+/* ---- Quieter rows ----
+ * The title gets the width. The status glyph already says "in progress", the ID
+ * appears on the row you point at, and only urgent priorities carry colour. */
+
+.bs-explorer-controls, .bs-explorer-controls :is(button, input, select), .bs-explorer-peek, .bs-explorer-peek button, .bs-tree { font-family: var(--bs-font-ui); }
+.bs-explorer-search-input { font-size: 13px; padding-block: 5px; padding-inline: 28px; border-radius: 7px; }
+.bs-explorer-chip { font-size: 12px; padding: 2px 8px; border-radius: 6px; border-color: transparent; background: transparent; }
+.bs-explorer-chip--active { background: var(--bs-accent); }
+.bs-explorer-sort, .bs-explorer-sort-row { font-size: 12px; }
+.bs-tree-row { font-size: 13px; }
+.bs-tree-epic-name { font-size: 13px; }
+.bs-tree-epic-icon { display: none; }
+.bs-tree-epic-progress, .bs-tree-standalone-count { font-size: 12px; }
+.bs-tree-standalone-head { font-size: 13px; }
+.bs-tree-wip-mark { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bs-tree-id--right { display: none; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; max-width: 90px; }
+.bs-tree-row:is(:hover, :focus-visible, .bs-tree-row--active) .bs-tree-id--right { display: inline; }
+.bs-tree-row .bs-prio--p2, .bs-tree-row .bs-prio--p3, .bs-tree-row .bs-prio--p4 { padding: 0; border: 0; background: transparent; color: var(--bs-fg-faint); font-weight: 500; }
+.bs-tree-row .bs-prio--p2 svg, .bs-tree-row .bs-prio--p3 svg, .bs-tree-row .bs-prio--p4 svg { display: none; }
+.bs-tree-row--in-progress .bs-tree-title { font-weight: 600; }
+.bs-tree-epic-bar { width: 34px; border: 0; background: var(--bs-border); }

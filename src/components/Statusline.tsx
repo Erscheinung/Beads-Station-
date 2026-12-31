@@ -18,12 +18,7 @@ import { activeTerminalPaneId, useTermPanes } from '../state/termPanes'
 import { needsStatuslineInstall, statusbarUsage, usePaneUsage, USAGE_PROVIDER_LABEL, LIMITS_AGE_NOTE } from '../state/paneUsage'
 import { setAgentHooksInstalled, useAgentHooks } from '../state/agentHooks'
 import { CharmMascotSlot } from '../charm/CharmHost'
-
-declare global {
-  interface Window {
-    __bsVim?: { mode?: 'NORMAL' | 'INSERT' | 'COMMAND' }
-  }
-}
+import { useVim } from '../state/vim'
 
 interface BdCounts {
   ready: number
@@ -44,8 +39,29 @@ function nowHHMM(): string {
   return `${h}:${m}`
 }
 
+function ModePill() {
+  const { mode } = useVim()
+  return (
+    <span
+      style={{
+        height: 12,
+        padding: '0 6px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        background: 'var(--bs-blue)',
+        color: 'var(--bs-bg-dark)',
+        fontWeight: 600,
+        fontSize: 10,
+        letterSpacing: '0.04em',
+        borderRadius: 1,
+      }}
+    >
+      {mode}
+    </span>
+  )
+}
+
 export function Statusline({ repoPath, projectPath }: Props) {
-  const [mode, setMode] = useState<string>(() => window.__bsVim?.mode ?? 'NORMAL')
   const [branch, setBranch] = useState<string>('…')
   const [clock, setClock] = useState<string>(nowHHMM())
   const [pending, setPending] = useState<boolean>(false)
@@ -64,16 +80,6 @@ export function Statusline({ repoPath, projectPath }: Props) {
     }
     return c
   }, [snap])
-
-  // Mode tracking — passive read of window.__bsVim, refreshed on a tiny tick.
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return
-      const m = window.__bsVim?.mode ?? 'NORMAL'
-      setMode(prev => (prev === m ? prev : m))
-    }, 250)
-    return () => window.clearInterval(id)
-  }, [])
 
   // Git branch — cheap one-shot, fetched on repo change only. It does NOT
   // refetch on bd_changed: a bead write is not a branch change, and firing an
@@ -98,12 +104,32 @@ export function Statusline({ repoPath, projectPath }: Props) {
     return () => window.removeEventListener('bd:pending', onPending as EventListener)
   }, [])
 
-  // Clock — recompute every minute.
+  // Clock — recompute every minute while visible; stop the timer while hidden.
   useEffect(() => {
-    const tick = () => { if (document.visibilityState === 'visible') setClock(nowHHMM()) }
-    tick()
-    const id = window.setInterval(tick, 60_000)
-    return () => window.clearInterval(id)
+    let id: number | null = null
+    const start = () => {
+      if (id === null) id = window.setInterval(() => setClock(nowHHMM()), 60_000)
+    }
+    const stop = () => {
+      if (id !== null) { window.clearInterval(id); id = null }
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setClock(nowHHMM())
+        start()
+      } else {
+        stop()
+      }
+    }
+    if (document.visibilityState === 'visible') {
+      setClock(nowHHMM())
+      start()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [])
 
   const sep = (
@@ -138,22 +164,7 @@ export function Statusline({ repoPath, projectPath }: Props) {
       }}
     >
       {/* Mode pill */}
-      <span
-        style={{
-          height: 12,
-          padding: '0 6px',
-          display: 'inline-flex',
-          alignItems: 'center',
-          background: 'var(--bs-blue)',
-          color: 'var(--bs-bg-dark)',
-          fontWeight: 600,
-          fontSize: 10,
-          letterSpacing: '0.04em',
-          borderRadius: 1,
-        }}
-      >
-        {mode}
-      </span>
+      <ModePill />
 
       {sep}
 
@@ -242,11 +253,30 @@ function PaneLimits() {
   const paneId = activeTerminalPaneId()
   const usage = usePaneUsage(paneId)
   const hooks = useAgentHooks()
-  // Re-evaluate old readings, passed resets and the overdue-report hint twice a minute.
+  // Re-evaluate old readings, passed resets and the overdue-report hint twice a minute while visible.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(id)
+    let id: number | null = null
+    const start = () => {
+      if (id === null) id = window.setInterval(() => setNow(Date.now()), 30_000)
+    }
+    const stop = () => {
+      if (id !== null) { window.clearInterval(id); id = null }
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setNow(Date.now())
+        start()
+      } else {
+        stop()
+      }
+    }
+    if (document.visibilityState === 'visible') start()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [])
   if (!usage) return null
   const summary = statusbarUsage(usage, now / 1000)

@@ -152,3 +152,31 @@ export function mediaKind(path: string): 'image' | 'video' | null {
 export function findMediaPaths(line: string): FileMatch[] {
   return findFilePaths(line).filter(match => mediaKind(match.path) !== null)
 }
+
+// ---------- Quick select: what on a line is worth picking by keyboard ----------
+
+export interface LineToken { kind: 'link' | 'path' | 'commit' | 'ticket' | 'address'; text: string; start: number; end: number; file?: FileMatch }
+
+const WEB_LINK = /\bhttps?:\/\/[^\s<>"'`)\]}]+[^\s<>"'`)\]}.,;:!?]/g
+const COMMIT = /(?<![\w-])(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![\w-])/g
+const TICKET = /(?<![\w/-])[A-Za-z][\w]{1,14}-[a-z0-9]{2,5}(?:\.\d+)*(?![\w/-])/g
+const ADDRESS = /(?<![\w.])(?:localhost|\d{1,3}(?:\.\d{1,3}){3}):\d{2,5}(?![\w.])/g
+
+/** Links, file paths, commits, ticket ids and host:port on one line, left to right, never overlapping. */
+export function findLineTokens(line: string, ticketPrefix?: string): LineToken[] {
+  const found: LineToken[] = []
+  const free = (start: number, end: number) => found.every(token => end <= token.start || start >= token.end)
+  const add = (token: LineToken) => { if (free(token.start, token.end)) found.push(token) }
+  const all = (pattern: RegExp, kind: LineToken['kind']) => {
+    for (const match of line.matchAll(pattern)) add({ kind, text: match[0], start: match.index ?? 0, end: (match.index ?? 0) + match[0].length })
+  }
+  all(WEB_LINK, 'link')
+  for (const file of findFilePaths(line)) add({ kind: 'path', text: file.text, start: file.start, end: file.end, file })
+  all(ADDRESS, 'address')
+  all(COMMIT, 'commit')
+  // A bare "well-known" word is not a ticket: only ids with the workspace's own prefix count.
+  if (ticketPrefix) for (const match of line.matchAll(TICKET)) {
+    if (match[0].toLowerCase().startsWith(`${ticketPrefix.toLowerCase()}-`)) add({ kind: 'ticket', text: match[0], start: match.index ?? 0, end: (match.index ?? 0) + match[0].length })
+  }
+  return found.sort((a, b) => a.start - b.start)
+}

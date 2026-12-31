@@ -3,6 +3,8 @@
 // `render()`. No DOM, no clock. Sizes are clamped so a frame is always small.
 // Our own designs; nothing here copies an existing animation.
 
+import { Grid } from './scenes/grid'
+import { city, crossing, jellyfish, lighthouse, mycelium, rooftop, terminal } from './scenes/pictures'
 import { between, pick, seededRng, type Rng } from './rng'
 import { SCENE_IDS, type SceneId } from '../state/charmPreferences'
 
@@ -27,23 +29,6 @@ export interface Scene {
 
 /** Tone letters: w warm, c cool, g green, m accent, d dim. Anything else (a space) is the base colour. */
 export const TONES = 'wcgmd'
-
-class Grid {
-  readonly cells: string[][]
-  readonly toneCells: string[][]
-  constructor(readonly cols: number, readonly rows: number) {
-    this.cells = Array.from({ length: rows }, () => Array<string>(cols).fill(' '))
-    this.toneCells = Array.from({ length: rows }, () => Array<string>(cols).fill(' '))
-  }
-  clear() { for (const row of this.cells) row.fill(' '); for (const row of this.toneCells) row.fill(' ') }
-  put(x: number, y: number, ch: string, tone = ' ') {
-    const column = Math.round(x), row = Math.round(y)
-    if (column >= 0 && column < this.cols && row >= 0 && row < this.rows) { this.cells[row][column] = ch; this.toneCells[row][column] = tone }
-  }
-  text(x: number, y: number, text: string, tone = ' ') { for (let i = 0; i < text.length; i++) this.put(x + i, y, text[i], tone) }
-  toString() { return this.cells.map(row => row.join('')).join('\n') }
-  toneString() { return this.toneCells.map(row => row.join('')).join('\n') }
-}
 
 function clampSize(cols: number, rows: number): [number, number] {
   const safe = (value: number, low: number, high: number) => Math.min(high, Math.max(low, Number.isFinite(value) ? Math.floor(value) : low))
@@ -414,103 +399,6 @@ function life(cols: number, rows: number, rng: Rng): Scene {
   return scene
 }
 
-// ---------- night city ----------
-
-function city(cols: number, rows: number, rng: Rng): Scene {
-  const grid = new Grid(cols, rows)
-  const ground = rows - 1
-  interface Building { x: number; w: number; top: number; lit: boolean[]; antenna: boolean }
-  const buildings: Building[] = []
-  for (let x = 0; x < cols;) {
-    const w = Math.floor(between(rng, 5, 11))
-    const top = Math.floor(rows - 2 - between(rng, rows * 0.22, rows * 0.58))
-    const windowsAcross = Math.max(1, Math.floor((w - 2) / 2)), windowsDown = Math.max(1, Math.floor((ground - top - 2) / 2))
-    buildings.push({ x, w, top, lit: Array.from({ length: windowsAcross * windowsDown }, () => rng() < 0.45), antenna: rng() < 0.3 })
-    x += w
-  }
-  const moonX = Math.floor(cols * between(rng, 0.15, 0.85)), moonY = 1
-  const sky = Array.from({ length: Math.floor(cols / 7) }, () => ({ x: Math.floor(rng() * cols), y: Math.floor(rng() * rows * 0.45), phase: Math.floor(rng() * 30) }))
-  let plane: { x: number; y: number; dir: 1 | -1 } | null = null
-  let frame = 0
-  const scene: Scene = {
-    id: 'city', cols, rows, flash: false,
-    step() {
-      frame++
-      for (const building of buildings) if (rng() < 0.04) { const i = Math.floor(rng() * building.lit.length); building.lit[i] = !building.lit[i] }
-      if (plane) { plane.x += plane.dir * 0.6; if (plane.x < -6 || plane.x > cols + 6) plane = null }
-      else if (rng() < 0.006) { const dir = pick(rng, [1, -1] as const); plane = { x: dir === 1 ? -4 : cols + 4, y: Math.floor(between(rng, 1, Math.max(2, rows * 0.25))), dir } }
-    },
-    render() {
-      grid.clear()
-      for (const star of sky) if ((frame + star.phase) % 30 < 24) grid.put(star.x, star.y, '.', 'd')
-      grid.text(moonX, moonY, '.--.', 'w'); grid.text(moonX - 1, moonY + 1, '( o  )', 'w'); grid.text(moonX, moonY + 2, "'--'", 'w')
-      if (plane) { grid.text(plane.x, plane.y, plane.dir === 1 ? '-=>' : '<=-', 'd'); if (Math.floor(frame / 5) % 2 === 0) grid.put(plane.x + 1, plane.y - 1, '*', 'm') }
-      for (const b of buildings) {
-        grid.text(b.x, b.top, '_'.repeat(b.w), 'd')
-        for (let y = b.top + 1; y <= ground; y++) { grid.put(b.x, y, '|', 'd'); grid.put(b.x + b.w - 1, y, '|', 'd') }
-        const across = Math.max(1, Math.floor((b.w - 2) / 2))
-        b.lit.forEach((on, i) => { const wx = b.x + 1 + (i % across) * 2, wy = b.top + 2 + Math.floor(i / across) * 2; if (wy < ground) grid.put(wx, wy, on ? '#' : '.', on ? 'w' : 'd') })
-        if (b.antenna) { grid.put(b.x + Math.floor(b.w / 2), b.top - 1, '|', 'd'); grid.put(b.x + Math.floor(b.w / 2), b.top - 2, Math.floor(frame / 8) % 2 === 0 ? '*' : ' ', 'm') }
-      }
-      for (let x = 0; x < cols; x++) grid.put(x, ground, '=', 'd')
-      return grid.toString()
-    },
-    tones() { return grid.toneString() },
-  }
-  return scene
-}
-
-// ---------- lighthouse and sea ----------
-
-function lighthouse(cols: number, rows: number, rng: Rng): Scene {
-  const grid = new Grid(cols, rows)
-  const horizon = Math.floor(rows * 0.5)
-  const towerX = Math.floor(cols * between(rng, 0.72, 0.88)), towerBase = horizon + 2
-  const lampY = towerBase - 7
-  const phase = rng() * Math.PI * 2
-  const sky = Array.from({ length: Math.floor(cols / 6) }, () => ({ x: Math.floor(rng() * cols), y: Math.floor(rng() * Math.max(1, horizon - 2)), phase: Math.floor(rng() * 30) }))
-  let boat: { x: number; dir: 1 | -1 } | null = null
-  let frame = 0
-  const scene: Scene = {
-    id: 'lighthouse', cols, rows, flash: false,
-    step() {
-      frame++
-      if (boat) { boat.x += boat.dir * 0.12; if (boat.x < -8 || boat.x > cols + 8) boat = null }
-      else if (rng() < 0.004) { const dir = pick(rng, [1, -1] as const); boat = { x: dir === 1 ? -6 : cols + 6, dir } }
-    },
-    render() {
-      grid.clear()
-      for (const star of sky) if ((frame + star.phase) % 30 < 24) grid.put(star.x, star.y, '.', 'd')
-      // The beam: sweeps toward the sea on the left, then swings away behind the tower.
-      const turn = frame * 0.06 + phase
-      const facing = Math.cos(turn)
-      if (facing > 0.15) {
-        const tilt = Math.sin(turn * 0.5) * 0.12
-        for (let t = 2; t < cols; t++) {
-          const y = lampY + 1 + t * (0.16 + tilt)
-          if (y >= rows) break
-          const glyph = t < cols * 0.18 ? '=' : t < cols * 0.4 ? '-' : '.'
-          grid.put(towerX - t, y, glyph, 'w'); grid.put(towerX - t, y - 1, t < cols * 0.3 ? '-' : '.', 'w')
-        }
-      }
-      for (let y = horizon; y < rows; y++) for (let x = 0; x < cols; x++) {
-        const wave = Math.sin(x * 0.33 + frame * 0.18 + y * 1.4) + Math.sin(x * 0.11 - frame * 0.07 + y)
-        if (wave > 1.15) grid.put(x, y, y === horizon ? '_' : '~', 'c')
-        else if (wave > 0.55 && (x + y) % 2 === 0) grid.put(x, y, '-', 'c')
-        else if (wave < -1.5) grid.put(x, y, '.', 'd')
-      }
-      if (boat) { const sail = boat.dir === 1 ? '|\\' : '/|'; grid.text(boat.x, horizon - 2, ' ' + sail, 'w'); grid.text(boat.x, horizon - 1, ' |__', ' '); grid.text(boat.x - 1, horizon, '\\___/', ' ') }
-      grid.text(towerX - 3, towerBase, '/=====\\', 'd')
-      for (let h = 0; h < 5; h++) grid.text(towerX - 1 + (h < 3 ? 0 : 0), towerBase - 1 - h, h % 2 ? '|#|' : '|=|', ' ')
-      grid.text(towerX - 2, lampY, '[' + (facing > 0.15 ? '@' : 'o') + ']'.padStart(2, ' '), 'w')
-      grid.text(towerX - 1, lampY - 1, '/_\\', ' ')
-      return grid.toString()
-    },
-    tones() { return grid.toneString() },
-  }
-  return scene
-}
-
 // ---------- fireflies ----------
 
 function fireflies(cols: number, rows: number, rng: Rng): Scene {
@@ -590,7 +478,7 @@ function orbits(cols: number, rows: number, rng: Rng): Scene {
   return scene
 }
 
-const BUILDERS: Record<SceneId, (cols: number, rows: number, rng: Rng) => Scene> = { aquarium, rain, stars, bonsai, warp, beadrain: beadRain, life, city, lighthouse, fireflies, orbits }
+const BUILDERS: Record<SceneId, (cols: number, rows: number, rng: Rng) => Scene> = { aquarium, rain, stars, bonsai, warp, beadrain: beadRain, life, city, lighthouse, fireflies, orbits, crossing, jellyfish, rooftop, mycelium, terminal }
 
 export function createScene(id: SceneId, cols: number, rows: number, seed: number): Scene {
   const [c, r] = clampSize(cols, rows)

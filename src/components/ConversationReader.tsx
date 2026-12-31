@@ -4,9 +4,11 @@
 // nothing. The pane decides what its header and actions say.
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { TurnView } from './designer/ConversationView'
+import { ChatThread, TurnView } from './designer/ConversationView'
+import { cleanTitle } from './designer/chatModel'
+import { openInEditor } from '../lib/openInEditor'
 import { ConversationSearch, useConversationFind } from './designer/ConversationSearch'
-import { filterTurns, readTranscript, type Transcript, type TranscriptProvider } from './designer/transcripts'
+import { filterTurns, readTranscript, turnProse, type Transcript, type TranscriptProvider } from './designer/transcripts'
 
 const PAGE = 60
 
@@ -62,10 +64,23 @@ export function useConversationReader({ paneId, cwd, cli, sessionId, hidden = fa
     scrolledFor.current = conversation!.id
   }, [hasConversation, hidden, conversation, query])
 
-  return { conversation, hasConversation, query, setQuery, onlyMatching, setOnlyMatching, turns, visible, shown, setShown, scroller, find }
+  return { cwd, conversation, hasConversation, query, setQuery, onlyMatching, setOnlyMatching, turns, visible, shown, setShown, scroller, find }
 }
 
 export type ConversationReaderState = ReturnType<typeof useConversationReader>
+
+/** What the conversation was about: its first prompt, on one line. */
+export function conversationTitle(conversation: Transcript | null): string | null {
+  const first = conversation?.turns.find(turn => turn.role === 'user' && turnProse(turn).trim())
+  return first && !conversation!.truncated ? cleanTitle(turnProse(first)).slice(0, 160) : null
+}
+
+/** The newest answer with words in it. */
+export function lastAnswer(conversation: Transcript | null): string | null {
+  const turns = conversation?.turns ?? []
+  for (let i = turns.length - 1; i >= 0; i--) if (turns[i].role === 'assistant' && turnProse(turns[i]).trim()) return turnProse(turns[i])
+  return null
+}
 
 export function ReaderSearch({ reader, onEscape }: { reader: ConversationReaderState; onEscape?: () => void }) {
   const { query, setQuery, find, onlyMatching, setOnlyMatching } = reader
@@ -73,11 +88,12 @@ export function ReaderSearch({ reader, onEscape }: { reader: ConversationReaderS
 }
 
 export function ConversationBody({ reader, label }: { reader: ConversationReaderState; label: string }) {
-  const { conversation, query, onlyMatching, turns, visible, shown, setShown, scroller, find } = reader
-  return <div className="bs-saved-screen bs-restored__body" aria-label="Earlier conversation" data-testid="restored-conversation" ref={scroller as RefObject<HTMLDivElement>} tabIndex={0}>
+  const { cwd, conversation, query, onlyMatching, turns, visible, shown, setShown, scroller, find } = reader
+  return <div className="bs-restored__body bs-conv-reading" aria-label="Earlier conversation" data-testid="restored-conversation" ref={scroller as RefObject<HTMLDivElement>} tabIndex={0}>
     {conversation!.truncated && <p className="bs-restored__note">This session is large; the most recent part is shown.</p>}
     {!query && turns.length > shown && <button className="bs-restored__link" onClick={() => setShown(count => count + PAGE)}>Show {Math.min(PAGE, turns.length - shown)} earlier turns</button>}
     {query && (onlyMatching ? visible.length === 0 : find.count === 0) && <p className="bs-restored__note">Nothing in this conversation matches “{query}”.</p>}
-    {visible.map((turn, index) => <TurnView key={`${turns.length - visible.length + index}`} turn={turn} agentLabel={label} provider={conversation!.provider} highlight={find.words} />)}
+    <ChatThread turns={visible} firstIndex={turns.length - visible.length} lazy={!query && visible.length > 30} renderTurn={turn => <TurnView turn={turn} agentLabel={label} provider={conversation!.provider} highlight={find.words}
+      onOpenFile={path => { void openInEditor({ path }, { cwd }) }} onOpenPath={(path, line, col) => { void openInEditor({ path, line, col }, { cwd }) }} />} />
   </div>
 }

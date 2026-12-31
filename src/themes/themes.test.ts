@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { BUNDLED_THEMES, DEFAULT_DESIGNER_THEME_ID, DEFAULT_TERMINAL_THEME_ID } from './index'
+import { SIGNATURE_THEMES } from './signature'
 import { contrastRatio, deriveChrome, paletteAppearance, parseGhosttyTheme } from '../lib/themeImport'
 import { resolveCmdColor, DEFAULT_TERMINAL_APPEARANCE } from '../state/terminalAppearance'
 
@@ -41,7 +42,7 @@ describe('bundled themes', () => {
 
   it('decides light or dark from the background luminance', () => {
     const light = BUNDLED_THEMES.filter(t => paletteAppearance(t) === 'light').map(t => t.name).sort()
-    expect(light).toEqual(['ayu-light', 'catppuccin-latte', 'dayfox', 'everforest-light-med', 'flexoki-light', 'github-light', 'gruvbox-light', 'iceberg-light', 'kanagawa-lotus', 'light-owl', 'one-light', 'rose-pine-dawn', 'solarized-light', 'tokyonight-day'])
+    expect(light).toEqual(['ayu-light', 'catppuccin-latte', 'dayfox', 'everforest-light-med', 'flexoki-light', 'github-light', 'gruvbox-light', 'iceberg-light', 'ion-glass', 'kanagawa-lotus', 'light-owl', 'one-light', 'rose-pine-dawn', 'seal-paper', 'solarized-light', 'tokyonight-day'])
     expect(BUNDLED_THEMES.length - light.length).toBeGreaterThanOrEqual(20)
     expect(paletteAppearance({ background: '#101010' })).toBe('dark')
     expect(paletteAppearance({ background: '#f0f0f0' })).toBe('light')
@@ -73,9 +74,10 @@ describe('bundled themes', () => {
 })
 
 describe('typed command colour', () => {
-  it('defaults to orange for Fahrenheit and the accent elsewhere', () => {
+  it('defaults to a colour of its own where a theme names one, and the accent elsewhere', () => {
+    const own = new Set(SIGNATURE_THEMES.map(t => t.id))
     expect(resolveCmdColor(DEFAULT_TERMINAL_APPEARANCE, byId('fahrenheit').cmdColor)).toBe('#fd9f4d')
-    for (const t of BUNDLED_THEMES.filter(t => t.name !== 'fahrenheit')) expect(t.cmdColor).toBe(t.accent)
+    for (const t of BUNDLED_THEMES.filter(t => t.name !== 'fahrenheit' && !own.has(t.name))) expect(t.cmdColor).toBe(t.accent)
     expect(resolveCmdColor(DEFAULT_TERMINAL_APPEARANCE, byId('nord').cmdColor)).toBe('#88c0d0')
   })
 

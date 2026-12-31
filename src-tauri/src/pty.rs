@@ -345,6 +345,49 @@ pub(crate) fn configure_pane_command(cmd: &mut CommandBuilder, master: &dyn Mast
     }
 }
 
+/// Fish OSC 133 prompt/command marks, run via `--init-command` after fish's own
+/// login and interactive startup files. Additive `--on-event` hooks preserve
+/// user prompts, `status is-login`, and `$status`.
+#[cfg_attr(any(target_os = "macos", not(unix)), allow(dead_code))]
+pub(crate) const FISH_OSC133_INIT: &str = "if set -q BEADS_STATION_PANE; function __bs_osc_prompt --on-event fish_prompt; set -l _s $status; printf '\\e]133;A\\a'; return $_s; end; function __bs_osc_preexec --on-event fish_preexec; printf '\\e]133;C\\a'; end; function __bs_osc_postexec --on-event fish_postexec; set -l _s $status; printf '\\e]133;D;%s\\a' $_s; return $_s; end; end";
+
+/// Pick the Windows interactive shell: PowerShell 7 (`pwsh.exe`), then Windows
+/// PowerShell (`powershell.exe`), then `%ComSpec%`, then `cmd.exe`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn pick_windows_shell(comspec: Option<&str>, mut exists: impl FnMut(&str) -> bool) -> String {
+    for candidate in ["pwsh.exe", "powershell.exe"] {
+        if exists(candidate) {
+            return candidate.to_string();
+        }
+    }
+    comspec
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("cmd.exe")
+        .to_string()
+}
+
+#[cfg(windows)]
+fn windows_exe_on_path(name: &str) -> bool {
+    std::env::var_os("PATH")
+        .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
+        .unwrap_or(false)
+}
+
+/// Interactive login arguments for a Unix shell path. Fish gets `--init-command`
+/// for OSC 133 marks (runs after normal login/config startup); bash is left as
+/// plain `-il` because `--rcfile` is ignored with `-l` and dropping `-l` loses
+/// login-shell behaviour (`shopt -q login_shell` and `~/.bash_logout`).
+#[cfg_attr(any(target_os = "macos", not(unix)), allow(dead_code))]
+pub(crate) fn unix_shell_args(shell: &str) -> Vec<&'static str> {
+    let base = shell.rsplit('/').next().unwrap_or(shell);
+    match base {
+        "fish" => vec!["-il", "--init-command", FISH_OSC133_INIT],
+        "zsh" | "bash" => vec!["-il"],
+        _ => vec!["-i"],
+    }
+}
+
 /// Interactive shell command for the host OS.
 fn default_shell_command() -> CommandBuilder {
     #[cfg(target_os = "macos")]
@@ -357,16 +400,15 @@ fn default_shell_command() -> CommandBuilder {
     {
         let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
         let mut cmd = CommandBuilder::new(&shell);
-        if shell.ends_with("zsh") || shell.ends_with("bash") || shell.ends_with("fish") {
-            cmd.arg("-il");
-        } else {
-            cmd.arg("-i");
+        for arg in unix_shell_args(&shell) {
+            cmd.arg(arg);
         }
         cmd
     }
     #[cfg(windows)]
     {
-        let shell = std::env::var("COMSPEC").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "powershell.exe".into());
+        let comspec = std::env::var("COMSPEC").ok();
+        let shell = pick_windows_shell(comspec.as_deref(), windows_exe_on_path);
         CommandBuilder::new(shell)
     }
 }
@@ -720,48 +762,43 @@ pub(crate) struct ForegroundProcess {
     agent: Option<(&'static str, u32)>,
 }
 
-/// The command line and working folder of the terminal's foreground process,
-/// and the agent CLI (if any) running as it or below it.
+/// The command line and working folder of the terminal's foreground process
+/// group leader, and the agent CLI (if any) running as it or below it.
 #[cfg(unix)]
-fn foreground_process(master: &dyn MasterPty) -> Option<ForegroundProcess> {
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let leader = u32::try_from(master.process_group_leader()?).ok()?;
+fn foreground_process_by_leader(leader: u32, fresh: bool) -> Option<ForegroundProcess> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
     let pid = Pid::from_u32(leader);
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[pid]),
-        true,
+    let (argv, mut cwd) = crate::proc_scan::with_some_processes(
+        &[leader],
         ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
             .with_cwd(UpdateKind::Always),
-    );
-    let process = system.process(pid)?;
-    let argv: Vec<String> = process.cmd().iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
-    let mut cwd = process.cwd().map(|cwd| cwd.to_string_lossy().into_owned());
+        |system| {
+            let process = system.process(pid)?;
+            let argv: Vec<String> = process.cmd().iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let cwd = process.cwd().map(|cwd| cwd.to_string_lossy().into_owned());
+            Some((argv, cwd))
+        },
+    )?;
     // Fast path: the leader is the agent, or nothing that launches one.
     let agent = match classify_agent_cli(&argv) {
         Some(cli) => Some((cli, leader)),
         None if !may_launch_agent(&argv) => None,
         None => {
-            // A wrapper: one listing of every process (command lines only) to walk below it.
-            system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cmd(UpdateKind::OnlyIfNotSet));
-            let rows: Vec<ProcessRow> = system
-                .processes()
-                .iter()
-                .map(|(pid, process)| ProcessRow {
-                    pid: pid.as_u32(),
-                    parent: process.parent().map(|parent| parent.as_u32()),
-                    argv: process.cmd().iter().take(2).map(|arg| arg.to_string_lossy().into_owned()).collect(),
-                })
-                .collect();
-            let found = classify_process_tree(leader, &rows);
-            if let Some((_, agent_pid)) = found {
-                // The agent's own folder: a wrapper may have changed directory first.
-                let agent_pid = Pid::from_u32(agent_pid);
-                system.refresh_processes_specifics(ProcessesToUpdate::Some(&[agent_pid]), false, ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always));
-                if let Some(agent_cwd) = system.process(agent_pid).and_then(|process| process.cwd()) {
-                    cwd = Some(agent_cwd.to_string_lossy().into_owned());
-                }
+            // A wrapper: walk the shared process table (cached up to 2 s unless fresh).
+            let (found, agent_cwd) = crate::proc_scan::with_all_processes(fresh, |system| {
+                let rows = crate::proc_scan::tree_rows(system, leader, 2);
+                let found = classify_process_tree(leader, &rows);
+                let agent_cwd = found.and_then(|(_, agent_pid)| {
+                    // The agent's own folder: a wrapper may have changed directory first.
+                    let agent_pid = Pid::from_u32(agent_pid);
+                    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[agent_pid]), false, ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always));
+                    system.process(agent_pid).and_then(|process| process.cwd()).map(|cwd| cwd.to_string_lossy().into_owned())
+                });
+                (found, agent_cwd)
+            });
+            if let Some(agent_cwd) = agent_cwd {
+                cwd = Some(agent_cwd);
             }
             found
         }
@@ -769,13 +806,14 @@ fn foreground_process(master: &dyn MasterPty) -> Option<ForegroundProcess> {
     Some(ForegroundProcess { argv, cwd, agent })
 }
 #[cfg(not(unix))]
-fn foreground_process(_master: &dyn MasterPty) -> Option<ForegroundProcess> {
+fn foreground_process_by_leader(_leader: u32, _fresh: bool) -> Option<ForegroundProcess> {
     None
 }
 
 #[cfg(test)]
 fn foreground_argv(master: &dyn MasterPty) -> Option<Vec<String>> {
-    foreground_process(master).map(|found| found.argv)
+    let leader = u32::try_from(master_process_group_leader(master)?).ok()?;
+    foreground_process_by_leader(leader, true).map(|found| found.argv)
 }
 
 /// The program's own name, without its folder or arguments: `nvim`, `zsh`.
@@ -874,11 +912,15 @@ fn master_process_group_leader(_master: &dyn MasterPty) -> Option<i32> {
 /// The agent CLI in a terminal's foreground and, on request, its session:
 /// Codex from its open rollout file (an `lsof`), Claude from its own registry,
 /// which is named by the agent's own pid (not the group leader's when a
-/// wrapper started it).
-pub(crate) fn foreground_of(master: &dyn MasterPty, want_session: bool) -> Foreground {
-    let ForegroundProcess { argv, cwd, agent } = foreground_process(master).unwrap_or_default();
+/// wrapper started it). Takes the process group id by value so the caller can
+/// release the PTY master lock before scanning.
+pub(crate) fn foreground_of_group(group: Option<i32>, want_session: bool) -> Foreground {
+    let ForegroundProcess { argv, cwd, agent } = group
+        .and_then(|g| u32::try_from(g).ok())
+        .and_then(|leader| foreground_process_by_leader(leader, want_session))
+        .unwrap_or_default();
     let cli = agent.map(|(cli, _)| cli);
-    let session_id = match (agent, master_process_group_leader(master)) {
+    let session_id = match (agent, group) {
         (Some(("codex", _)), Some(group)) if want_session => codex_session_id(group),
         (Some(("claude", pid)), _) if want_session => i32::try_from(pid).ok().and_then(claude_session_id),
         _ => None,
@@ -918,8 +960,13 @@ pub async fn pty_foreground(id: u32, want_session: Option<bool>) -> Result<PtyFo
     }
     let handle = handle(id)?;
     let found = tauri::async_runtime::spawn_blocking(move || {
-        let master = handle.master.lock().unwrap_or_else(|e| e.into_inner());
-        foreground_of(master.as_ref(), want_session)
+        // Read the foreground process group under a short lock, then drop the
+        // master guard before any sysinfo scan or lsof subprocess.
+        let group = {
+            let master = handle.master.lock().unwrap_or_else(|e| e.into_inner());
+            master_process_group_leader(master.as_ref())
+        };
+        foreground_of_group(group, want_session)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -1362,6 +1409,37 @@ mod tests {
         assert_eq!(decoder.push(&[0xac]), "€");
         assert_eq!(decoder.finish(), "");
     }
+    #[test]
+    fn windows_shell_prefers_pwsh_then_powershell_then_comspec() {
+        assert_eq!(
+            pick_windows_shell(Some("C:\\Windows\\System32\\cmd.exe"), |exe| exe == "pwsh.exe" || exe == "powershell.exe"),
+            "pwsh.exe"
+        );
+        assert_eq!(
+            pick_windows_shell(Some("C:\\Windows\\System32\\cmd.exe"), |exe| exe == "powershell.exe"),
+            "powershell.exe"
+        );
+        assert_eq!(
+            pick_windows_shell(Some("C:\\Windows\\System32\\cmd.exe"), |_| false),
+            "C:\\Windows\\System32\\cmd.exe"
+        );
+        assert_eq!(pick_windows_shell(Some("  "), |_| false), "cmd.exe");
+        assert_eq!(pick_windows_shell(None, |_| false), "cmd.exe");
+    }
+
+    #[test]
+    fn unix_shell_args_adds_fish_osc133_init_and_preserves_login() {
+        let fish = unix_shell_args("/usr/bin/fish");
+        assert_eq!(fish[0], "-il");
+        assert_eq!(fish[1], "--init-command");
+        assert!(fish[2].contains("fish_preexec") && fish[2].contains("133;C"));
+        assert!(fish[2].contains("fish_postexec") && fish[2].contains("133;D;%s"));
+        assert!(fish[2].contains("fish_prompt") && fish[2].contains("133;A"));
+        assert_eq!(unix_shell_args("/bin/bash"), vec!["-il"]);
+        assert_eq!(unix_shell_args("/bin/zsh"), vec!["-il"]);
+        assert_eq!(unix_shell_args("/bin/sh"), vec!["-i"]);
+    }
+
     #[test]
     fn incomplete_final_character_is_not_silently_dropped() {
         let mut decoder = Utf8Stream::default();

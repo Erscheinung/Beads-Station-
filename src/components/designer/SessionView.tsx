@@ -31,9 +31,9 @@ export type SessionKind = 'claude' | 'codex' | 'gemini' | 'shell'
 export const SESSION_KINDS: readonly SessionKind[] = ['claude', 'codex', 'gemini', 'shell']
 const KIND_LABEL: Record<SessionKind, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', shell: 'Shell' }
 const KIND_GLYPH_COLOR: Partial<Record<SessionKind, string>> = {
-  claude: 'var(--bs-orange)',
-  codex: 'var(--bs-green)',
-  gemini: 'var(--bs-blue)',
+  claude: 'var(--bs-claude)',
+  codex: 'var(--bs-codex)',
+  gemini: 'var(--bs-gemini)',
 }
 
 function SessionKindIcon({ kind, onPrimary = false }: { kind: SessionKind; onPrimary?: boolean }) {
@@ -219,7 +219,7 @@ export function SessionView({ project, issue, onClearIssue }: {
         : <div style={styles.empty}>
           <p style={styles.emptyTitle}>What are we making?</p>
           <p style={styles.meta}>Start a session in {project.name}. The real CLI runs here, with your own login. Nothing runs until you choose.</p>
-          <p style={styles.meta}>To pick up an earlier conversation instead, open <button style={{ border: 'none', background: 'transparent', padding: 0, font: 'inherit', color: 'var(--bs-orange)', textDecoration: 'underline', cursor: 'pointer' }} onClick={() => openDesignerView('history')}>History</button> and press “Resume in Session”.</p>
+          <p style={styles.meta}>To pick up an earlier conversation instead, open <button style={{ border: 'none', background: 'transparent', padding: 0, font: 'inherit', color: 'var(--bs-accent)', textDecoration: 'underline', cursor: 'pointer' }} onClick={() => openDesignerView('history')}>History</button> and press “Resume in Session”.</p>
           <div style={styles.actions}>
             {SESSION_KINDS.map(kind =>
               <button key={kind} style={kind === 'claude' ? styles.primary : styles.quiet} onClick={() => start(kind, false)}>
@@ -398,7 +398,7 @@ const styles: Record<string, React.CSSProperties> = {
   ticket: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '10px 12px', border: '1px solid var(--bs-border)', borderRadius: 10, background: 'var(--bs-bg)' },
   ticketTitle: { margin: '2px 0 0', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   actions: { display: 'flex', gap: 8, flexWrap: 'wrap' },
-  primary: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: '#fff', fontWeight: 600, cursor: 'pointer' },
+  primary: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-accent)', color: 'var(--bs-on-accent)', fontWeight: 600, cursor: 'pointer' },
   quiet: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)', cursor: 'pointer' },
   // The terminal keeps its own dark palette; the frame gives it a paper edge.
   terminal: { flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', borderRadius: 10, border: '1px solid var(--bs-border)', background: 'var(--bs-terminal-bg, #1f2335)' },

@@ -10,6 +10,8 @@ import { Statusline } from './components/Statusline'
 import { CharmHost } from './charm/CharmHost'
 import { WorkspacePicker } from './components/WorkspacePicker'
 import { WhichKey } from './components/WhichKey'
+import { KeyModes } from './components/KeyModes'
+import { installPaneActions } from './lib/paneActions'
 import { DebugOverlay } from './components/DebugOverlay'
 import { MorningConfirm } from './components/MorningConfirm'
 import { CommandPalette } from './components/CommandPalette'
@@ -21,11 +23,9 @@ import { useVimNav } from './hooks/useVimNav'
 import { usePermissionMode, PermissionModePicker } from './state/claudeSettings'
 import { BdLiveProvider } from './lib/BdLiveProvider'
 import { openSettings } from './state/settings'
-import { openNotificationPanel } from './state/notificationPanel'
 import { startHandoffWatcher } from './lib/handoffRunner'
-import { clearPaneNotification, usePaneNotifications } from './state/paneNotifications'
+import { clearPaneNotification } from './state/paneNotifications'
 import { startPointerDrag } from './lib/pointerDrag'
-import { useCommandBindings, shortcutLabel } from './state/commands'
 import { setBeadsView, setUiPreferences, useUiPreferences, type BeadsView } from './state/uiPreferences'
 import { clearObservedClaudeSession, observedClaudeSession, useSessionPreferences } from './state/sessionPreferences'
 import { getInteractiveChatProvider, providerAvailability, providerLabel, useInteractiveChatProvider, useNativeProviderAvailability, type InteractiveChatProvider } from './state/chatProviders'
@@ -68,10 +68,10 @@ const DesignerShell = lazy(() => import('./components/designer/DesignerShell').t
 
 export default function App() {
   useVimNav()
+  useEffect(installPaneActions, [])
   const vim = useVim()
   const skin = useSkin()
   const { projects, activeId, setActive, closeProject } = useProjects()
-  const waitingPanes = usePaneNotifications().size
   const workspaceIds = projects.map(project => project.id)
   const persistedWorkspaceOrder = useWorkspaceOrder(workspaceIds)
   const orderedProjects = persistedWorkspaceOrder
@@ -82,7 +82,6 @@ export default function App() {
   const closePicker = useCallback(() => setPickerOpen(false), [])
   const [requestedChats, setRequestedChats] = useState<Map<string, InteractiveChatProvider>>(() => new Map())
   const uiPrefs = useUiPreferences()
-  const commandBindings = useCommandBindings()
   const [terminalCollapsed, setTerminalCollapsed] = useState(false)
   // Code-qqt (RV1-focus) — fullscreen terminal focus. When true, the terminal
   // region covers the whole content area (Board stays mounted underneath, so no
@@ -317,6 +316,13 @@ export default function App() {
     return () => window.removeEventListener('terminal:focus-toggle', onToggle)
   }, [terminalCollapsed, vim.focused])
 
+  // The Board starts agents in panes; a folded terminal area would leave them unstarted.
+  useEffect(() => {
+    const onShow = () => setTerminalCollapsed(false)
+    window.addEventListener('terminal:show', onShow)
+    return () => window.removeEventListener('terminal:show', onShow)
+  }, [])
+
   // C-w +/-/=/_  hotkeys dispatch terminal:resize {delta} from useVimNav.
   useEffect(() => {
     const STEP = 40
@@ -534,7 +540,7 @@ export default function App() {
   }
 
   if (skin === 'designer') {
-    return <BdLiveProvider><Suspense fallback={null}><DesignerShell /></Suspense><CommandPalette repoPath={active.path} /><IssueDetail repoPath={active.path} /><DestructiveActionGuard /><MediaPeek />{pickerOpen && <WorkspacePicker onClose={closePicker} />}<CharmHost /></BdLiveProvider>
+    return <BdLiveProvider><Suspense fallback={null}><DesignerShell /></Suspense><CommandPalette repoPath={active.path} /><IssueDetail repoPath={active.path} /><DestructiveActionGuard /><MediaPeek />{pickerOpen && <WorkspacePicker onClose={closePicker} />}<WhichKey /><KeyModes /><CharmHost /></BdLiveProvider>
   }
 
   const activeTerminalHeight = terminalCollapsed ? 24 : terminalHeight
@@ -604,7 +610,6 @@ export default function App() {
             }]
           })) : undefined}
           status={<>
-            {waitingPanes > 0 && <button className="bs-toolbar__waiting" onClick={openNotificationPanel} title="Show waiting panes">Waiting {waitingPanes} <kbd>{shortcutLabel(commandBindings.notificationPanel)}</kbd></button>}
             {(appUpdate.status === 'available' || appUpdate.status === 'downloaded' || appUpdate.status === 'ready') && (
               <button className="bs-toolbar__update" onClick={() => { openSettings(); window.dispatchEvent(new Event('settings:show-about')) }} title="A newer release is available">
                 Update {appUpdate.info.latest}
@@ -721,7 +726,7 @@ export default function App() {
         <div style={{ flex: 1, minWidth: 0, overflowX: 'clip', overflowY: 'visible' }}><Statusline repoPath={active.path} projectPath={active.path} /></div>
         <HeadlessWatcherDock />
       </div>
-      <WhichKey />
+      <WhichKey /><KeyModes />
       <LocalQwenDock repoPath={active.path} />
       <IssueDetail repoPath={active.path} />
       <CommandPalette repoPath={active.path} />

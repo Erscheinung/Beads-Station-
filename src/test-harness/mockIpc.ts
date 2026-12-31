@@ -175,6 +175,8 @@ function route(cmd: string, args: Record<string, unknown> | undefined): unknown 
     // --- Phase 9 (Code-ky4.9): command palette. bd_create returns the new
     //     issue id (string); bd_claim + daily_append already covered (claim
     //     falls through to void, daily_append has a case above). ---
+    case 'code_notes':
+      return []
     case 'bd_create':
       return 'Code-new1'
 
@@ -286,7 +288,14 @@ function route(cmd: string, args: Record<string, unknown> | undefined): unknown 
         { root: 'global', rel: '.claude/skills/deploy/SKILL.md', group: 'Skills', display: '~/.claude/skills/deploy/SKILL.md', path: '/tmp/home/.claude/skills/deploy/SKILL.md' },
         { root: 'project', rel: 'CLAUDE.md', group: 'Instructions', display: '/tmp/sample-project/CLAUDE.md', path: '/tmp/sample-project/CLAUDE.md' },
       ].filter(() => (args?.provider ?? 'claude') === 'claude')
+    case 'agent_config_settings':
+      return args?.provider === 'claude' ? { model: 'opus', effortLevel: 'high' } : args?.provider === 'codex' ? { sandbox_mode: 'danger-full-access' } : {}
+    case 'agent_config_set':
+      return null
+    case 'agent_config_save':
+      return 'r2'
     case 'agent_config_read':
+      if (String(args?.rel).endsWith('.md')) return { display: '~/' + String(args?.rel), path: '/tmp/home/' + String(args?.rel), text: '# House rules\n\nKeep changes small.\n', truncated: false, masked: 0, revision: 'r1' }
       return { display: '~/' + String(args?.rel ?? ''), path: '/tmp/home/' + String(args?.rel ?? ''), text: '{\n  "model": "opus",\n  "env": { "ANTHROPIC_API_KEY": "••••" }\n}\n', truncated: false, masked: 1 }
     case 'browser_view_open':
       throw new Error('no native browser views in the test harness')

@@ -47,8 +47,9 @@ import { PaneTranscript } from './PaneTranscript'
 import { transcriptTarget, useTranscriptPane, toggleTranscript, setTranscriptRatio, setTranscriptOpen, MIN_TRANSCRIPT_RATIO, MAX_TRANSCRIPT_RATIO } from '../state/paneTranscript'
 import { RestoredChatPane } from './RestoredChatPane'
 import { PaneThemeContext, panePaletteStyle, useOwnPalette } from '../lib/paneTheme'
-import { openPaneThemeMenu } from '../state/paneThemeMenu'
+import { openPaneMenu } from '../state/paneMenu'
 import { PaneThemeMenu } from './PaneThemeMenu'
+import { PaneMenu } from './PaneMenu'
 // Chat panes are rare; their markdown pipeline loads with the first one.
 const ClaudeChat = lazy(() => import('./ClaudeChat').then(module => ({ default: module.ClaudeChat })))
 
@@ -173,9 +174,14 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
       data-closing-pane={isClosing ? 'true' : undefined}
       data-pane-theme={ownPalette ? ownPalette.name : undefined}
       onContextMenu={event => {
-        // A mouse-aware program (nvim, a TUI) owns right-click; Option+right-click still opens the menu there.
-        if (paneCapturesMouse(paneId) && !event.altKey) return
-        event.preventDefault(); focusPane(paneId); openPaneThemeMenu(paneId, event.clientX, event.clientY)
+        // A mouse-aware program (nvim, htop) owns right-click; Option+right-click opens the menu there.
+        // Agent CLIs capture the mouse only to scroll, so the menu opens over them directly.
+        if (paneCapturesMouse(paneId) && !leaf.agentCli && !event.altKey) return
+        event.preventDefault(); focusPane(paneId); openPaneMenu(paneId, event.clientX, event.clientY)
+      }}
+      onMouseDownCapture={event => {
+        // The right button that opens the menu must not also reach the program as a click.
+        if (event.button === 2 && paneCapturesMouse(paneId) && (leaf.agentCli || event.altKey)) event.stopPropagation()
       }}
       onMouseDown={() => {
         focusPane(paneId)
@@ -490,6 +496,8 @@ function renderNode(node: Node, ctx: RenderCtx): React.ReactNode {
           alignSelf: 'stretch',
           cursor: isRow ? 'col-resize' : 'row-resize',
           background: 'var(--bs-border)',
+          // Only the hairline is painted; the padding below is the grab area.
+          backgroundClip: 'content-box',
           position: 'relative',
           zIndex: 6,
           // Widen the hit area beyond the 1px hairline without shifting layout.
@@ -549,24 +557,24 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
             <span>Split down</span>
           </button>
         </div>
-        <span className="bs-pane-actions__sep" aria-hidden />
+        {(isSplit || hasRestore || hasMultipleTabs) && <span className="bs-pane-actions__sep" aria-hidden />}
         <div className="bs-pane-actions__group">
-          <button className={`bs-pane-btn${isSplit ? '' : ' bs-pane-btn--quiet'}`} onClick={unsplitToTabs} disabled={!isSplit} title="Remove splits and keep every session in its own tab">
+          {isSplit && <button className="bs-pane-btn" onClick={unsplitToTabs} title="Remove splits and keep every session in its own tab">
             <span className="codicon codicon-layout-panel-off" aria-hidden />
             <span>Unsplit to tabs</span>
-          </button>
-          <button className={`bs-pane-btn${hasRestore ? '' : ' bs-pane-btn--quiet'}`} aria-label="Restore split layout" onClick={() => { if (restoreSplit()) { setFocused('terminal'); typeIntoActiveShell() } }} disabled={!hasRestore} title="Undo Unsplit to tabs: bring the previous split layout back, keeping every session">
+          </button>}
+          {hasRestore && <button className="bs-pane-btn" aria-label="Restore split layout" onClick={() => { if (restoreSplit()) { setFocused('terminal'); typeIntoActiveShell() } }} title="Undo Unsplit to tabs: bring the previous split layout back, keeping every session">
             <span className="codicon codicon-history" aria-hidden />
             <span>Restore split</span>
-          </button>
-          <button className={`bs-pane-btn${hasMultipleTabs ? '' : ' bs-pane-btn--quiet'}`} onClick={() => { joinTabs(); setFocused('terminal'); typeIntoActiveShell() }} disabled={!hasMultipleTabs} title="Put every terminal tab back side by side">
+          </button>}
+          {hasMultipleTabs && <button className="bs-pane-btn" onClick={() => { joinTabs(); setFocused('terminal'); typeIntoActiveShell() }} title="Put every terminal tab back side by side">
             <span className="codicon codicon-layers" aria-hidden />
             <span>Join tabs</span>
-          </button>
-          <button className={`bs-pane-btn${isSplit ? '' : ' bs-pane-btn--quiet'}${visibleZoom ? ' bs-pane-btn--active' : ''}`} onClick={toggleZoom} disabled={!isSplit} title={visibleZoom ? 'Restore split panes' : 'Focus this pane full-width'}>
+          </button>}
+          {isSplit && <button className={`bs-pane-btn${visibleZoom ? ' bs-pane-btn--active' : ''}`} onClick={toggleZoom} title={visibleZoom ? 'Restore split panes' : 'Focus this pane full-width'}>
             <span className={`codicon ${visibleZoom ? 'codicon-screen-normal' : 'codicon-screen-full'}`} aria-hidden />
             <span>{visibleZoom ? 'Restore panes' : 'Zoom pane'}</span>
-          </button>
+          </button>}
         </div>
         <span className="bs-pane-actions__sep" aria-hidden />
         <div className="bs-pane-actions__group">
@@ -574,11 +582,11 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
             <span className="codicon codicon-globe" aria-hidden />
             <span>Browser</span>
           </button>
-          <button className={`bs-pane-btn${activeIsShell ? '' : ' bs-pane-btn--quiet'}`} disabled={!activeIsShell} aria-label="Pane theme"
-            onClick={event => { const box = event.currentTarget.getBoundingClientRect(); openPaneThemeMenu(tab.activePaneId, box.left, box.bottom + 6) }}
-            title="Give this pane its own colour theme, or make it follow the app theme again">
-            <span className="codicon codicon-symbol-color" aria-hidden />
-            <span>Pane theme</span>
+          <button className={`bs-pane-btn${activeIsShell ? '' : ' bs-pane-btn--quiet'}`} disabled={!activeIsShell} aria-haspopup="menu"
+            onClick={event => { const box = event.currentTarget.getBoundingClientRect(); openPaneMenu(tab.activePaneId, box.left, box.bottom + 6) }}
+            title="Everything this pane can do. Right-click the pane for the same menu">
+            <span className="codicon codicon-ellipsis" aria-hidden />
+            <span>More</span>
           </button>
         </div>
         <button className="bs-pane-btn bs-pane-btn--danger" onClick={closeFocusedPane} title="Close the focused pane and stop its shell or agent">
@@ -655,6 +663,7 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>{renderNode(tab.root, ctx)}</div>
       <FindBar />
       <PaneThemeMenu />
+      <PaneMenu />
     </div>
   )
 }

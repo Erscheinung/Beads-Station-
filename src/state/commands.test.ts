@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { dispatchCommand, eventBinding, getBinding, LEADER_SHORTCUTS, matchedCommand, resetBindings, setBinding } from './commands'
+import { dispatchCommand, eventBinding, getBinding, matchedCommand, resetBindings, setBinding } from './commands'
 
 describe('command bindings', () => {
   beforeEach(resetBindings)
@@ -17,13 +17,11 @@ describe('command bindings', () => {
     expect(eventBinding(new KeyboardEvent('keydown', { key: 'Escape' }))).toBe('')
     expect(getBinding('workspace')).toBe('')
   })
-  it('exposes fullscreen as a safe configurable command and keeps leader help truthful', () => {
+  it('exposes fullscreen as a safe configurable command', () => {
     expect(getBinding('fullscreen')).toBe('Mod+Shift+Enter')
     expect(setBinding('workspace', 'Mod+Shift+Enter')).toContain('Fullscreen terminal focus')
     expect(setBinding('fullscreen', 'Mod+Shift+G')).toBeNull()
     expect(matchedCommand(new KeyboardEvent('keydown', { key: 'G', metaKey: true, shiftKey: true }))).toBe('fullscreen')
-    expect(LEADER_SHORTCUTS.global.find(h => h.key === 'p')?.label).toBe('Cycle project')
-    expect(LEADER_SHORTCUTS.terminal.find(h => h.key === 'e')?.label).toBe('Open files explorer')
 
     const listener = vi.fn()
     window.addEventListener('terminal:focus-toggle', listener)

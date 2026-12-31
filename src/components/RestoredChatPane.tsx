@@ -7,7 +7,8 @@
 import { useEffect, useRef } from 'react'
 import { activateRestoredPane, type Leaf } from '../state/termPanes'
 import { clearObservedProviderSession, type ObservedProvider } from '../state/sessionPreferences'
-import { ConversationBody, ReaderSearch, useConversationReader } from './ConversationReader'
+import { ConversationBody, ReaderSearch, conversationTitle, useConversationReader } from './ConversationReader'
+import { ProviderMark } from './ProviderMark'
 import { usageLine } from './designer/transcripts'
 
 export function RestoredChatPane({ leaf, provider, observedId, focused }: {
@@ -45,10 +46,11 @@ export function RestoredChatPane({ leaf, provider, observedId, focused }: {
 
   return <div className="bs-restored" data-restored-provider={a.bridgeId} data-restored-pane={leaf.paneId}>
     <div className="bs-restored__head">
-      <span className={`bs-restored__badge bs-restored__badge--${provider}`}>{label}</span>
-      <span className="bs-restored__title">This chat’s conversation</span>
-      <span className="bs-restored__meta">not running{hasConversation ? ` · ${usageLine(conversation!.usage)}` : ''}</span>
-      <span className="bs-restored__spacer" />
+      <span className="bs-restored__mark" data-provider={provider} title={label}><ProviderMark id={provider} size={20} /></span>
+      <span className="bs-restored__names">
+        <span className="bs-restored__title">{conversationTitle(conversation) ?? 'This chat’s conversation'}</span>
+        <span className="bs-restored__meta">not running{hasConversation ? ` · ${usageLine(conversation!.usage)}` : ''}</span>
+      </span>
       {hasConversation && <ReaderSearch reader={reader} onEscape={() => primary.current?.focus()} />}
     </div>
     {hasConversation

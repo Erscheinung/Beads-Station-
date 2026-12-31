@@ -18,6 +18,7 @@ mod binresolve;
 mod browser;
 mod browser_view;
 mod claude;
+mod code_notes;
 mod codex;
 mod conductor;
 mod conductors;
@@ -37,6 +38,7 @@ mod conversation_changes;
 mod media_peek;
 mod meter;
 mod presence;
+mod proc_scan;
 mod projects;
 mod pty;
 mod external_agents;
@@ -201,6 +203,7 @@ pub fn run() {
             bd::bd_gate_resolve,
             bd::bd_git_branch,
             bd::bd_initialize,
+            code_notes::code_notes,
             bd::bd_list,
             bd::bd_note,
             bd::bd_prime,
@@ -233,6 +236,7 @@ pub fn run() {
             conductors::codex_thread_activity,
             transcripts::transcripts_list,
             meter::meter_summary,
+            meter::gemini_usage,
             session_usage::session_usage,
             transcripts::transcript_read,
             transcripts::transcript_stamp,
@@ -311,6 +315,9 @@ pub fn run() {
             snapshot::snapshot_erase,
             snapshot::snapshot_fold,
             agent_config::agent_config_read,
+            agent_config::agent_config_save,
+            agent_config::agent_config_settings,
+            agent_config::agent_config_set,
             media_peek::media_peek_allow,
             media_peek::media_open,
             media_peek::media_siblings,

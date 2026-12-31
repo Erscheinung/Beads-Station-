@@ -109,11 +109,13 @@ describe('useVimNav — RV3.4 Cmd-P leader escape hatch', () => {
     expect(document.activeElement).not.toBe(input)
   })
 
-  it('the armed second key resolves (b -> focus board)', () => {
+  it('a chord resolves through its layer (g b -> focus board)', () => {
     render(<Harness />)
     press('p', { ctrlKey: true }) // Ctrl-P works too (non-mac)
     expect(vimMirror().leaderActive).toBe(true)
 
+    press('g')
+    expect(vimMirror().leaderActive).toBe(true)
     press('b')
     expect(vimMirror().focused).toBe('board')
     expect(vimMirror().leaderActive).toBe(false)
@@ -241,7 +243,7 @@ describe('useVimNav — Space g view layer', () => {
     press(' ')
     press('g')
     expect(vimMirror().leaderActive).toBe(true)
-    expect((window as unknown as { __bsVim: { leaderLayer: string } }).__bsVim.leaderLayer).toBe('g')
+    expect((window as unknown as { __bsVim: { leaderPath: string[] } }).__bsVim.leaderPath).toEqual(['g'])
     press('h')
     expect(getSkin()).toBe('designer')
     expect(getDesignerView()).toBe('history')
@@ -263,7 +265,7 @@ describe('useVimNav — Space g view layer', () => {
     expect(getSkin()).toBe('terminal')
     // The next leader starts from the root table again.
     press(' ')
-    expect((window as unknown as { __bsVim: { leaderLayer: string } }).__bsVim.leaderLayer).toBe('root')
+    expect((window as unknown as { __bsVim: { leaderPath: string[] } }).__bsVim.leaderPath).toEqual([])
     press('Escape')
   })
 

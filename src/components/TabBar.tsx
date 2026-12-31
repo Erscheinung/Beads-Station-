@@ -125,7 +125,7 @@ export function TabBar({ projects, activeId, onSelect, onReorder, onOpen, onClos
       {projects.map(p => {
         const active = p.id === activeId
         return (
-          <div key={p.id} style={{ display: 'flex', flexShrink: 0, background: active ? 'var(--bs-bg-elev)' : 'transparent' }}>
+          <div key={p.id} className={active ? 'bs-tab-item bs-tab-item--active' : 'bs-tab-item'}>
           <button
             data-workspace-tab={p.id}
             onPointerDown={onReorder ? event => startPointerReorder(event, p.id, 'data-workspace-tab', (from, to) => {
@@ -160,14 +160,9 @@ export function TabBar({ projects, activeId, onSelect, onReorder, onOpen, onClos
               padding: '0 12px',
               height: '100%',
               maxWidth: 240,
-              background: active ? 'var(--bs-bg-elev)' : 'transparent',
-              color: 'var(--bs-fg)',
-              opacity: active ? 1 : 0.55,
               fontWeight: active ? 500 : 400,
               border: 'none',
               borderRight: 'none',
-              borderTop: active ? '2px solid var(--bs-blue)' : '2px solid transparent',
-              borderBottom: active ? '2px solid var(--bs-blue)' : '2px solid transparent',
               fontFamily: 'inherit',
               fontSize: 12,
               cursor: 'pointer',
@@ -205,7 +200,7 @@ export function TabBar({ projects, activeId, onSelect, onReorder, onOpen, onClos
             <TabStatusDot projectId={p.id} />
             {!active && waitingWorkspaces.has(p.id) && <span className="bs-notification-dot" data-workspace-notification={p.id} role="img" aria-label="a pane is waiting" />}
           </button>
-          {onClose && <button onClick={() => onClose(p.id)} aria-label={`Close workspace ${p.name}`} title="Close workspace and stop its terminals" style={{ border: 0, background: 'transparent', color: 'var(--bs-fg-muted)', padding: '0 8px', cursor: 'pointer' }}><span className="codicon codicon-close" aria-hidden /></button>}
+          {onClose && <button className="bs-tab-close" onClick={() => onClose(p.id)} aria-label={`Close workspace ${p.name}`} title="Close workspace and stop its terminals" style={{ border: 0, background: 'transparent', padding: '0 8px', cursor: 'pointer' }}><span className="codicon codicon-close" aria-hidden /></button>}
           </div>
         )
       })}

@@ -78,11 +78,14 @@ export function ConversationSearch({ query, onQuery, count, index, onNext, onPre
       spellCheck={false}
       autoComplete="off"
     />
-    {query && <span className="bs-find-conv__count" data-testid="conversation-find-count" aria-live="polite">{matchLabel(index, count, query)}</span>}
-    <button type="button" className="bs-find-conv__btn" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled={count === 0} onClick={onPrev}>{'↑'}</button>
-    <button type="button" className="bs-find-conv__btn" aria-label="Next match" title="Next match (Enter)" disabled={count === 0} onClick={onNext}>{'↓'}</button>
-    <label className="bs-find-conv__only" title="Hide turns that do not match">
-      <input type="checkbox" checked={onlyMatching} onChange={event => onOnlyMatching(event.target.checked)} /> Only matching turns
-    </label>
+    {/* Nothing to step through or filter until there is a search. */}
+    {query && <>
+      {query && <span className="bs-find-conv__count" data-testid="conversation-find-count" aria-live="polite">{matchLabel(index, count, query)}</span>}
+      <button type="button" className="bs-find-conv__btn" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled={count === 0} onClick={onPrev}>{'↑'}</button>
+      <button type="button" className="bs-find-conv__btn" aria-label="Next match" title="Next match (Enter)" disabled={count === 0} onClick={onNext}>{'↓'}</button>
+      <label className="bs-find-conv__only" title="Hide turns that do not match">
+        <input type="checkbox" checked={onlyMatching} onChange={event => onOnlyMatching(event.target.checked)} /> Only matching turns
+      </label>
+    </>}
   </div>
 }

@@ -103,7 +103,7 @@ describe('TerminalPanes tab accessibility', () => {
 
     render(<TerminalPanes termFocused />)
 
-    expect(await screen.findByText('Fix the header spacing')).toBeInTheDocument()
+    expect(await screen.findByText('Fix the header spacing', { selector: '.bs-restored__body *' })).toBeInTheDocument()
     expect(screen.getByText('Tightened the padding.')).toBeInTheDocument()
     expect(mocks.invoke).toHaveBeenCalledWith('transcript_read', expect.objectContaining({ provider: 'claude', sessionId: SESSION }))
     expect(mocks.ClaudeChat).not.toHaveBeenCalled()
@@ -200,7 +200,7 @@ describe('TerminalPanes tab accessibility', () => {
 
     render(<TerminalPanes termFocused />)
 
-    expect(await screen.findByText('Fix the header spacing')).toBeInTheDocument()
+    expect(await screen.findByText('Fix the header spacing', { selector: '.bs-restored__body *' })).toBeInTheDocument()
     expect(screen.getByText(/Most recent Claude conversation in this folder/)).toBeInTheDocument()
     // Reading is not starting: no shell, no provider.
     expect(document.querySelector('[data-terminal-pane="pane921"]')).toBeNull()

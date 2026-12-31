@@ -79,7 +79,7 @@ const styles: Record<string, React.CSSProperties> = {
     width: 12,
     height: 12,
     borderRadius: '50%',
-    background: 'var(--bs-orange)',
+    background: 'var(--bs-accent)',
     flexShrink: 0,
   },
   wordmarkText: {

@@ -175,10 +175,10 @@ const styles: Record<string, React.CSSProperties> = {
   kind: { fontSize: 11, fontWeight: 600, color: 'var(--bs-fg-muted)', textTransform: 'uppercase' },
   label: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13 },
   actions: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
-  primary: { padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: '#fff', fontWeight: 600, cursor: 'pointer' },
+  primary: { padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-accent)', color: 'var(--bs-on-accent)', fontWeight: 600, cursor: 'pointer' },
   quiet: { padding: '7px 12px', borderRadius: 8, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)', cursor: 'pointer' },
   select: { padding: '7px 8px', borderRadius: 8, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)', font: 'inherit' },
   empty: { display: 'flex', flexDirection: 'column', gap: 6, padding: 16, borderRadius: 10, border: '1px dashed var(--bs-border)', fontSize: 13, color: 'var(--bs-fg-muted)' },
-  inline: { border: 'none', background: 'transparent', color: 'var(--bs-orange)', cursor: 'pointer', font: 'inherit', padding: 0, textDecoration: 'underline' },
+  inline: { border: 'none', background: 'transparent', color: 'var(--bs-accent)', cursor: 'pointer', font: 'inherit', padding: 0, textDecoration: 'underline' },
   link: { border: 'none', background: 'transparent', color: 'var(--bs-fg-muted)', cursor: 'pointer', fontSize: 12 },
 }

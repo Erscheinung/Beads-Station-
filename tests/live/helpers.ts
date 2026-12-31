@@ -72,22 +72,19 @@ export async function invokeLog(
   return page.evaluate(() => (window as any).__bsInvokeLog ?? [])
 }
 
-/** Arm the leader chord (Space). Works from any focus — but if an editable
- *  (the agent input) holds focus, the keydown bypass (useVimNav.ts:391) would
- *  swallow the Space before it arms the leader. Blur first so Space lands on
- *  the window listener. Mirrors the app's own leader-chord blur (line 377). */
+/** Open the leader menu. Cmd+P works from any focus, a terminal included;
+ *  a bare Space does only outside terminals and fields. */
 export async function leader(page: Page): Promise<void> {
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())
-  await page.keyboard.press('Space')
+  await page.keyboard.press('Meta+p')
 }
 
-/** Spawn a fresh agent pane via leader-a. The global leader menu handles 'a'
- *  from any focus (useVimNav.ts:435 → agent:spawn), and App.tsx moves focus to
+/** Spawn a fresh agent pane with leader a a (Agents, Claude chat pane), from any focus; App.tsx moves focus to
  *  'terminal' on spawn (App.tsx:69). Waits for a new [data-bs-agent-pane] to
  *  appear (agent-pane count, not total paneCount which includes the shell). */
 export async function spawnAgentPane(page: Page): Promise<void> {
   const before = await page.locator('[data-bs-agent-pane]').count()
   await leader(page)
+  await page.keyboard.press('a')
   await page.keyboard.press('a')
   await expect(page.locator('[data-bs-agent-pane]')).toHaveCount(before + 1)
   // A mounted pane focuses on the next animation frame. Wait for that before

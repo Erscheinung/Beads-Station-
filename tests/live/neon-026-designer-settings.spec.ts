@@ -6,6 +6,7 @@ async function openDesigner(page: import('@playwright/test').Page) {
   })
   await page.goto('/?ui=designer')
   await page.waitForFunction(() => (window as any).__bsMockReady === true)
+  await page.getByRole('button', { name: 'Requests', exact: true }).click()
 }
 
 test('Needs Your Eye shows open gates and auto-collapsing rail shows live badge on wide views', async ({ page }) => {
