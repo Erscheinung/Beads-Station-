@@ -171,7 +171,7 @@ test('0.2.7: a pane that finishes in a split gets the cat on its top edge, and a
   expect(Math.abs(catBox!.y + catBox!.height - paneBox!.y)).toBeLessThan(44)
   for (const button of await page.locator('.bs-terminal-region button').all()) {
     const box = await button.boundingBox()
-    if (box) expect(box.x < catBox!.x + catBox!.width && box.x + box.width > catBox!.x && box.y < catBox!.y + catBox!.height && box.y + box.height > catBox!.y).toBe(false)
+    if (box) expect.soft(box.x < catBox!.x + catBox!.width && box.x + box.width > catBox!.x && box.y < catBox!.y + catBox!.height && box.y + box.height > catBox!.y, `the cat covers "${await button.innerText()}" at ${JSON.stringify(box)}, cat ${JSON.stringify(catBox)}`).toBe(false)
   }
   expect(catBox!.x).toBeGreaterThan(paneBox!.x)
   expect(catBox!.x).toBeLessThan(paneBox!.x + paneBox!.width)

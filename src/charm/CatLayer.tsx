@@ -93,7 +93,7 @@ export function targetFor(paneId: string, width: number): CatTarget {
       if (right - rect.right >= SPRITE_PX_WIDTH) break
       right = Math.min(right, rect.left)
     }
-    return right - left >= SPRITE_PX_WIDTH ? right - SPRITE_PX_WIDTH : null
+    return right - left >= SPRITE_PX_WIDTH ? Math.floor(right - SPRITE_PX_WIDTH) : null
   }
   function perch(strip: DOMRect, baseline: number, owner?: Element | null): CatTarget {
     // On the ledge; when controls fill it, just under it, where the end of a terminal line is usually empty.
@@ -254,10 +254,16 @@ export function CatLayer({ coat, hidden, play }: { coat: CatCoat; hidden?: boole
     window.addEventListener('pointerdown', onActivity, { capture: true, passive: true })
     document.addEventListener('visibilitychange', onVisibility)
 
+    // The pane draws its own notice in answer to the same event. Look for a free
+    // spot after that, or the cat would sit on the notice.
+    let looking: number | undefined
     const react = (paneId: string, kind: 'waiting' | 'done') => {
       if (performance.now() < napUntil.current) return
-      stateRef.current = nudgeCat(stateRef.current, kind, targetFor(paneId, widthRef.current), rng, performance.now(), cfg)
-      schedule()
+      window.clearTimeout(looking)
+      looking = window.setTimeout(() => {
+        stateRef.current = nudgeCat(stateRef.current, kind, targetFor(paneId, widthRef.current), rng, performance.now(), cfg)
+        schedule()
+      }, 50)
     }
     // A command ended (OSC 133). Success is not news; a failure flattens the ears,
     // and a run of failures brings the cat over to sit with you.
@@ -294,6 +300,7 @@ export function CatLayer({ coat, hidden, play }: { coat: CatCoat; hidden?: boole
     })
     schedule()
     return () => {
+      window.clearTimeout(looking)
       clearTimers()
       if (blurTimer.current !== null) window.clearTimeout(blurTimer.current)
       window.removeEventListener('resize', onResize)
