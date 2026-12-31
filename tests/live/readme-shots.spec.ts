@@ -254,6 +254,7 @@ test('capture Peek over a pane', async ({ page }) => {
     const w = window as any
     w.__bsMockOverride = { ...(w.__bsMockOverride ?? {}), media_peek_allow: (args: { path: string }) => ({ path: `/mock/proj-a/${args.path}`, bytes: 231742, kind: 'image', src: '/app-icon.svg' }) }
   })
+  await page.addInitScript(() => localStorage.setItem('beads-station.themePaletteId', 'velvet-rope'))
   await page.goto('/')
   await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
   const spawn = await page.evaluate(() => (window as any).__bsInvokeLog.find((e: any) => e.cmd === 'pty_spawn').args.eventKey)
