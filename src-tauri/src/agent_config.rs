@@ -1,4 +1,4 @@
-//! Read-only explorer for the agent CLIs' own configuration (Code-d2o.4).
+//! Explorer and editor for the agent CLIs' own configuration (Code-d2o.4, Code-h5p.11).
 //!
 //! Claude Code, Codex and Gemini/Antigravity each keep settings, instruction
 //! files (CLAUDE.md, AGENTS.md, GEMINI.md), agents, skills, commands and MCP
@@ -13,7 +13,10 @@
 //!   ~/.claude.json, keychains, anything named like a token or credential).
 //! - Values whose key looks secret (token, key, secret, password, auth...) and
 //!   strings that look like API keys are masked before the text leaves Rust.
-//! - Nothing is written. Editing goes through the user's editor.
+//! - A file is written only on an explicit Save or setting change, only at a path
+//!   `list` could offer, never when any of its values are masked as secrets, and
+//!   only if it still holds what the page was shown. The previous text is kept in
+//!   the app's own `config-backups` folder first.
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,6 +47,8 @@ pub struct ConfigFile {
     pub text: String,
     pub truncated: bool,
     pub masked: usize,
+    /// Names the exact bytes shown, so a save can tell whether the file changed since.
+    pub revision: String,
 }
 
 /// Names that are never listed or read, whatever folder they are in.
@@ -311,11 +316,211 @@ pub async fn agent_config_read(provider: String, root: String, rel: String, work
         let mut bytes = Vec::new();
         use std::io::Read;
         fs::File::open(&real).and_then(|f| f.take(MAX_READ).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
+        let revision = revision(&bytes);
         let (text, masked) = mask(&String::from_utf8_lossy(&bytes));
-        Ok(ConfigFile { display: display(&path, &home), path: path.to_string_lossy().into_owned(), text, truncated: size > MAX_READ, masked })
+        Ok(ConfigFile { display: display(&path, &home), path: path.to_string_lossy().into_owned(), text, truncated: size > MAX_READ, masked, revision })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// ---------- writing ----------
+
+fn revision(bytes: &[u8]) -> String {
+    // FNV-1a: this guards against overwriting someone's edit, not against an attacker.
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3));
+    format!("{}-{hash:016x}", bytes.len())
+}
+
+/// The real file behind a listed path. A project file must stay inside the
+/// project; a personal one may be a dotfiles symlink, but never to a denied name.
+fn write_target(base: &Path, rel: &str, root: &str) -> Result<PathBuf, String> {
+    let path = base.join(rel);
+    if fs::symlink_metadata(&path).is_err() {
+        let parent = path.parent().ok_or("That file has no folder")?;
+        fs::create_dir_all(parent).map_err(|e| format!("Could not create the folder: {e}"))?;
+        let parent = fs::canonicalize(parent).map_err(|e| e.to_string())?;
+        let base = fs::canonicalize(base).map_err(|e| e.to_string())?;
+        if !parent.starts_with(&base) {
+            return Err("That folder is a link to somewhere else".into());
+        }
+        return Ok(parent.join(path.file_name().ok_or("That file has no name")?));
+    }
+    let real = fs::canonicalize(&path).map_err(|_| "The file is gone".to_string())?;
+    if real.file_name().map(|n| denied(&n.to_string_lossy())).unwrap_or(true) {
+        return Err("That file is not editable here".into());
+    }
+    if root == "project" && !real.starts_with(fs::canonicalize(base).map_err(|e| e.to_string())?) {
+        return Err("That file is a link to a place outside this workspace. Open it in your editor.".into());
+    }
+    Ok(real)
+}
+
+fn check_syntax(rel: &str, text: &str) -> Result<(), String> {
+    if rel.ends_with(".json") {
+        serde_json::from_str::<serde_json::Value>(text).map(|_| ()).map_err(|e| format!("Not saved: this is not valid JSON (line {}, column {}).", e.line(), e.column()))
+    } else if rel.ends_with(".toml") {
+        text.parse::<toml_edit::DocumentMut>().map(|_| ()).map_err(|e| format!("Not saved: this is not valid TOML. {}", e.message()))
+    } else {
+        Ok(())
+    }
+}
+
+/// Keep the old text, then replace the file in one step with its permissions intact.
+fn replace_file(target: &Path, old: Option<&[u8]>, text: &str, backups: &Path) -> Result<(), String> {
+    use std::io::Write;
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    if let Some(old) = old {
+        fs::create_dir_all(backups).map_err(|e| format!("Not saved: no backup could be made. {e}"))?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        // A settings file may hold a key: only its owner can read the copy.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(backups.join(format!("{stamp}-{name}"))).and_then(|mut f| f.write_all(old)).map_err(|e| format!("Not saved: no backup could be made. {e}"))?;
+        // The newest forty are enough to get back from a mistake.
+        let mut kept: Vec<PathBuf> = fs::read_dir(backups).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        kept.sort();
+        for path in kept.iter().take(kept.len().saturating_sub(40)) {
+            let _ = fs::remove_file(path);
+        }
+    }
+    let temporary = target.with_file_name(format!(".{name}.{}.{stamp}.tmp", std::process::id()));
+    let written = fs::OpenOptions::new().write(true).create_new(true).open(&temporary).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        if let Ok(meta) = fs::metadata(target) {
+            file.set_permissions(meta.permissions())?;
+        }
+        file.sync_all()?;
+        fs::rename(&temporary, target)
+    });
+    written.map_err(|e| {
+        let _ = fs::remove_file(&temporary);
+        format!("Not saved: {e}")
+    })
+}
+
+/// Save a whole file. `revision` is what the page was shown.
+pub(crate) fn save(base: &Path, root: &str, rel: &str, text: &str, shown: &str, backups: &Path) -> Result<String, String> {
+    if text.len() as u64 > MAX_READ {
+        return Err("Not saved: the file would be longer than 256 KB.".into());
+    }
+    check_syntax(rel, text)?;
+    let target = write_target(base, rel, root)?;
+    let old = fs::read(&target).map_err(|e| format!("Not saved: {e}"))?;
+    if revision(&old) != shown {
+        return Err("Not saved: the file has changed since you opened it. Reload it first.".into());
+    }
+    if mask(&String::from_utf8_lossy(&old)).1 > 0 {
+        return Err("Not saved: this file holds hidden secret values. Edit it in your editor.".into());
+    }
+    replace_file(&target, Some(&old), text, backups)?;
+    Ok(revision(text.as_bytes()))
+}
+
+/// The few settings with a control of their own: (file, key path). Only these can be set.
+fn setting_file(provider: &str) -> Option<(&'static str, &'static [&'static str])> {
+    match provider {
+        "claude" => Some((".claude/settings.json", &["model", "effortLevel", "permissions.defaultMode", "alwaysThinkingEnabled", "inputNeededNotifEnabled", "agentPushNotifEnabled"])),
+        "codex" => Some((".codex/config.toml", &["model", "model_reasoning_effort", "approval_policy", "sandbox_mode", "hide_agent_reasoning"])),
+        "gemini" => Some((".gemini/antigravity-cli/settings.json", &["model", "allowNonWorkspaceAccess"])),
+        _ => None,
+    }
+}
+
+pub(crate) fn read_settings(provider: &str, base: &Path) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let (rel, keys) = setting_file(provider).ok_or("Unknown agent")?;
+    let mut found = serde_json::Map::new();
+    let Ok(text) = fs::read_to_string(base.join(rel)) else { return Ok(found) };
+    if rel.ends_with(".json") {
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{rel} is not valid JSON (line {}).", e.line()))?;
+        for key in keys {
+            if let Some(v) = value.pointer(&format!("/{}", key.replace('.', "/"))).filter(|v| v.is_string() || v.is_boolean()) {
+                found.insert((*key).into(), v.clone());
+            }
+        }
+    } else {
+        let doc = text.parse::<toml_edit::DocumentMut>().map_err(|e| format!("{rel} is not valid TOML. {}", e.message()))?;
+        for key in keys {
+            let Some(item) = doc.get(key) else { continue };
+            if let Some(v) = item.as_str() {
+                found.insert((*key).into(), v.into());
+            } else if let Some(v) = item.as_bool() {
+                found.insert((*key).into(), v.into());
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Change or (with null) remove one setting, leaving the rest of the file as it is.
+pub(crate) fn write_setting(provider: &str, root: &str, base: &Path, key: &str, value: &serde_json::Value, backups: &Path) -> Result<(), String> {
+    let (rel, keys) = setting_file(provider).ok_or("Unknown agent")?;
+    if !keys.contains(&key) || !(value.is_null() || value.is_boolean() || value.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 200 && !s.chars().any(char::is_control))) {
+        return Err("That setting cannot be changed here".into());
+    }
+    // The Antigravity CLI keeps one personal file and no per-project one.
+    if provider == "gemini" && root != "global" {
+        return Err("Gemini has no per-workspace settings here".into());
+    }
+    let target = write_target(base, rel, root)?;
+    let old = fs::read(&target).ok();
+    let text = String::from_utf8(old.clone().unwrap_or_default()).map_err(|_| "Not saved: the file is not plain text".to_string())?;
+    let next = if rel.ends_with(".json") {
+        let mut json: serde_json::Value = if text.trim().is_empty() { serde_json::json!({}) } else { serde_json::from_str(&text).map_err(|e| format!("Not saved: the file is not valid JSON (line {}).", e.line()))? };
+        let mut at = json.as_object_mut().ok_or("Not saved: the file is not a settings object")?;
+        let mut parts: Vec<&str> = key.split('.').collect();
+        let last = parts.pop().unwrap_or(key);
+        for part in parts {
+            at = at.entry(part).or_insert_with(|| serde_json::json!({})).as_object_mut().ok_or("Not saved: that setting has an unexpected shape")?;
+        }
+        if value.is_null() { at.shift_remove(last); } else { at.insert(last.into(), value.clone()); }
+        serde_json::to_string_pretty(&json).map_err(|e| e.to_string())? + "\n"
+    } else {
+        let mut doc = text.parse::<toml_edit::DocumentMut>().map_err(|e| format!("Not saved: the file is not valid TOML. {}", e.message()))?;
+        let new = match value {
+            serde_json::Value::Bool(v) => Some(toml_edit::Value::from(*v)),
+            serde_json::Value::String(v) => Some(toml_edit::Value::from(v.as_str())),
+            _ => None,
+        };
+        match new {
+            None => { doc.remove(key); }
+            Some(mut new) => match doc.get_mut(key).and_then(|item| item.as_value_mut()) {
+                // Keep the spacing and any comment at the end of the line.
+                Some(existing) => { *new.decor_mut() = existing.decor().clone(); *existing = new; }
+                None => { doc.insert(key, toml_edit::Item::Value(new)); }
+            },
+        }
+        doc.to_string()
+    };
+    replace_file(&target, old.as_deref(), &next, backups)
+}
+
+fn backups_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    app.path().app_data_dir().map(|dir| dir.join("config-backups")).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_config_save(app: tauri::AppHandle, provider: String, root: String, rel: String, workspace: Option<String>, text: String, revision: String) -> Result<String, String> {
+    if !allowed(&provider, &root, &rel) {
+        return Err("That file is not part of the agent configuration".into());
+    }
+    let (base, backups) = (root_dir(&root, workspace.as_deref())?, backups_dir(&app)?);
+    tauri::async_runtime::spawn_blocking(move || save(&base, &root, &rel, &text, &revision, &backups)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn agent_config_settings(provider: String, root: String, workspace: Option<String>) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let base = root_dir(&root, workspace.as_deref())?;
+    tauri::async_runtime::spawn_blocking(move || read_settings(&provider, &base)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn agent_config_set(app: tauri::AppHandle, provider: String, root: String, workspace: Option<String>, key: String, value: serde_json::Value) -> Result<(), String> {
+    let (base, backups) = (root_dir(&root, workspace.as_deref())?, backups_dir(&app)?);
+    tauri::async_runtime::spawn_blocking(move || write_setting(&provider, &root, &base, &key, &value, &backups)).await.map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -391,5 +596,62 @@ mod tests {
         // Structure is kept: an object under a secret-sounding key is not replaced.
         let (nested, _) = mask("\"auth\": {\n");
         assert_eq!(nested, "\"auth\": {\n");
+    }
+
+    #[test]
+    fn one_setting_changes_and_the_rest_of_the_file_stays() {
+        let home = scratch("set");
+        let backups = home.join("backups");
+        write(&home, ".codex/config.toml", "# mine\nmodel = \"a\" # keep me\n\n[mcp.x]\ncommand = \"y\"\n");
+        write_setting("codex", "global", &home, "model", &"b".into(), &backups).unwrap();
+        write_setting("codex", "global", &home, "sandbox_mode", &"read-only".into(), &backups).unwrap();
+        assert_eq!(fs::read_to_string(home.join(".codex/config.toml")).unwrap(), "# mine\nmodel = \"b\" # keep me\nsandbox_mode = \"read-only\"\n\n[mcp.x]\ncommand = \"y\"\n");
+        assert_eq!(fs::read_dir(&backups).unwrap().count(), 2);
+
+        write(&home, ".claude/settings.json", "{\"hooks\":{\"z\":1},\"model\":\"opus\",\"a\":2}");
+        write_setting("claude", "global", &home, "permissions.defaultMode", &"plan".into(), &backups).unwrap();
+        write_setting("claude", "global", &home, "model", &serde_json::Value::Null, &backups).unwrap();
+        let text = fs::read_to_string(home.join(".claude/settings.json")).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap(), serde_json::json!({"hooks":{"z":1},"a":2,"permissions":{"defaultMode":"plan"}}));
+        assert!(text.find("hooks").unwrap() < text.find("\"a\"").unwrap());
+        assert_eq!(read_settings("claude", &home).unwrap().get("permissions.defaultMode").unwrap(), "plan");
+
+        // Only the listed settings, and a broken file is left alone.
+        assert!(write_setting("claude", "global", &home, "hooks", &"x".into(), &backups).is_err());
+        write(&home, ".claude/settings.json", "{ broken");
+        assert!(write_setting("claude", "global", &home, "model", &"opus".into(), &backups).is_err());
+        assert_eq!(fs::read_to_string(home.join(".claude/settings.json")).unwrap(), "{ broken");
+        // A missing file is created by the first setting.
+        let fresh = scratch("fresh");
+        write_setting("claude", "project", &fresh, "model", &"sonnet".into(), &backups).unwrap();
+        assert_eq!(read_settings("claude", &fresh).unwrap().get("model").unwrap(), "sonnet");
+    }
+
+    #[test]
+    fn saving_refuses_a_stale_page_secrets_and_broken_syntax() {
+        let home = scratch("save");
+        let backups = home.join("backups");
+        write(&home, ".claude/CLAUDE.md", "one");
+        let next = save(&home, "global", ".claude/CLAUDE.md", "two", &revision(b"one"), &backups).unwrap();
+        assert_eq!(next, revision(b"two"));
+        assert!(save(&home, "global", ".claude/CLAUDE.md", "three", &revision(b"one"), &backups).unwrap_err().contains("changed since"));
+        assert_eq!(fs::read_to_string(home.join(".claude/CLAUDE.md")).unwrap(), "two");
+        write(&home, ".claude/settings.json", "{}");
+        assert!(save(&home, "global", ".claude/settings.json", "{", &revision(b"{}"), &backups).unwrap_err().contains("not valid JSON"));
+        let secret = "{\"api_key\": \"sk-abcdefghijklmnopqrst\"}";
+        write(&home, ".claude/settings.json", secret);
+        assert!(save(&home, "global", ".claude/settings.json", "{}", &revision(secret.as_bytes()), &backups).unwrap_err().contains("secret"));
+        assert_eq!(fs::read_to_string(home.join(".claude/settings.json")).unwrap(), secret);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_file_that_links_elsewhere_is_not_written() {
+        let project = scratch("link");
+        let outside = scratch("outside");
+        write(&outside, "notes.md", "theirs");
+        std::os::unix::fs::symlink(outside.join("notes.md"), project.join("CLAUDE.md")).unwrap();
+        assert!(save(&project, "project", "CLAUDE.md", "mine", &revision(b"theirs"), &project.join("b")).unwrap_err().contains("outside this workspace"));
+        assert_eq!(fs::read_to_string(outside.join("notes.md")).unwrap(), "theirs");
     }
 }

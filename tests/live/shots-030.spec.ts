@@ -197,3 +197,18 @@ for (const theme of themes) {
     }
   })
 }
+
+for (const theme of themes) {
+  test(`look at agent settings in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await seedConfirmed(page)
+    await page.addInitScript(theme => localStorage.setItem('beads-station.themePaletteId', theme), theme)
+    await page.goto('/')
+    await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Start Claude chat', exact: true }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Claude configuration…' }).click()
+    await expect(page.getByLabel('Model')).toHaveValue('opus')
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${out}/${theme}-agent-settings.png` })
+  })
+}

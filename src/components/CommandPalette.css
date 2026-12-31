@@ -201,6 +201,27 @@
 .bs-agentconfig__view { min-width: 0; display: flex; flex-direction: column; }
 .bs-agentconfig__filebar { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--bs-border); font-size: 12px; }
 .bs-agentconfig__view pre { flex: 1; margin: 8px 0 0; overflow: auto; font-family: var(--bs-font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.bs-agentconfig { font-family: var(--bs-font-ui); }
+.bs-agentconfig button, .bs-agentconfig select, .bs-agentconfig input { font-family: inherit; }
+.bs-agentconfig__tabs button { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.bs-agentconfig__tabs button[aria-pressed="true"] { background: var(--bs-bg); color: var(--bs-fg); font-weight: 600; }
+.bs-agentconfig__tree button { font-size: 13px; }
+.bs-agentconfig__tree h4 { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--bs-fg); margin-top: 14px; }
+.bs-agentconfig__tree h5 { font-weight: 400; font-size: 12px; }
+.bs-agentconfig button:disabled { opacity: .5; cursor: default; }
+.bs-agentconfig__filebar code { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bs-agentconfig__filebar button { padding: 4px 11px; border: 1px solid var(--bs-border); border-radius: 6px; background: var(--bs-bg-elev); color: var(--bs-fg); font-size: 12px; cursor: pointer; }
+.bs-agentconfig__filebar .bs-agentconfig__save { border-color: var(--bs-accent); background: var(--bs-accent); color: var(--bs-on-accent); font-weight: 600; }
+.bs-agentconfig__view textarea { flex: 1; margin-top: 8px; padding: 10px 12px; resize: none; border: 1px solid var(--bs-border); border-radius: 8px; background: var(--bs-bg); color: var(--bs-fg); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 1.5; outline: none; }
+.bs-agentconfig__view textarea:focus { border-color: var(--bs-accent); }
+.bs-quickset { max-width: 620px; padding: 4px 8px; }
+.bs-quickset__head { display: flex; align-items: center; min-height: 34px; margin-bottom: 8px; }
+.bs-quickset__row { display: flex; align-items: center; gap: 24px; padding: 11px 0; border-bottom: 1px solid var(--bs-border-faint); font-size: 14px; }
+.bs-quickset__row > span { flex: 1; min-width: 0; }
+.bs-quickset__row small { display: block; margin-top: 2px; color: var(--bs-fg-muted); font-size: 12px; }
+.bs-quickset__row :is(select, input) { width: 230px; height: 32px; padding: 0 10px; border: 1px solid var(--bs-border); border-radius: 7px; background: var(--bs-bg); color: var(--bs-fg); font-size: 13px; }
+.bs-quickset__row :is(select, input):focus-visible { outline: 2px solid var(--bs-accent); outline-offset: -1px; }
+.bs-quickset__failed { color: var(--bs-red); font-size: 13px; }
 .bs-agentconfig__muted { color: var(--bs-fg-muted); font-size: 12px; }
 @media (max-width: 900px) { .bs-topbar__place--group, .bs-topbar__place .codicon { display: none; } }
 
