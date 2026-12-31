@@ -74,11 +74,13 @@ export function UsageCardHost() {
       const icon = document.querySelector(`.bs-topbar__launcher--${provider}`)
       if (icon) openUsageCard(provider, icon, { paneId: own ? paneId : null, pinned: true })
     }
-    // A right click asks for a menu, so a card that was about to open must not.
+    // A press on the icon starts the agent or its menu, so a card that was about to open must not.
+    const onPress = () => window.clearTimeout(hoverTimer)
     const onMenu = () => { window.clearTimeout(hoverTimer); closeUsageCard() }
+    window.addEventListener('pointerdown', onPress, true)
     window.addEventListener('usage:open', onOpen)
     window.addEventListener('contextmenu', onMenu, true)
-    return () => { window.removeEventListener('usage:open', onOpen); window.removeEventListener('contextmenu', onMenu, true) }
+    return () => { window.removeEventListener('usage:open', onOpen); window.removeEventListener('contextmenu', onMenu, true); window.removeEventListener('pointerdown', onPress, true) }
   }, [])
   return card ? <Card card={card} /> : null
 }
@@ -160,8 +162,14 @@ function Card({ card }: { card: UsageCardState }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // A card the pointer left behind never takes a key: Escape belongs to the
+      // editor or dialog that has focus. It just gets out of the way.
+      if (!card.pinned) {
+        if (!ref.current?.contains(document.activeElement) && !['Meta', 'Control', 'Shift', 'Alt', 'Tab'].includes(event.key)) closeUsageCard()
+        return
+      }
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeUsageCard(); return }
-      if (!card.pinned || !ref.current?.contains(document.activeElement)) return
+      if (!ref.current?.contains(document.activeElement)) return
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
       event.preventDefault()
       showUsageProvider(PROVIDERS[(PROVIDERS.indexOf(provider) + (event.key === 'ArrowRight' ? 1 : 2)) % 3])

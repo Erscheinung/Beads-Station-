@@ -66,6 +66,7 @@ const AGENTS: readonly LeaderNode[] = [
   { key: 'c', label: 'Start Claude', group: 'Start', run: command('launchClaude') },
   { key: 'x', label: 'Start Codex', group: 'Start', run: command('launchCodex') },
   { key: 'g', label: 'Start Gemini', group: 'Start', run: command('launchGemini') },
+  { key: 'a', label: 'Claude chat pane', group: 'Start', run: command('agent'), moves: true },
   { key: 'b', label: 'Bring in a running agent', group: 'Start', run: command('bringInTerminal'), moves: true },
   { key: 'n', label: 'Next pane that needs you', group: 'Follow', run: command('notificationJump'), repeat: true },
   { key: 'i', label: 'Everything that needs you', group: 'Follow', run: command('notificationPanel'), moves: true },

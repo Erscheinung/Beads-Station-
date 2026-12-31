@@ -7,6 +7,8 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('a fresh install shows Fahrenheit in the terminal and One Light in the Designer', async ({ page }) => {
+  // Wide enough that every view has its own button; narrow-030.spec.ts covers the menu.
+  await page.setViewportSize({ width: 1440, height: 800 })
   await expect.poll(() => page.evaluate(() => (window as any).__bsThemePaletteId)).toBe('fahrenheit')
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bs-bg').trim())).toBe('#000000')
   await page.getByRole('button', { name: 'Designer', exact: true }).click()

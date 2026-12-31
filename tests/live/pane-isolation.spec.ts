@@ -37,6 +37,8 @@ test('<leader>x kills exactly one pane; siblings survive with their bridge ids',
   // which spawnAgentPane leaves us in.
   await leader(page)
   await page.keyboard.press('x')
+  // Closing asks once, from the leader too; Enter confirms.
+  await page.keyboard.press('Enter')
 
   await expect(pane(page)).toHaveCount(before - 1)
 
@@ -75,7 +77,7 @@ test('sidebar issue list still populates after pane churn + project switch (no "
   // Sidebar renders the seeded snapshot on boot: 6 issues under the BEADS repo.
   const sidebar = page.locator('aside')
   await expect(sidebar).toContainText('BEADS')
-  await expect(sidebar).toContainText('(6)')
+  await expect(sidebar).toContainText('· 6')
 
   // Churn: spawn panes, kill one, switch project twice (back to start).
   await spawnAgentPane(page)
@@ -83,6 +85,8 @@ test('sidebar issue list still populates after pane churn + project switch (no "
   const before = await pane(page).count()
   await leader(page)
   await page.keyboard.press('x')
+  // Closing asks once, from the leader too; Enter confirms.
+  await page.keyboard.press('Enter')
   await expect(pane(page)).toHaveCount(before - 1)
 
   // leader-p cycles the active project (useVimNav.ts:419 → project:cycle).
@@ -92,7 +96,7 @@ test('sidebar issue list still populates after pane churn + project switch (no "
   await page.keyboard.press('p')
 
   // bd reads must still succeed — the sidebar repopulates, not empty.
-  await expect(sidebar).toContainText('(6)')
+  await expect(sidebar).toContainText('· 6')
 })
 
 // Code-x8p — the pane surface is keyed by project. Agent panes spawned on one

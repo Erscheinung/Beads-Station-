@@ -28,8 +28,8 @@ test('settings shows the fullscreen binding and context-specific leader chords',
   await page.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click()
   await expect(page.getByText('Fullscreen terminal focus', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Shortcut for Fullscreen terminal focus', exact: true })).toContainText('Enter')
-  await expect(page.getByRole('region', { name: 'global leader chords' })).toContainText('Cycle project')
-  await expect(page.getByRole('region', { name: 'terminal leader chords' })).toContainText('Open files explorer')
+  await expect(page.getByRole('region', { name: 'App leader chords' })).toContainText('Next workspace')
+  await expect(page.getByRole('region', { name: 'Panes leader chords' })).toContainText('Split right')
 })
 
 test('terminal pane controls are grouped and can be rebound to easier shortcuts', async ({ page }) => {
@@ -113,6 +113,8 @@ test('cancelling an observed resume does not start a child', async ({ page }) =>
 })
 
 test('view themes stay independent across switching and reload', async ({ page }) => {
+  // Wide enough that every view has its own button; narrow-030.spec.ts covers the menu.
+  await page.setViewportSize({ width: 1440, height: 800 })
   await page.keyboard.press('Meta+,')
   await page.getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('button', { name: 'fahrenheit', exact: false }).click()

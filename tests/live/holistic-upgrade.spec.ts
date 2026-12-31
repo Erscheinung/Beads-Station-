@@ -93,6 +93,8 @@ test('with the opt-in setting, a restored pane whose conversation is known reope
 })
 
 test('the top bar reaches every Designer view from the Terminal and back with one key', async ({ page }) => {
+  // Wide enough that every view has its own button; narrow-030.spec.ts covers the menu.
+  await page.setViewportSize({ width: 1440, height: 800 })
   await open(page)
   const places = page.getByRole('navigation', { name: 'Views' })
   await expect(places.getByRole('button', { name: 'Terminal', exact: true })).toHaveAttribute('aria-pressed', 'true')

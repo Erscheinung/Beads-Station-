@@ -15,7 +15,7 @@ async function bootDesignerWith(
   await page.addInitScript(o => {
     ;(window as any).__bsMockOverride = o
   }, override)
-  await page.addInitScript(() => { localStorage.setItem('beads-station.workspaces.v2', JSON.stringify({ openIds: ['proj-a'], activeId: 'proj-a' })) })
+  await page.addInitScript(() => { /* The Desk folds the agents column; Requests shows it. */ localStorage.setItem('beads-station.designer-view.v2', 'requests'); localStorage.setItem('beads-station.workspaces.v2', JSON.stringify({ openIds: ['proj-a'], activeId: 'proj-a' })) })
   await page.goto('/?ui=designer')
   await page.waitForFunction(() => (window as any).__bsMockReady === true)
   await expect(page.locator('#root')).toBeVisible()
