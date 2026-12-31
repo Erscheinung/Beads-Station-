@@ -1145,6 +1145,7 @@ export class TerminalSession {
     const bounds = host.getBoundingClientRect()
     if (bounds.width <= 1 || bounds.height <= 1) return null
     try { this.fit.fit() } catch { return null }
+    this.restoreViewport()
     return { cols: this.terminal.cols, rows: this.terminal.rows }
   }
   private sendNativeSize(cols: number, rows: number): boolean {

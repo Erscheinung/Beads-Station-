@@ -233,14 +233,13 @@ pub(crate) fn allowed(provider: &str, root: &str, rel: &str) -> bool {
 }
 
 fn secret_key(key: &str) -> bool {
-    let lower = key.to_ascii_lowercase();
-    ["token", "secret", "password", "passwd", "apikey", "api_key", "api-key", "auth", "credential", "bearer", "private_key", "client_key", "cookie", "session_key"]
-        .iter()
-        .any(|word| lower.contains(word))
-        || lower.ends_with("_key")
-
-        // A key that only names a key binding or a keyboard, not a secret.
-        && !lower.contains("keybinding")
+    let mut lower = key.to_ascii_lowercase();
+    // An author is not an authorization.
+    if !lower.contains("authoriz") { lower = lower.replace("author", "") }
+    // A key that only names a key binding or a keyboard, not a secret.
+    !lower.contains("keybinding")
+        && (lower.ends_with("_key")
+            || ["token", "secret", "password", "passwd", "apikey", "api_key", "api-key", "auth", "credential", "bearer", "private_key", "client_key", "cookie", "session_key"].iter().any(|word| lower.contains(word)))
 }
 
 /// Strings that look like provider keys, wherever they appear.
@@ -281,6 +280,38 @@ fn quoted(b: &[u8], i: usize) -> Option<(usize, usize, usize)> {
     None
 }
 
+/// Secrets inside one string: a header, `--token x`, `KEY=x` in a command, `?api_key=x` in a URL.
+fn hide_in_string(content: &str, offset: usize, hide: &mut Vec<(usize, usize)>) {
+    let word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
+    let quote = |c: char| matches!(c, '"' | '\'' | '\\');
+    let mut from = 0;
+    while let Some(start) = content[from..].find(word).map(|k| from + k) {
+        let end = content[start..].find(|c| !word(c)).map_or(content.len(), |k| start + k);
+        from = end;
+        let key = &content[start..end];
+        if !secret_key(key) { continue }
+        let rest = &content[end..];
+        let blank = rest.len() - rest.trim_start_matches(' ').len();
+        let ends = |c: char| c.is_whitespace() || quote(c) || matches!(c, '&' | ';');
+        let (at, to) = if rest.starts_with('=') || (key.starts_with('-') && blank > 0 && !rest[blank..].starts_with('-')) {
+            let mut at = end + blank.max(1);
+            // --token="x"
+            while content[at..].starts_with(quote) { at += 1 }
+            (at, content[at..].find(ends).map_or(content.len(), |k| at + k))
+        } else if rest.starts_with(':') && !rest.starts_with("://") {
+            // "Name: value" is a header where the name opens the string; after other words it is a sentence.
+            let opens = start == 0 || content[..start].ends_with(quote);
+            if !opens && rest[1..].starts_with(char::is_whitespace) { continue }
+            let at = end + 1;
+            (at, content[at..].find(quote).map_or(content.len(), |k| at + k))
+        } else {
+            continue;
+        };
+        if !harmless(key, &content[at..to]) { hide.push((offset + at, offset + to)) }
+        from = to.max(end);
+    }
+}
+
 /// Mask secret values in JSON, TOML, YAML or shell-like text. Returns the text and how many values were masked.
 ///
 /// Every `key: value` and `key = value` pair is looked at, not just the first
@@ -302,12 +333,8 @@ pub(crate) fn mask_as(text: &str, prose: bool) -> (String, usize) {
             let content = &text[from..to];
             if flag && !content.starts_with('-') {
                 hide.push((from, to));
-            } else if let Some(at) = content.find([':', '=']).filter(|&at| {
-                let key = &content[..at];
-                !key.is_empty() && !key.contains(char::is_whitespace) && secret_key(key) && !content[at..].starts_with("://") && !harmless(key, &content[at + 1..])
-            }) {
-                // "Authorization: Bearer x", "--token=x"
-                hide.push((from + at + 1, to));
+            } else {
+                hide_in_string(content, from, &mut hide);
             }
             flag = false;
             last = Some((from, to));
@@ -733,6 +760,13 @@ mod tests {
             ("\"args\": [\n  \"--token\",\n  \"hush\"\n]", "hush"),
             ("args = [\"--token=hush\"]", "hush"),
             ("args = [\"-H\", \"Authorization: Bearer hush\"]", "hush"),
+            ("url = \"https://example.com/sse?mode=a&api_key=hush&x=1\"", "hush"),
+            ("\"command\": \"env API_TOKEN=hush npx server\"", "hush"),
+            ("\"command\": \"curl -H 'Authorization: Bearer hush' https://example.com\"", "hush"),
+            ("command = 'curl -H \"X-Api-Key: hush\" https://example.com'", "hush"),
+            ("\"command\": \"curl -H \\\"Authorization: Bearer hush\\\"\"", "hush"),
+            ("\"command\": \"server --token hush --port 80\"", "hush"),
+            ("command = \"\"\"\nAPI_KEY=hush run\n\"\"\"", "hush"),
             ("tokens = [\"hush\", \"b\"]", "hush"),
             ("password: hush, now", "now"),
             ("password = \"\"\"\nhush\n\"\"\"", "hush"),
@@ -742,7 +776,7 @@ mod tests {
             let (masked, count) = mask_as(text, false);
             assert!(!masked.contains(gone) && count > 0, "{masked}");
         }
-        for text in ["max_output_tokens = 4096", "{\"env\":{\"MAX_TOKENS\":\"64000\"}}", "token = \"${GITHUB_TOKEN}\"", "auth: true", "url = \"https://example.com/a:b@c\"", "model = \"gpt\" # the author's choice"] {
+        for text in ["command = \"echo $API_TOKEN --max-tokens 4096 && test -n author:me\"", "prompt = \"Review auth: the login page\"", "max_output_tokens = 4096", "{\"env\":{\"MAX_TOKENS\":\"64000\"}}", "token = \"${GITHUB_TOKEN}\"", "auth: true", "url = \"https://example.com/a:b@c\"", "model = \"gpt\" # the author's choice"] {
             assert_eq!(mask_as(text, false), (text.to_string(), 0));
         }
         // Sentences are not settings, but a key in them is still hidden.

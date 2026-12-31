@@ -13,10 +13,13 @@ Install the release over the old version, then go down the list. About 15 minute
 - [ ] Escape works in nvim right after clicking an agent icon, with the pointer still on it.
 - [ ] Split right: text has a small margin, and nvim fills the pane without a cut-off row or column.
 - [ ] Drag the split while Claude is streaming: no repeated text.
+- [ ] Scroll up while an agent is streaming, then resize the window: the same lines stay in view.
+- [ ] Flick the trackpad to scroll with momentum, up and back down: it is never pulled back, and at the bottom output is followed again.
 
 ## Usage and settings
 - [ ] Hover an agent icon. The numbers match `/usage` in Claude and the status line in Codex. Gemini: Read now.
 - [ ] Right-click Claude, Configuration, change Effort. `~/.claude/settings.json` has only that key changed.
+- [ ] Open a settings file that holds a key or token: the value shows as dots.
 - [ ] Edit an instruction file in place, save, and check it on disk.
 
 ## Headless
