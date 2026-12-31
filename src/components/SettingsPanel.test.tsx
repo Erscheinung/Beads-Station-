@@ -14,6 +14,8 @@ import { SettingsPanel } from './SettingsPanel'
 import { closeSettings, openSettings } from '../state/settings'
 import { getBinding, resetBindings } from '../state/commands'
 import { resetUiCustomization } from '../state/uiCustomization'
+import { SETTINGS_SECTIONS } from './settingsSearch'
+import { CHANGE_ROWS, rowTitle } from './settingsChanged'
 import appPackage from '../../package.json'
 
 function installDialogMethods(): void {
@@ -183,5 +185,26 @@ describe('SettingsPanel about page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'About' }))
 
     expect(screen.getByTestId('app-version')).toHaveTextContent(`v${appPackage.version}`)
+  })
+})
+
+describe('the dot on a changed setting', () => {
+  it('knows every row it names: a renamed row must be renamed there too', () => {
+    // Some rows are for macOS only.
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    installDialogMethods()
+    act(() => openSettings())
+    render(<SettingsPanel />)
+    const seen = new Set<string>()
+    for (const section of SETTINGS_SECTIONS) {
+      fireEvent.click(screen.getByRole('button', { name: section }))
+      const here = [...document.querySelectorAll('.bs-settings__row')].map(rowTitle)
+      // Two rows with one name would share a dot.
+      for (const [title] of CHANGE_ROWS) expect(here.filter(row => row === title).length, `${title} in ${section}`).toBeLessThan(2)
+      here.forEach(row => seen.add(row))
+    }
+    expect(CHANGE_ROWS.map(([title]) => title).filter(title => !seen.has(title))).toEqual([])
+    vi.restoreAllMocks()
+    act(() => closeSettings())
   })
 })

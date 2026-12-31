@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Issue } from '../../types/issue'
 import { beadRelations } from './beadMap'
-import { buildBoard, hiddenTotal, INITIAL_LIMIT, liveBeadIds, needsAttention, moveOnBoard, type BoardFilters } from './requestBoardLogic'
+import { buildBoard, hiddenTotal, INITIAL_LIMIT, liveBeadIds, needsAttention, moveOnBoard, type BoardFilters, moveRequest } from './requestBoardLogic'
 
 const NOW = Date.parse('2026-11-16T12:00:00Z')
 function issue(id: string, over: Partial<Issue> = {}): Issue {
@@ -87,5 +87,18 @@ describe('h j k l on the Requests board (0.2.7)', () => {
     expect(moveOnBoard(counts, { col: 2, row: 2 }, 'h')).toEqual({ col: 0, row: 1 })
     expect(moveOnBoard(counts, { col: 2, row: 0 }, 'l')).toBeNull()
     expect(moveOnBoard([0, 0], null, 'j')).toBeNull()
+  })
+})
+
+describe('moving a request with Shift+H and Shift+L', () => {
+  it('goes one step on or back, and never into Waiting', () => {
+    expect(moveRequest('ready', 'L')?.to).toBe('in_progress')
+    expect(moveRequest('in_progress', 'L')?.to).toBe('closed')
+    expect(moveRequest('closed', 'L')).toBeNull()
+    expect(moveRequest('closed', 'H')?.to).toBe('in_progress')
+    expect(moveRequest('in_progress', 'H')?.to).toBe('open')
+    expect(moveRequest('ready', 'H')).toBeNull()
+    expect(moveRequest('blocked', 'H')?.to).toBe('in_progress')
+    expect(moveRequest('blocked', 'L')?.to).toBe('closed')
   })
 })

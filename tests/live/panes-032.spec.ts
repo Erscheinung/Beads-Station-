@@ -57,3 +57,36 @@ test('an agent opens where it can be read: beside, then below, then in its own t
   const sizes = await page.evaluate(() => (window as any).__bsInvokeLog.filter((e: any) => e.cmd === 'pty_spawn').map((e: any) => e.args.cols))
   for (const cols of sizes) expect(cols).toBeGreaterThan(45)
 })
+
+async function openSaved(page: import('@playwright/test').Page, leaf: object, alive: string[] = []) {
+  await seedConfirmed(page)
+  await page.addInitScript(({ leaf, alive }) => {
+    ;(window as any).__bsMockOverride = { pty_persisted: alive }
+    localStorage.setItem('beads-station.session-preferences', JSON.stringify({ keepTerminalsRunning: alive.length > 0 }))
+    localStorage.setItem('beads-station.termPanes', JSON.stringify({ v: 2, projects: { 'proj-a': { tabs: [{ id: 'tab900', activePaneId: 'pane901', root: {
+      kind: 'leaf', paneId: 'pane901', ptyId: null, cwd: '/tmp/sample-project',
+      savedScreen: { lines: ['$ npm test', 'Tests  12 passed', '$', '', ''], cols: 80, rows: 24, buffer: 'normal', cursorX: 0, cursorY: 0, capturedAt: Date.now() - 3_600_000 }, ...leaf } }], activeTabId: 'tab900' } } }))
+  }, { leaf, alive })
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+}
+const screenText = (page: import('@playwright/test').Page) => page.locator('.xterm-rows').first().innerText()
+const typed = (page: import('@playwright/test').Page) => page.evaluate(() => (window as any).__bsInvokeLog.filter((entry: any) => entry.cmd === 'pty_write').length)
+
+test('a restarted shell shows what was on screen before, above its new prompt', async ({ page }) => {
+  await openSaved(page, {})
+  await expect.poll(() => screenText(page)).toContain('Tests  12 passed')
+  expect(await screenText(page)).toContain('new shell below')
+  // It is a picture of the past: none of it is typed into the new shell.
+  expect(await typed(page)).toBe(0)
+})
+
+test('the saved screen stays away from full-screen programs and shells that never stopped', async ({ page }) => {
+  await openSaved(page, { savedScreen: { lines: ['~', '~ nvim'], cols: 80, rows: 24, buffer: 'alternate', cursorX: 0, cursorY: 0, capturedAt: Date.now() } })
+  await page.waitForTimeout(400)
+  expect(await screenText(page)).not.toContain('nvim')
+  const kept = await page.context().newPage()
+  await openSaved(kept, { hostKey: 'kept-shell-0001' }, ['kept-shell-0001'])
+  await kept.waitForTimeout(400)
+  expect(await screenText(kept)).not.toContain('12 passed')
+})

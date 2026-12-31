@@ -17,7 +17,7 @@ import { getNotificationPreferences } from '../state/notificationPreferences'
 import { noteCommandEnd, noteTerminalOutput } from '../state/charmSignals'
 import { CommandTracker, formatDuration, isFailure, parseOsc133 } from './osc133'
 import { openExternal } from './openExternal'
-import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
+import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, screenBefore, BEFORE_MARK, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
 import { findFilePaths, findLineTokens, isOpenableWebUrl, mediaKind, type LineToken } from './terminalLinks'
 import { openInEditor } from './openInEditor'
 import { peekTerminalPath } from '../state/mediaPeek'
@@ -972,6 +972,7 @@ export class TerminalSession {
       if (this.closed) { exit(); return }
       this.releases.push(exit)
       await this.firstSize()
+      await this.showScreenBefore()
       if (this.closed) return
       this.settler.markSent({ cols: this.terminal.cols, rows: this.terminal.rows })
       const id = await invoke<number>('pty_spawn', { cwd, eventKey, cols: this.terminal.cols, rows: this.terminal.rows, persistKey: paneHostKey(this.paneId), cmdColor: resolveCmdColor(), phonePresence: getNotificationPreferences().phoneClaude })
@@ -1012,6 +1013,22 @@ export class TerminalSession {
         requestAnimationFrame(() => { clearTimeout(timer); resolve() })
       })
     }
+  }
+  /**
+   * After a restart, print what this shell last showed above its new prompt.
+   * Text only, written to the view: nothing reaches the shell. A kept terminal
+   * that is still running replays its own history instead.
+   */
+  private async showScreenBefore(): Promise<void> {
+    const before = screenBefore(this.paneId)
+    if (!before) return
+    const key = paneHostKey(this.paneId)
+    if (key) {
+      const alive = await invoke<string[] | null>('pty_persisted', { keys: [key] }).catch(() => null)
+      if (this.closed || alive?.includes(key)) return
+    }
+    const when = before.at && before.at > 1_000_000 ? new Date(before.at).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : null
+    this.terminal.write(`${before.lines.join('\x1b[0m\r\n')}\x1b[0m\r\n\x1b[2m-- ${when ? `saved ${when}, ` : ''}${BEFORE_MARK} --\x1b[0m\r\n`)
   }
   attach(host: HTMLElement) {
     const attachment = ++this.attachment

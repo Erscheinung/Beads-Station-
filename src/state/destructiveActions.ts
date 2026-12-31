@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { shouldConfirmDestructiveActions, setSessionPreferences } from './sessionPreferences'
 
-export type DestructiveActionKind = 'pane' | 'workspace' | 'external-process' | 'files'
+export type DestructiveActionKind = 'pane' | 'workspace' | 'external-process' | 'files' | 'ticket'
 
 export interface DestructiveActionRequest {
   kind: DestructiveActionKind

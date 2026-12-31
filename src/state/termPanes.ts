@@ -834,6 +834,25 @@ export function registerPty(paneId: string, ptyId: number): void {
 }
 
 /** Store a bounded display snapshot without notifying React subscribers. */
+/**
+ * What a plain shell showed before the app stopped, to print above its new
+ * prompt. Null for a pane that hosted an agent (that one shows its
+ * conversation instead) and for a full-screen program, whose drawing means
+ * nothing without the program.
+ */
+export function screenBefore(paneId: string): { lines: string[]; at: number | null } | null {
+  const leaf = state.tabs.map(tab => findLeaf(tab.root, paneId)).find(Boolean)
+  const saved = leaf?.savedScreen
+  if (!leaf || !saved || leaf.agent || leaf.agentCli || saved.buffer !== 'normal') return null
+  const lines = (saved.ansiLines ?? saved.lines).slice()
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+  // Restarted twice: keep what came after the last mark, not a stack of marks.
+  const mark = lines.findIndex(line => line.includes(BEFORE_MARK))
+  const kept = mark >= 0 && mark < lines.length - 2 ? lines.slice(mark + 1) : lines
+  return kept.some(line => line.trim() && !line.includes(BEFORE_MARK)) ? { lines: kept, at: saved.capturedAt ?? null } : null
+}
+export const BEFORE_MARK = 'new shell below'
+
 export function updatePaneScreen(paneId: string, savedScreen: SavedTerminalScreen): void {
   const update = (source: TermPanesState): TermPanesState => {
     const tab = source.tabs.find(candidate => findLeaf(candidate.root, paneId))
