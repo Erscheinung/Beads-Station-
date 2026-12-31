@@ -167,8 +167,12 @@ test('0.2.7: a pane that finishes in a split gets the cat on its top edge, and a
   await expect(cat).toHaveAttribute('data-mode', 'nudge', { timeout: 15_000 })
   const firstPane = page.locator('[data-pane-id]').first()
   const [paneBox, catBox] = await Promise.all([firstPane.boundingBox(), cat.boundingBox()])
-  // Sitting on the pane's top edge, inside its width.
-  expect(Math.abs(catBox!.y + catBox!.height - paneBox!.y)).toBeLessThan(40)
+  // At the pane's top edge, inside its width, and never over a toolbar button.
+  expect(Math.abs(catBox!.y + catBox!.height - paneBox!.y)).toBeLessThan(44)
+  for (const button of await page.locator('.bs-terminal-region button').all()) {
+    const box = await button.boundingBox()
+    if (box) expect(box.x < catBox!.x + catBox!.width && box.x + box.width > catBox!.x && box.y < catBox!.y + catBox!.height && box.y + box.height > catBox!.y).toBe(false)
+  }
   expect(catBox!.x).toBeGreaterThan(paneBox!.x)
   expect(catBox!.x).toBeLessThan(paneBox!.x + paneBox!.width)
   await expect(cat).toHaveAttribute('title', /Click the cat to go there/)
@@ -218,7 +222,8 @@ test('0.2.7: a pane that finishes in another terminal tab gets the cat sitting o
   const [tabBox, catBox] = await Promise.all([hiddenTab.boundingBox(), cat.boundingBox()])
   expect(catBox!.x + catBox!.width / 2).toBeGreaterThan(tabBox!.x)
   expect(catBox!.x).toBeLessThan(tabBox!.x + tabBox!.width)
-  expect(Math.abs(catBox!.y + catBox!.height - (tabBox!.y + tabBox!.height))).toBeLessThan(16)
+  // On the tab, or just under it when its neighbours leave no room.
+  expect(Math.abs(catBox!.y + catBox!.height - (tabBox!.y + tabBox!.height))).toBeLessThan(44)
   // Going to that tab yourself is thanks enough: the cat purrs and hops down.
   await hiddenTab.click()
   await expect(cat).not.toHaveAttribute('data-mode', 'nudge', { timeout: 5000 })

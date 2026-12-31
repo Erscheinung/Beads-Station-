@@ -1,0 +1,88 @@
+.bs-cat-popup, .bs-game-veil, .bs-game { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.bs-cat-menu.bs-cat-popup {
+  width: 222px;
+  max-width: calc(100vw - 12px);
+  max-height: calc(100vh - 12px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 6px;
+}
+.bs-cat-popup button { display: flex; gap: 9px; align-items: center; flex: none; min-height: 30px; }
+.bs-cat-popup .codicon { color: var(--bs-fg-muted); }
+.bs-cat-popup .codicon-chevron-right { margin-left: auto; }
+.bs-cat-coats {
+  display: flex;
+  justify-content: space-around;
+  padding: 6px 0;
+  margin: 4px 0;
+  border-block: 1px solid var(--bs-border-faint);
+}
+.bs-cat-coats button { padding: 4px; }
+.bs-cat-coats button[aria-checked=true] { box-shadow: inset 0 0 0 2px var(--bs-orange); }
+.bs-cat.bs-coat-head { display: flex; position: static; width: 26px; height: 22px; will-change: auto; }
+.bs-game-veil, .bs-game {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bs-bg) 65%, transparent);
+  color: var(--bs-fg);
+  user-select: none;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+.bs-game canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+.bs-game-card, .bs-game-hud, .bs-game-hint {
+  position: relative;
+  background: var(--bs-bg-float);
+  border: 1px solid var(--bs-border);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--bs-bg-sunken) 40%, transparent);
+  font: inherit;
+  font-size: 13px;
+}
+.bs-game-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  width: min(340px, 90vw);
+  max-height: 95vh;
+  overflow: auto;
+  box-sizing: border-box;
+}
+.bs-game-card strong { font-size: 16px; }
+.bs-game-card small { display: block; margin-top: 5px; color: var(--bs-fg-muted); line-height: 1.5; }
+.bs-game-card kbd { color: var(--bs-orange); margin-right: 6px; }
+.bs-game-card button, .bs-game-hud button {
+  padding: 9px;
+  font: inherit;
+  color: var(--bs-fg);
+  border: 1px solid var(--bs-border-faint);
+  background: var(--bs-bg-elev);
+  border-radius: 6px;
+  text-align: left;
+  cursor: pointer;
+}
+.bs-game-card button:hover, .bs-game-hud button:hover { border-color: var(--bs-accent); }
+.bs-cat-popup button:focus-visible, .bs-game-card button:focus-visible, .bs-game-hud button:focus-visible,
+.bs-game:focus-visible { outline: 2px solid var(--bs-accent); outline-offset: -2px; }
+.bs-game-hud, .bs-game-hint {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 5px 9px;
+  gap: 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.bs-game-hud strong { color: var(--bs-orange); }
+.bs-game-hud button { padding: 3px 6px; pointer-events: auto; }
+.bs-game-hint { left: auto; right: 8px; padding: 10px; }
+.bs-game-card.bs-game-pause { width: fit-content; max-width: 94vw; }
+.bs-game-actions { display: flex; gap: 8px; }
+@media (max-width: 960px) { .bs-game-hint { top: 54px; } }

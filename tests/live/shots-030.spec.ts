@@ -1,4 +1,4 @@
-import { test, expect, seedConfirmed } from './helpers'
+import { test, expect, seedConfirmed, emitUntil, invokeLog } from './helpers'
 
 // Looks at the 0.3.0 surfaces in several themes. Off unless BS_LOOK is a folder.
 const out = process.env.BS_LOOK
@@ -164,5 +164,36 @@ for (const theme of themes) {
     await page.getByRole('button', { name: 'Epic', exact: true }).click()
     await page.waitForTimeout(300)
     await page.screenshot({ path: `${out}/${theme}-board-epic.png` })
+  })
+}
+
+for (const theme of themes) {
+  test(`look at the games in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await seedConfirmed(page)
+    await page.addInitScript(theme => {
+      localStorage.setItem('beads-station.themePaletteId', theme)
+      localStorage.setItem('beads-station.charm-preferences', JSON.stringify({ cat: true, idle: false, mascot: false }))
+    }, theme)
+    await page.goto('/')
+    await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Split right', exact: true }).click()
+    await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(2)
+    const spawns = (await invokeLog(page)).filter(e => e.cmd === 'pty_spawn')
+    const left = ['$ npm test', '', ' RUN  v3.2.4 ~/sample-project', '', ' \u001b[32mok\u001b[0m src/cart/total.test.ts (12 tests) 41ms', ' \u001b[32mok\u001b[0m src/cart/shipping.test.ts (8 tests) 22ms', ' \u001b[31mFAIL\u001b[0m src/cart/receipt.test.ts > rounds the total', '   \u001b[31mError: expected 12.35 to be 12.34\u001b[0m', '     at receipt.test.ts:18:22', '', ' Test Files  1 failed | 2 passed (3)', '      Tests  1 failed | 20 passed (21)', '', '$ git log --oneline -5', 'a1c9f02 Stack the pricing plans on narrow screens', '88be310 Keep the highlight colour on the recommended plan', '5dd0e71 Compress the hero image', '19fa6b4 Add the welcome checklist', '', '$ ']
+    const right = ['$ ls', 'README.md   docs   package.json   public   src   tests', '', '$ cat src/cart/receipt.ts', "import { total } from './total'", '', 'export function receipt(cart) {', '  const sum = total(cart)', '  return {', '    lines: cart.items.map(item => item.name),', '    total: sum.toFixed(2),', '  }', '}', '', '$ ']
+    for (const [i, text] of [left, right].entries()) await emitUntil(page, [[`pty_data:${spawns[i].args!.eventKey}`, { id: i + 1, data: text.join('\r\n') }]], async () => { await page.waitForTimeout(150) })
+    await page.waitForTimeout(400)
+    for (const [key, name] of [['1', 'run'], ['2', 'catch']]) {
+      await page.evaluate(() => window.dispatchEvent(new Event('charm:games')))
+      await expect(page.getByRole('dialog', { name: 'Cat games' })).toBeVisible()
+      if (key === '1') await page.screenshot({ path: `${out}/${theme}-games.png` })
+      await page.keyboard.press(key)
+      await expect.poll(() => page.evaluate(() => (window as any).__bsGame?.running)).toBe(true)
+      if (key === '1') { for (let i = 0; i < 5; i++) { await page.keyboard.press('Space'); await page.waitForTimeout(260) } await page.keyboard.press('Space') }
+      else { await page.mouse.click(500, 300); await page.waitForTimeout(900) }
+      await page.screenshot({ path: `${out}/${theme}-game-${name}.png` })
+      await page.keyboard.press('Escape')
+    }
   })
 }

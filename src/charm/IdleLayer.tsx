@@ -8,6 +8,7 @@ import { charmTimeScale, SCENE_LABEL, type CharmPreferences, type IdleArea, type
 import { isHeavyOutput, lastAnyOutputAt, subscribeOutputPulse } from '../state/charmSignals'
 import { getHeadlessRuns } from '../state/headlessWatch'
 import { activePaneId } from '../state/termPanes'
+import type { CharmRequest } from './CharmHost'
 import { createIdle, dismissesIdle, idleActivity, idleTick, nextIdleCheck, pickRegion, setThreshold, type IdleContext, type IdleState, type Region } from './idle'
 import { chooseScene, createScene, frameHtml, SCENE_FPS, type Scene } from './scenes'
 
@@ -43,7 +44,10 @@ function regionFor(area: IdleArea): Region | null | 'none' {
   return pickRegion(area, { width: window.innerWidth, height: window.innerHeight }, focused, others)
 }
 
-export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number; choice: CharmPreferences['scene']; area?: IdleArea }) {
+export function IdleLayer({ minutes, choice, area = 'full', request, dismiss }: {
+  minutes: number; choice: CharmPreferences['scene']; area?: IdleArea
+  request?: Extract<CharmRequest, { kind: 'scene' }>; dismiss?: () => void
+}) {
   const thresholdMs = (minutes * 60_000) / charmTimeScale()
   const stateRef = useRef<IdleState>(createIdle(performance.now(), thresholdMs))
   const timer = useRef<number | null>(null)
@@ -57,6 +61,15 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
   choiceRef.current = choice
   const areaRef = useRef(area)
   areaRef.current = area
+
+  // An explicit request also works without an empty pane or an idle timer.
+  const dismissRef = useRef(dismiss)
+  dismissRef.current = dismiss
+  useEffect(() => {
+    if (!request) return
+    stateRef.current.showing = true
+    setShown({ id: request.id ?? chooseScene(choiceRef.current, appearances++), region: null })
+  }, [request])
 
   // Keep the threshold current without losing the last-activity time.
   useEffect(() => { stateRef.current = setThreshold(stateRef.current, thresholdMs) }, [thresholdMs])
@@ -90,7 +103,7 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
       if (stateRef.current.showing && !dismissesIdle(event.type, moved)) return
       const result = idleActivity(stateRef.current, now)
       stateRef.current = result.state
-      if (result.dismissed) { setScene(null); arm() }
+      if (result.dismissed) { setScene(null); dismissRef.current?.(); arm() }
     }
     const onVisibility = () => {
       if (!document.hidden) { arm(); return }
@@ -98,6 +111,7 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
       if (stateRef.current.showing) {
         stateRef.current = idleActivity(stateRef.current, performance.now()).state
         setScene(null)
+        dismissRef.current?.()
       }
     }
     // Listeners observe only: no preventDefault, no stopPropagation.
@@ -141,7 +155,7 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
     // Output or a dialog arriving means the user's work matters more than the scene.
     const check = () => {
       const next = idleTick(stateRef.current, performance.now(), context())
-      if (!next.showing) { stateRef.current = next; setScene(null) }
+      if (!next.showing) { stateRef.current = next; setScene(null); dismissRef.current?.() }
     }
     const offPulse = subscribeOutputPulse(check)
     const dialogWatch = window.setInterval(check, 3000)

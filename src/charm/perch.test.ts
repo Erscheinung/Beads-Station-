@@ -17,13 +17,16 @@ describe('cat perches', () => {
     vi.unstubAllGlobals()
   })
 
-  it('fits between controls above a split, then returns to the floor when the gap closes', () => {
+  it('fits between controls above a split, sits just inside the pane when the gap closes, and on the floor when that is taken too', () => {
     box('div', 0, 100, 200, 300).dataset.paneId = 'waiting'
     box('div', 200, 100, 200, 300).dataset.paneId = 'other'
     box('button', 0, 68, 90, 32)
     box('button', 138, 68, 62, 32)
     expect(targetFor('waiting', 400)).toEqual({ x: 90 / 352, y: window.innerHeight - 126, paneId: 'waiting' })
     box('button', 110, 68, 12, 32)
+    // Paws one cat height below the pane's top edge, at its right end.
+    expect(targetFor('waiting', 400)).toEqual({ x: 152 / 352, y: window.innerHeight - 126 - 36, paneId: 'waiting' })
+    box('button', 0, 104, 200, 32)
     expect(targetFor('waiting', 400).y).toBe(0)
   })
 

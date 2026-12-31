@@ -8,7 +8,8 @@ import { startPointerDrag } from '../lib/pointerDrag'
 import { charmTimeScale, type CatCoat } from '../state/charmPreferences'
 import { setCharmPreferences } from '../state/charmPreferences'
 import { isHeavyOutput, subscribeCharmEvents, subscribeCommandEnds, subscribePaneEvents } from '../state/charmSignals'
-import { openNotificationPanel } from '../state/notificationPanel'
+import { CatMenu } from './CatMenu'
+import type { GameName } from './games/engine'
 import { getPaneNotifications, showPane } from '../state/paneNotifications'
 import { getSkin } from '../state/skin'
 import { locatePane } from '../state/termPanes'
@@ -76,25 +77,32 @@ export function targetFor(paneId: string, width: number): CatTarget {
   const toX = (px: number) => (px - SPRITE_PX_WIDTH / 2) / span
   const floor = window.innerHeight - FLOOR_OFFSET_PX
   const above = (px: number) => Math.min(floor - SPRITE_PX_HEIGHT - 2, Math.max(0, floor - px))
-  // The toolbar immediately above a pane can be a sibling of the pane.
-  function perch(strip: DOMRect, baseline: number, owner?: Element | null): CatTarget {
-    const y = above(baseline)
-    const bottom = floor - y
+  /** The rightmost free spot on a line for paws at `paws` (a page y), clear of every control there. */
+  function freeSpot(strip: DOMRect, paws: number, owner?: Element | null): number | null {
     const left = Math.max(0, strip.left)
     let right = Math.min(width, strip.right)
-    const buttons: DOMRect[] = []
-    for (const button of document.querySelectorAll('button, [role="button"], [role="tab"]')) {
-      if (button === owner || button.closest('.bs-cat-strip')) continue
-      const rect = button.getBoundingClientRect()
-      if (rect.right <= left || rect.left >= right || rect.top >= bottom || rect.bottom <= bottom - SPRITE_PX_HEIGHT) continue
-      if (rect.width && rect.height && getComputedStyle(button).visibility !== 'hidden') buttons.push(rect)
+    const taken: DOMRect[] = []
+    // The toolbar immediately above a pane can be a sibling of the pane, so look everywhere.
+    for (const control of document.querySelectorAll('button, [role="button"], [role="tab"], .bs-pane-notification')) {
+      if (control === owner || control.closest('.bs-cat-strip')) continue
+      const rect = control.getBoundingClientRect()
+      if (rect.right <= left || rect.left >= right || rect.top >= paws || rect.bottom <= paws - SPRITE_PX_HEIGHT) continue
+      if (rect.width && rect.height && getComputedStyle(control).visibility !== 'hidden') taken.push(rect)
     }
-    for (const rect of buttons.sort((a, b) => b.right - a.right)) {
+    for (const rect of taken.sort((a, b) => b.right - a.right)) {
       if (right - rect.right >= SPRITE_PX_WIDTH) break
       right = Math.min(right, rect.left)
     }
-    if (right - left < SPRITE_PX_WIDTH || y <= 0) return { x: toX(strip.left + strip.width / 2), y: 0, paneId }
-    return { x: (right - SPRITE_PX_WIDTH) / span, y, paneId }
+    return right - left >= SPRITE_PX_WIDTH ? right - SPRITE_PX_WIDTH : null
+  }
+  function perch(strip: DOMRect, baseline: number, owner?: Element | null): CatTarget {
+    // On the ledge; when controls fill it, just under it, where the end of a terminal line is usually empty.
+    for (const line of [baseline, baseline + SPRITE_PX_HEIGHT + 4]) {
+      const y = above(line)
+      const spot = y > 0 ? freeSpot(strip, floor - y, owner) : null
+      if (spot !== null) return { x: spot / span, y, paneId }
+    }
+    return { x: toX(strip.left + strip.width / 2), y: 0, paneId }
   }
   const pane = shown(document.querySelector(`[data-pane-id="${CSS.escape(paneId)}"]`))
   if (pane) {
@@ -127,7 +135,7 @@ function dialogOpen(): boolean {
 interface View { mode: CatState['mode']; step: number; dir: 1 | -1; mood: CatMood; paused: boolean; nudgeFor: string | null }
 interface Menu { x: number; y: number }
 
-export function CatLayer({ coat }: { coat: CatCoat }) {
+export function CatLayer({ coat, hidden, play }: { coat: CatCoat; hidden?: boolean; play?: (game: GameName) => void }) {
   const cfg = useMemo(() => catConfig(charmTimeScale()), [])
   const rng = useMemo(() => seededRng(Math.floor(Math.random() * 2 ** 31)), [])
   const stateRef = useRef<CatState>(createCat(performance.now(), rng, cfg))
@@ -218,6 +226,7 @@ export function CatLayer({ coat }: { coat: CatCoat }) {
   }, [cfg, clearTimers, pauseReason, place, publish, rng])
 
   useEffect(() => {
+    if (hidden) { setMenu(null); return }
     const onResize = () => {
       widthRef.current = window.innerWidth
       // The wall it is on may have moved: come down rather than hang in the air.
@@ -295,7 +304,7 @@ export function CatLayer({ coat }: { coat: CatCoat }) {
       document.removeEventListener('visibilitychange', onVisibility)
       offEvents(); offCharm(); offHeadless(); offCommands()
     }
-  }, [cfg, clearTimers, place, rng, schedule])
+  }, [cfg, clearTimers, place, rng, schedule, hidden])
 
   useEffect(() => { place() }, [view.mode, place])
 
@@ -307,9 +316,9 @@ export function CatLayer({ coat }: { coat: CatCoat }) {
       stateRef.current = thankCat(stateRef.current, now, cfg)
     } else {
       stateRef.current = petCat(stateRef.current, now, cfg)
+      window.dispatchEvent(new CustomEvent('cat:clicked', { detail: { x, y } }))
     }
     schedule()
-    window.dispatchEvent(new CustomEvent('cat:clicked', { detail: { x, y } }))
   }
 
   const onPointerDown = (event: React.PointerEvent) => {
@@ -337,25 +346,30 @@ export function CatLayer({ coat }: { coat: CatCoat }) {
 
   const closeMenu = useCallback(() => setMenu(null), [])
   useEffect(() => {
-    if (!menu) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); closeMenu() } }
-    const onDown = (event: PointerEvent) => { if (!(event.target as Element | null)?.closest?.('[data-testid="charm-cat-menu"]')) closeMenu() }
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('pointerdown', onDown, true)
-    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true) }
-  }, [menu, closeMenu])
+    if (hidden) return
+    let last = -Infinity
+    const clicked = (event: Event) => {
+      const now = performance.now()
+      if (now - last <= 2000) {
+        setMenu((event as CustomEvent<Menu>).detail)
+        last = -Infinity
+      } else last = now
+    }
+    window.addEventListener('cat:clicked', clicked)
+    return () => window.removeEventListener('cat:clicked', clicked)
+  }, [hidden])
 
-  const menuAction = (action: 'go' | 'waiting' | 'nap' | 'hide') => {
-    closeMenu()
+  const menuAction = (action: 'go' | 'pet' | 'nap' | 'hide') => {
     const now = performance.now()
     const pointingAt = stateRef.current.nudgeFor
     if (action === 'go' && pointingAt) { showPane(pointingAt); stateRef.current = thankCat(stateRef.current, now, cfg) }
-    if (action === 'waiting') openNotificationPanel()
+    if (action === 'pet') stateRef.current = petCat(stateRef.current, now, cfg)
     if (action === 'nap') { napUntil.current = now + NAP_MS; stateRef.current = napCat(stateRef.current, now, napUntil.current) }
     if (action === 'hide') { setCharmPreferences({ cat: false }); return }
     schedule()
   }
 
+  if (hidden) return null
   const visible = view.mode !== 'away'
   const { names, ms } = framesFor(view.mode, view.step, view.mood)
   const hearts = view.mode === 'purr' || ((view.mode === 'alert' || view.mode === 'nudge') && view.mood === 'heart')
@@ -372,7 +386,6 @@ export function CatLayer({ coat }: { coat: CatCoat }) {
             activate(rect.left + rect.width / 2, rect.top)
           }}
           title={nudgeTitle(view.nudgeFor)} onPointerDown={onPointerDown} onMouseDown={event => event.preventDefault()}
-          onDoubleClick={() => openNotificationPanel()}
           onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }) }}>
           {/* Mirror with the `scale` property, not `transform`: the walk, groom and
               sleep animations animate `transform`, and an animation overrides an
@@ -405,14 +418,7 @@ export function CatLayer({ coat }: { coat: CatCoat }) {
           {view.mode === 'sleep' && <><span className="bs-cat__z">z</span><span className="bs-cat__z bs-cat__z--b">Z</span></>}
         </div>
       )}
-      {menu && (
-        <div className="bs-cat-menu" role="menu" aria-label="Cat" data-testid="charm-cat-menu" style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.max(8, menu.y - 132) }}>
-          {view.nudgeFor && <button type="button" role="menuitem" onClick={() => menuAction('go')}>Take me there</button>}
-          <button type="button" role="menuitem" onClick={() => menuAction('waiting')}>Show waiting panes</button>
-          <button type="button" role="menuitem" onClick={() => menuAction('nap')}>Nap for an hour</button>
-          <button type="button" role="menuitem" onClick={() => menuAction('hide')}>Hide the cat</button>
-        </div>
-      )}
+      {menu && <CatMenu point={menu} coat={coat} pointing={!!view.nudgeFor} action={menuAction} close={closeMenu} play={play} />}
     </div>
   )
 }
