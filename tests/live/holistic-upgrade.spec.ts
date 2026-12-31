@@ -124,7 +124,9 @@ test('launchers start the configured command in a new pane, only on a click', as
   const launchers = page.getByRole('group', { name: 'Start an agent in a new pane' })
   await expect(launchers.getByRole('button')).toHaveCount(3)
   const gemini = launchers.getByRole('button', { name: 'Start Gemini chat', exact: true })
-  await expect(gemini).toHaveAttribute('title', /google/)
+  // Hovering tells what is left of the account; it starts nothing.
+  await gemini.hover()
+  await expect(page.getByTestId('usage-card')).toBeVisible()
   const before = (await log(page, 'pty_spawn')).length
   const panesBefore = (await page.evaluate(() => (window as any).__bsTerm.paneCount)) as number
   await gemini.click()

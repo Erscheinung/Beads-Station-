@@ -11,8 +11,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { activateRestoredPane, claimedAgentSessions, paneResumeCommand, setInsert, type Leaf } from '../state/termPanes'
 import { AGENT_CLI_LABEL, agentResumeCommand, useAgentHooks } from '../state/agentHooks'
 import { shouldAutoResumeAgents, useSessionPreferences } from '../state/sessionPreferences'
-import { ConversationBody, ReaderSearch, useConversationReader } from './ConversationReader'
-import { listTranscripts, relativeTime, usageLine } from './designer/transcripts'
+import { ConversationBody, ReaderSearch, conversationTitle, lastAnswer, useConversationReader } from './ConversationReader'
+import { listTranscripts, relativeTime, usageLine, type TranscriptSummary } from './designer/transcripts'
+import { cleanTitle } from './designer/chatModel'
+import { copyText } from '../lib/copyText'
 import { recoverSession } from '../lib/restoredSession'
 import { abbreviatePathsIn } from '../lib/abbreviatePath'
 import { AnsiScreen } from '../lib/ansiScreen'
@@ -56,7 +58,9 @@ export function RestoredPane({ leaf, focused }: { leaf: Leaf; focused: boolean }
       .finally(() => { if (!cancelled) setLookedUp(true) })
     return () => { cancelled = true }
   }, [cli, leaf.agentSessionId, leaf.cwd, leaf.savedScreen?.capturedAt])
-  const sessionId = leaf.agentSessionId ?? recovered ?? undefined
+  // Another conversation of the same CLI in this folder, picked from the list.
+  const [picked, setPicked] = useState<string | null>(null)
+  const sessionId = picked ?? leaf.agentSessionId ?? recovered ?? undefined
 
   const [showScreen, setShowScreen] = useState(false)
   const [message, setMessage] = useState('')
@@ -85,20 +89,25 @@ export function RestoredPane({ leaf, focused }: { leaf: Leaf; focused: boolean }
   }, [focused, checking])
 
   const label = cli ? AGENT_CLI_LABEL[cli] : 'shell'
+  const title = conversationTitle(conversation)
+  const answer = lastAnswer(conversation)
   const command = cli ? (sessionId ? agentResumeCommand(cli, sessionId) : paneResumeCommand(leaf)) : null
   const savedAt = leaf.savedScreen?.capturedAt
-  const which = leaf.agentSessionId
+  const which = picked ? 'The conversation you picked' : leaf.agentSessionId
     ? 'This pane’s conversation'
     : recovered ? `Most recent ${label} conversation in this folder` : `${label} was running here`
 
   return <div className="bs-restored" data-restored-pane={leaf.paneId}>
     <div className="bs-restored__head">
-      {cli && <span className={`bs-restored__badge bs-restored__badge--${cli}`}><ProviderMark id={cli} size={12} /> {label}</span>}
-      <span className="bs-restored__title">{which}</span>
-      <span className="bs-restored__meta">
-        {savedAt && savedAt > 1_000_000 ? `saved ${relativeTime(savedAt)} · ` : ''}not running{hasConversation && !showScreen ? ` · ${usageLine(conversation!.usage)}` : ''}
+      {cli && <span className="bs-restored__mark" data-provider={cli} title={label}><ProviderMark id={cli} size={20} /></span>}
+      <span className="bs-restored__names">
+        <span className="bs-restored__title" title={title ?? undefined}>{title ?? which}</span>
+        <span className="bs-restored__meta">
+          {title ? `${which} · ` : ''}{savedAt && savedAt > 1_000_000 && !picked ? `saved ${relativeTime(savedAt)} · ` : ''}not running{hasConversation && !showScreen ? ` · ${usageLine(conversation!.usage)}` : ''}
+        </span>
       </span>
-      <span className="bs-restored__spacer" />
+      {cli && <ConversationPicker cwd={leaf.cwd} cli={cli} current={sessionId ?? null} onPick={id => { setPicked(id); setShowScreen(false); input.current?.focus() }} />}
+      {answer && !showScreen && <button className="bs-restored__link" title="Copy the newest answer as Markdown" onClick={() => copyText(answer)}>Copy answer</button>}
       {hasConversation && !showScreen && <ReaderSearch reader={reader} onEscape={() => input.current?.focus()} />}
       {hasConversation && <button className="bs-restored__link" onClick={() => setShowScreen(value => !value)}>{showScreen ? 'Show conversation' : 'Show saved screen'}</button>}
     </div>
@@ -136,5 +145,34 @@ export function RestoredPane({ leaf, focused }: { leaf: Leaf; focused: boolean }
       {sessionId ? 'Continues this exact conversation.' : `No conversation found to show; Continue reopens your latest ${label} conversation in this folder.`}
       {' '}Nothing has started. To skip this step, turn on “Continue agent sessions automatically” in Settings → Sessions.
     </p>}
+  </div>
+}
+
+/** The other conversations of this CLI in this folder. The list is read when it is opened; choosing one only shows it. */
+function ConversationPicker({ cwd, cli, current, onPick }: { cwd: string; cli: NonNullable<Leaf['agentCli']>; current: string | null; onPick: (id: string) => void }) {
+  const [list, setList] = useState<TranscriptSummary[] | null>(null)
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    Promise.resolve(listTranscripts(cwd))
+      .then(all => { if (!cancelled) setList((Array.isArray(all) ? all : []).filter(item => item.provider === cli && !item.parentId).slice(0, 20)) })
+      .catch(() => { if (!cancelled) setList([]) })
+    const onDown = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false) } }
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('keydown', onKey, true)
+    return () => { cancelled = true; window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey, true) }
+  }, [open, cwd, cli])
+  return <div className="bs-restored__picker" ref={root}>
+    <button type="button" className="bs-restored__link" aria-expanded={open} aria-haspopup="menu" title="Show another conversation from this folder" onClick={() => setOpen(value => !value)}>Other conversations</button>
+    {open && <div role="menu" aria-label="Conversations in this folder">
+      {list === null && <p>Looking…</p>}
+      {list?.length === 0 && <p>No conversations in this folder.</p>}
+      {list?.map(item => <button key={item.id} type="button" role="menuitemradio" aria-checked={item.id === current} onClick={() => { setOpen(false); onPick(item.id) }}>
+        <span>{cleanTitle(item.title)}</span><time>{relativeTime(item.modifiedMs)}</time>
+      </button>)}
+    </div>}
   </div>
 }

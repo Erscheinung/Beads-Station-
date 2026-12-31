@@ -1,5 +1,7 @@
 // UI-lifetime terminal sessions. React attaches/detaches their DOM; only an
 // explicit pane/workspace close disposes xterm and its native process.
+import { copyText } from './copyText'
+export { copyText } from './copyText'
 import { Terminal as XTerm, type IMarker } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -1354,13 +1356,6 @@ export function openTerminalLink(uri: string, event?: Pick<MouseEvent, 'metaKey'
   openExternal(uri)
 }
 
-/** Put text on the system clipboard; falls back to the focused element's copy event. */
-export function copyText(text: string) {
-  if (!text) return
-  const fallback = () => { try { document.execCommand('copy') } catch { /* no clipboard in this context */ } }
-  if (!navigator.clipboard?.writeText) { fallback(); return }
-  navigator.clipboard.writeText(text).catch(fallback)
-}
 
 /** FNV-1a over every line plus the total length: enough to tell "same screen redrawn" from a change. */
 export function screenFingerprint(lines: readonly string[]): string {

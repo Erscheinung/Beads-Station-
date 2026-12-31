@@ -71,3 +71,34 @@ for (const theme of themes) {
     await shot('headless-activity')
   })
 }
+
+for (const theme of themes) {
+  test(`look at history in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await seedConfirmed(page)
+    const iso = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+    const id = 'aaaa1111-0000-4000-8000-000000000001'
+    const transcript = { id, provider: 'claude', truncated: false, usage: { input: 1200, output: 24_000, cacheRead: 1_500_000, cacheCreate: 80_000 }, turns: [
+      { role: 'user', at: iso(1500), blocks: [{ kind: 'text', text: 'Build the responsive pricing table so the three plans stack on narrow screens.' }], files: [], thinking: 0 },
+      { role: 'assistant', at: iso(1495), thinking: 2, files: ['src/PricingTable.tsx', 'src/pricing.css'], blocks: [
+        { kind: 'tool', name: 'Read', summary: 'src/PricingTable.tsx', result: 'ok' }, { kind: 'tool', name: 'Edit', summary: 'src/PricingTable.tsx', result: 'updated' },
+        { kind: 'text', text: 'I built the **pricing table** as a grid. Below 640px the plans stack, and the recommended plan stays first.\n\n- Added `PricingTable.tsx` with three plan cards\n- Moved the breakpoint rules into `pricing.css`\n\n```css\n@media (max-width: 640px) {\n  .plans { grid-template-columns: 1fr; }\n}\n```' }] },
+      { role: 'user', at: iso(50), blocks: [{ kind: 'text', text: 'Good. Keep the highlight colour on the recommended plan.' }], files: [], thinking: 0 },
+      { role: 'assistant', at: iso(48), thinking: 0, files: [], blocks: [{ kind: 'text', text: 'Done. The recommended plan keeps its **accent border** at every width.' }] },
+    ] }
+    const list = ['Build the responsive pricing table', 'Compress the hero image', 'Draft the welcome checklist'].map((title, i) => ({ id: i ? `bbbb${i}222-0000-4000-8000-000000000002` : id, provider: 'claude', title, firstPrompt: title, modifiedMs: Date.now() - (i * 26 + 1) * 3_600_000, bytes: 4200 }))
+    await page.addInitScript(({ theme, transcript, list }) => {
+      localStorage.setItem('beads-station.themePaletteId', theme)
+      localStorage.setItem('beads-station.session-preferences', '{}')
+      localStorage.setItem('beads-station.termPanes', JSON.stringify({ v: 2, projects: { 'proj-a': { tabs: [{ id: 'tab900', activePaneId: 'pane901', root: { kind: 'leaf', paneId: 'pane901', ptyId: 3, cwd: '/tmp/sample-project', agentCli: 'claude', agentSessionId: transcript.id,
+        savedScreen: { lines: ['> old screen'], cols: 80, rows: 24, buffer: 'alternate', cursorX: 0, cursorY: 0, capturedAt: Date.now() - 3_600_000 } } }], activeTabId: 'tab900', insert: false } } }))
+      ;(window as any).__bsMockOverride = { transcript_read: transcript, transcripts_list: list }
+    }, { theme, transcript, list })
+    await page.goto('/')
+    await page.waitForFunction(() => (window as any).__bsMockReady === true)
+    await expect(page.getByTestId('restored-conversation')).toContainText('accent border')
+    await page.getByRole('button', { name: 'Other conversations' }).click()
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: `${out}/${theme}-restored.png` })
+  })
+}

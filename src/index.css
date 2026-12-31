@@ -815,7 +815,7 @@ body {
 .bs-conv-reading .bs-chat-user { margin: 10px 0 2px; }
 .bs-conv-reading .bs-chat-assistant .bs-md p, .bs-conv-reading .bs-chat-assistant .bs-md li { line-height: 1.7; }
 .bs-conv-reading .bs-chat-assistant .bs-md h1, .bs-conv-reading .bs-chat-assistant .bs-md h2, .bs-conv-reading .bs-chat-assistant .bs-md h3 { font-size: 15px; margin-top: 14px; }
-.bs-conv-reading .bs-md code, .bs-conv-reading .bs-md pre code { font-size: 12px; }
+.bs-conv-reading .bs-md code, .bs-conv-reading .bs-md pre, .bs-conv-reading .bs-md pre code { font-family: var(--du-font-mono, 'JetBrains Mono', ui-monospace, Menlo, monospace); font-size: 12px; }
 .bs-conv-reading .bs-chat-tool > summary { font-size: 11.5px; }
 .bs-conv-reading .bs-chat-thinking { font-size: 12px; }
 
