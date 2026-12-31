@@ -7,6 +7,9 @@ import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 export const LAST_SEEN_VERSION_KEY = 'beads-station.last-seen-version'
 
 export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
+  '0.3.1': [
+    'Security fix: the words of a ticket or a TODO note can no longer act as a command when you give it to an agent. This mattered most on Windows, and for repositories other people write to.',
+  ],
   '0.3.0': [
     'Right-click a terminal pane for copy, last command output, find, split, zoom, start an agent beside it and more. Cmd+P is now a full menu that names every key; press f there to jump to a pane by letter.',
     'Point at the Claude, Codex or Gemini icon to see how much of the session and week is left. Right-click it to change its model, effort and permissions without opening a file.',

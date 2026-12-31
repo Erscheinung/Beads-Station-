@@ -626,9 +626,13 @@ Cat nudges to tabs and splits, OSC 133 failed commands, Needs you in the top bar
 
 Opt-in phone alerts: Claude Code's Remote Control for sessions the app starts or resumes, a presence file that keeps the phone quiet while the user is at the Mac, and experimental Apple Reminders alerts for Codex, Gemini and long commands. Done in a cloud checkout without `bd`: reconcile the beads on the Mac (suggested epic `Code-029`, one child per row of `docs/roadmap-0.2/PLAN-0.2.9.md`). Details in `CLAUDE.md`. Next step: the user runs the `v0.2.9` build from Actions, then `docs/roadmap-0.2/prompts/HANDS-ON-0.2.9.md`; part 4 (hidden for a long time) is the riskiest.
 
+## v0.3.1 handoff (2026-12-31)
+
+Security fix on top of v0.3.0: ticket titles and TODO notes are sanitised before they are typed into a shell (`src/lib/shellQuote.ts`). Both versions are released on both repositories.
+
 ## v0.3.0 handoff (2026-12-31)
 
-Pane menu, leader tree, usage on hover, agent settings, headless view, Desk, board and explorer, eight themes, inbox, new cat with two games, and pull request checks. Epic `Code-h5p`; rules to keep are in `CLAUDE.md`. Nothing has been clicked through in the packaged app. Next step: the hands-on list, then the open points under "Known limits" in `docs/releases/v0.3.0.md`.
+Pane menu, leader tree, usage on hover, agent settings, headless view, Desk, board and explorer, a Board that hands work to agents, eight themes, inbox, new cat with two games, and pull request checks. Epic `Code-h5p`; rules to keep are in `CLAUDE.md`. Nothing has been clicked through in the packaged app. Next step: the hands-on list, then the open points under "Known limits" in `docs/releases/v0.3.0.md`.
 
 ## Verification and efficient sessions
 

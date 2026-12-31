@@ -181,7 +181,7 @@ describe('TerminalPanes tab accessibility', () => {
     act(() => { fireEvent.submit(box.closest('form')!) })
 
     expect(document.querySelector('[data-terminal-pane="pane911"]')).not.toBeNull()
-    expect(takePaneStartupCommand('pane911')).toBe("codex resume 01a12f2b-69d8-7ea0-a23b-0fd1d81cac0e -c tui.notifications=true -c tui.notification_method=osc9 'what'\\''s left?'")
+    expect(takePaneStartupCommand('pane911')).toBe("codex resume 01a12f2b-69d8-7ea0-a23b-0fd1d81cac0e -c tui.notifications=true -c tui.notification_method=osc9 'whatʼs left?'")
     expect(takePaneStartupCommand('pane913')).toBeNull()
   })
 

@@ -1321,7 +1321,7 @@ export class TerminalSession {
   /** Insert dropped file paths as shell-quoted arguments, like macOS terminals. */
   pastePaths(paths: string[]) {
     if (this.closed || this.phase !== 'running' || paths.length === 0) return false
-    this.terminal.paste(`${paths.map(shellQuote).join(' ')} `)
+    this.terminal.paste(`${paths.map(path => shellQuote(path)).join(' ')} `)
     this.focus()
     return true
   }

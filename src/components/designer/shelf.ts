@@ -7,6 +7,7 @@
 // workspace in the browser store and copied to the app's durable config, so
 // they survive restarts and updates (Code-d2o.5).
 
+import { shellQuote } from '../../lib/shellQuote'
 import { useSyncExternalStore } from 'react'
 import { fileUrlToPath } from '../../lib/abbreviatePath'
 import { persistDurableUserConfigKey } from '../../lib/durableUserConfig'
@@ -91,7 +92,7 @@ export function defaultLabel(kind: ShelfKind, value: string): string {
 
 /** Quote a path the way a shell and the agents' @-mentions both accept. */
 export function quotePath(path: string): string {
-  return /^[\w@%+=:,./~-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`
+  return /^[\w@%+=:,./~-]+$/.test(path) ? path : shellQuote(path)
 }
 
 /**

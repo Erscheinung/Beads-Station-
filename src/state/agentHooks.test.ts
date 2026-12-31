@@ -19,7 +19,7 @@ describe('agent CLI command lines', () => {
   })
   it('passes the hook settings file quoted, and a first prompt as one argument', () => {
     expect(agentResumeCommand('claude', ID, SETTINGS)).toBe(`claude --settings '${SETTINGS}' --resume ${ID}`)
-    expect(agentStartCommand('claude', "Fix Bob's header", SETTINGS)).toBe(`claude --settings '${SETTINGS}' 'Fix Bob'\\''s header'`)
+    expect(agentStartCommand('claude', "Fix Bob's header", SETTINGS)).toBe(`claude --settings '${SETTINGS}' 'Fix Bobʼs header'`)
     expect(agentStartCommand('codex', null, SETTINGS)).toBe('codex -c tui.notifications=true -c tui.notification_method=osc9')
   })
 })

@@ -1,5 +1,7 @@
 // Pure helpers for Command+click links in terminal output.
 
+import { shellQuote } from './shellQuote'
+
 /** Only http and https ever open; javascript:, file:, data: and the rest do not. */
 export function isOpenableWebUrl(uri: string): boolean {
   try {
@@ -87,9 +89,8 @@ export function resolveLinkedPath(path: string, cwd: string | null | undefined):
 }
 
 function quotePath(path: string): string {
-  const quote = (word: string) => /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
   // The shell only expands an unquoted leading ~.
-  return path.startsWith('~/') ? `~/${quote(path.slice(2))}` : quote(path)
+  return path.startsWith('~/') ? `~/${shellQuote(path.slice(2))}` : shellQuote(path)
 }
 
 const VI_LIKE = new Set(['nvim', 'vim', 'vi'])
