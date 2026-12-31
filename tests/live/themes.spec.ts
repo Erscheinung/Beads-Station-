@@ -34,7 +34,8 @@ test('browse all themes loads the catalogue on demand, previews live and keeps t
 })
 
 test('a pane can have its own theme that the app theme does not override', async ({ page }) => {
-  await page.getByRole('button', { name: 'Pane theme', exact: true }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: /pane.*theme/i }).click()
   await page.getByRole('dialog', { name: 'Pane theme' }).getByRole('button', { name: /catppuccin latte/i }).click()
   const pane = page.locator('[data-pane-theme="catppuccin-latte"]')
   await expect(pane).toHaveCount(1)
@@ -44,7 +45,8 @@ test('a pane can have its own theme that the app theme does not override', async
   await page.getByRole('button', { name: 'nord', exact: false }).first().click()
   await page.getByRole('button', { name: 'Close settings' }).click()
   await expect(page.locator('[data-pane-theme="catppuccin-latte"]')).toHaveCSS('background-color', 'rgb(239, 241, 245)')
-  await page.getByRole('button', { name: 'Pane theme', exact: true }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: /pane.*theme/i }).click()
   await page.getByRole('button', { name: 'Follow app theme', exact: true }).click()
   await expect(page.locator('[data-pane-theme]')).toHaveCount(0)
 })

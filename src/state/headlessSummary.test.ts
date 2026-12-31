@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PolicyEvent } from './headlessPolicy'
 import {
   advanceDigest,
+  changeSummary,
   mergeUsage,
   usageParts,
   classifyTool,
@@ -325,7 +326,7 @@ describe('reported tokens and cost (0.2.7)', () => {
   })
 
   it('says only what was reported', () => {
-    expect(usageParts({ inputTokens: 12_400, outputTokens: 820, cacheReadTokens: 9100, costUsd: 0.0123, cumulative: true })).toEqual(['12k in', '820 out', '9.1k cached', '$0.0123'])
+    expect(usageParts({ inputTokens: 12_400, outputTokens: 820, cacheReadTokens: 9100, costUsd: 0.0123, cumulative: true })).toEqual(['12,400 in', '820 out', '9,100 cached', '$0.0123'])
     expect(usageParts({ outputTokens: 40, cumulative: true })).toEqual(['40 out'])
   })
 
@@ -338,5 +339,64 @@ describe('reported tokens and cost (0.2.7)', () => {
     expect(digest.usage?.inputTokens).toBe(10)
     expect(digest.nodes.map(node => node.type)).toEqual(['text'])
     expect(advanceDigest(null, [{ kind: 'text', text: 'x' }], 0).usage).toBeNull()
+  })
+})
+
+describe('reader summary', () => {
+  it('keeps task line breaks and the last substantive reply through a buffer trim', () => {
+    expect(taskFromCommandLine('claude -p Review login\nKeep the API', 'claude')).toBe('Review login\nKeep the API')
+    const first = digestOf([text('Read **this**.'), text('   '), thinking('private note')])
+    const later = advanceDigest(first, [
+      claudeTool('test', 'Bash', { command: 'npm test' }),
+      { kind: 'result', text: 'Interrupted', isError: true },
+    ], 3)
+    expect(later.reply?.text).toBe('Read **this**.')
+    expect(later.result?.text).toBe('Interrupted')
+    expect(digestOf([text('first'), { kind: 'result', text: 'Final answer' }]).reply?.text).toBe('Final answer')
+  })
+
+  it('splits a Codex patch by file, pairs late errors and keeps retries separate', () => {
+    const patch = '*** Begin Patch\n*** Update File: a.ts\n@@\n-before\n+after\n*** Add File: b.ts\n+first\n+second\n*** End Patch'
+    const events: PolicyEvent[] = [
+      { kind: 'tool', label: 'apply_patch', text: '*** Begin Patch', toolId: 'p', input: patch, diff: patch },
+      text('Trying a second path'),
+      claudeTool('retry', 'Edit', { file_path: 'a.ts', old_string: 's', new_string: 't' }),
+    ]
+    const initial = digestOf(events)
+    const next = advanceDigest(initial, [...events, result('p', 'Rejected', { exitCode: 1 })], 0)
+    const { files, failures } = changeSummary(next.nodes)
+    expect(files.map(f => f.path)).toEqual(['a.ts', 'b.ts'])
+    expect(files[0].edits).toHaveLength(2)
+    expect(files[0].edits[0].patch).toMatchObject({ added: 1, removed: 1, shortened: false })
+    expect(files[1].edits[0].patch).toMatchObject({ added: 2, removed: 0 })
+    expect(files[0].edits[1].step.result).toBeNull()
+    expect(files[0].edits[1].patch.lines.map(l => l.text)).toEqual(['s', 't'])
+    expect(failures.map(s => s.result?.text)).toEqual(['Rejected'])
+    expect(changeSummary(initial.nodes).failures).toEqual([])
+  })
+
+  it('uses hunk coordinates, skips file headers and marks clipped patches', () => {
+    const diff = '--- a/a.ts\n+++ b/a.ts\n@@ -16,2 +29,2 @@\n same\n-old\n+ne…'
+    const { files } = changeSummary(digestOf([{ kind: 'tool', label: 'apply_patch', text: '', diff }]).nodes)
+    const patch = files[0].edits[0].patch
+    expect(patch).toMatchObject({ path: 'a.ts', added: 1, removed: 1, shortened: true })
+    expect(patch.lines.slice(1).map(l => [l.before, l.after])).toEqual([[16, 29], [17, undefined], [undefined, 30]])
+  })
+
+  it('detects a native 24-line cap even without the ellipsis and does not invent counts for absent patches', () => {
+    const write = claudeTool('w', 'Write', { file_path: 'a', content: 'a\n'.repeat(25) })
+    write.diff = '+a\n'.repeat(24)
+    const { files } = changeSummary(digestOf([write, agyTool('write_to_file', { TargetFile: 'b' }, 'b')]).nodes)
+    expect(files[0].edits[0].patch.shortened).toBe(true)
+    expect(files[1].edits[0].patch.lines).toEqual([])
+  })
+
+  it('reports exact zeros, context snapshots and cost without deriving context from input', () => {
+    const usage = mergeUsage({ cumulative: false, contextTokens: 1234, contextWindow: 32000 }, {
+      cumulative: false, contextTokens: 2401, inputTokens: 10203, cacheReadTokens: 0, costUsd: 1.2345,
+    })
+    expect(usageParts(usage)).toEqual(['10,203 in', '0 cached', '$1.2345', '2,401 / 32,000 context'])
+    expect(usageParts({ cumulative: false })).toEqual([])
+    expect(usageParts({ cumulative: true, contextPercent: 0 })).toEqual(['0% context'])
   })
 })
