@@ -65,8 +65,24 @@ export function isInterrupt(exitCode: number | null): boolean {
   return exitCode === 130 || exitCode === 143
 }
 
-export function isFailure(end: CommandEnd): boolean {
-  return end.exitCode !== null && end.exitCode !== 0 && !isInterrupt(end.exitCode)
+// Programs that use exit status 1 for "no match" or "they differ".
+const ANSWERS_WITH_ONE = /^(?:[efz]?grep|rg|ag|ack|pgrep|diff|cmp|colordiff|test|\[|\[\[|expr|which)$/
+const RUNS_TESTS = /^(?:npm|pnpm|yarn|bun|deno|cargo|go|make|just|mix|swift|zig|dotnet|mvn|gradle|node)$/
+
+/**
+ * True when exit status 1 from this command line is an answer, not a failure.
+ * The line is read off the screen, so it may start with the prompt; only the
+ * last command of a pipeline decides the status.
+ */
+export function answersWithExitOne(commandLine: string): boolean {
+  const words = (commandLine.split(/\|\|?|&&|;/).pop() ?? '').trim().split(/\s+/)
+  return words.some((word, index) => ANSWERS_WITH_ONE.test(word) && !(word === 'test' && RUNS_TESTS.test(words[index - 1] ?? '')))
+    || /\bgit\s+(?:diff|grep)\b/.test(words.join(' '))
+}
+
+export function isFailure(end: CommandEnd, commandLine = ''): boolean {
+  if (end.exitCode === null || end.exitCode === 0 || isInterrupt(end.exitCode)) return false
+  return !(end.exitCode === 1 && answersWithExitOne(commandLine))
 }
 
 /** For "a long command finished" messages: 1m 12s, 45s. */

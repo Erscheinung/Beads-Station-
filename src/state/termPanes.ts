@@ -462,7 +462,13 @@ function computeSig(): string {
   return `${activeProjectId}|${state.activeTabId}|${bridges}`
 }
 
+// The pane that was active before the current one, for "back to the last pane".
+let currentPaneId: string | null = null
+let lastPaneId: string | null = null
+
 function emit(): void {
+  const nowActive = activeTab(state)?.activePaneId ?? null
+  if (nowActive !== currentPaneId) { lastPaneId = currentPaneId; currentPaneId = nowActive }
   if (_zoomed && _zoomed !== activeTab(state).activePaneId) {
     _zoomed = null
     zoomListeners.forEach(l => l())
@@ -1574,6 +1580,75 @@ export function resizePane(direction: PaneDirection): void {
   if (!split) return
   const delta = direction === 'left' || direction === 'up' ? -RESIZE_STEP : RESIZE_STEP
   setRatio(split.splitId, split.ratio + delta)
+}
+
+/** Give every pane of the tab the same share: a split's ratio follows how many panes each side holds. */
+export function equalizeSplits(): void {
+  const tab = activeTab(state)
+  // Only panes tiled along the same axis share it; a stack inside a row counts as one column.
+  const span = (node: Node, dir: SplitDir): number => node.kind === 'split' && node.dir === dir ? span(node.a, dir) + span(node.b, dir) : 1
+  const even = (node: Node): Node => {
+    if (node.kind === 'leaf') return node
+    const a = span(node.a, node.dir)
+    return { ...node, ratio: a / (a + span(node.b, node.dir)), a: even(node.a), b: even(node.b) }
+  }
+  if (tab.root.kind === 'leaf') return
+  state = replaceTab(state, tab.id, { ...tab, root: even(tab.root) })
+  emit()
+}
+
+/** The split that directly holds a pane. */
+function parentSplit(node: Node, paneId: string): Split | null {
+  if (node.kind === 'leaf') return null
+  if ([node.a, node.b].some(child => child.kind === 'leaf' && child.paneId === paneId)) return node
+  return parentSplit(node.a, paneId) ?? parentSplit(node.b, paneId)
+}
+
+/** Turn the split around the active pane: side by side becomes stacked, and back. */
+export function rotateSplit(): void {
+  const tab = activeTab(state)
+  const split = parentSplit(tab.root, tab.activePaneId)
+  if (!split) return
+  state = replaceTab(state, tab.id, { ...tab, root: mapSplit(tab.root, split.splitId, s => ({ ...s, dir: s.dir === 'h' ? 'v' : 'h' })) })
+  emit()
+}
+
+/** Exchange two panes of the visible tab. Their shells keep running: only the leaves change places. */
+export function swapPanes(firstId: string, secondId: string): boolean {
+  const tab = activeTab(state)
+  const first = findLeaf(tab.root, firstId)
+  const second = findLeaf(tab.root, secondId)
+  if (!first || !second || first === second) return false
+  const swap = (node: Node): Node => {
+    if (node.kind === 'leaf') return node === first ? second : node === second ? first : node
+    return { ...node, a: swap(node.a), b: swap(node.b) }
+  }
+  state = replaceTab(state, tab.id, { ...tab, root: swap(tab.root) })
+  emit()
+  return true
+}
+
+/** Lift a pane out of its split into a tab of its own, right after the current one. */
+export function movePaneToNewTab(paneId: string): boolean {
+  const tab = state.tabs.find(t => findLeaf(t.root, paneId))
+  if (!tab || tab.root.kind === 'leaf') return false
+  const leaf = findLeaf(tab.root, paneId)!
+  const rest = removeLeaf(tab.root, paneId)!
+  const moved: Tab = { id: uid('tab'), root: leaf, activePaneId: paneId }
+  const kept: Tab = { ...tab, root: rest, activePaneId: tab.activePaneId === paneId ? leavesOf(rest)[0].paneId : tab.activePaneId }
+  state = { ...state, tabs: state.tabs.flatMap(t => t.id === tab.id ? [kept, moved] : [t]), activeTabId: moved.id }
+  emit()
+  return true
+}
+
+/** Alt-Tab for panes: the one that was active before this one, in this workspace. */
+export function focusLastPane(): boolean {
+  const target = lastPaneId
+  const tab = target ? state.tabs.find(t => findLeaf(t.root, target)) : undefined
+  if (!target || !tab) return false
+  state = { ...replaceTab(state, tab.id, { ...tab, activePaneId: target }), activeTabId: tab.id }
+  emit()
+  return true
 }
 
 /** C-w w — cycle to the next leaf in reading order. */

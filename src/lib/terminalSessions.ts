@@ -16,7 +16,7 @@ import { noteCommandEnd, noteTerminalOutput } from '../state/charmSignals'
 import { CommandTracker, formatDuration, isFailure, parseOsc133 } from './osc133'
 import { openExternal } from './openExternal'
 import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
-import { findFilePaths, isOpenableWebUrl, mediaKind } from './terminalLinks'
+import { findFilePaths, findLineTokens, isOpenableWebUrl, mediaKind, type LineToken } from './terminalLinks'
 import { openInEditor } from './openInEditor'
 import { peekTerminalPath } from '../state/mediaPeek'
 import { macTerminalKeyAction } from './terminalKeys'
@@ -263,6 +263,12 @@ export class SgrColorNormalizer {
   }
 }
 
+/** Something on screen that quick select can pick, with where it is drawn. */
+export interface ScreenToken extends LineToken { left: number; top: number; width: number; height: number }
+
+/** Prompts kept for "previous prompt"; older ones are let go with their markers. */
+const MAX_PROMPT_MARKS = 200
+
 export interface FindColors { match: string; matchBorder: string; active: string; activeBorder: string }
 
 export class TerminalSession {
@@ -327,6 +333,10 @@ export class TerminalSession {
   private replaying = false
   private unacknowledged = 0
   private ackTimer: ReturnType<typeof setTimeout> | null = null
+  private lastTypedAt = -Infinity
+  // Where prompts start, and the last command's output, from OSC 133 marks.
+  private promptMarks: IMarker[] = []
+  private lastCommand: { start: IMarker | null; end: IMarker | null; line: string } = { start: null, end: null, line: '' }
   /** Hash of the last saved screen: a 140 KB copy per pane only to detect redraws was the largest per-pane string. */
   private lastCheckpoint = ''
 
@@ -372,7 +382,7 @@ export class TerminalSession {
         const buffer = this.terminal.buffer.active
         if (buffer.type === 'alternate' || buffer.viewportY >= buffer.baseY) this.followLiveOutput()
       }
-      if (!isTerminalReport(data)) this.quiet.noteUserInput(performance.now())
+      if (!isTerminalReport(data)) { this.lastTypedAt = performance.now(); this.quiet.noteUserInput(this.lastTypedAt) }
       this.journalInput(data, cwd)
       this.send(data)
     })
@@ -517,12 +527,18 @@ export class TerminalSession {
     const commands = new CommandTracker()
     const marks = this.terminal.parser.registerOscHandler(133, data => {
       const mark = parseOsc133(data)
-      if (!mark || this.replaying) return mark !== null
-      const end = commands.feed(mark, performance.now())
+      if (!mark) return false
+      this.noteCommandMark(mark.kind)
+      if (this.replaying) return true
+      const now = performance.now()
+      const end = commands.feed(mark, now)
       if (!end) return true
-      noteCommandEnd(this.paneId, end.exitCode, end.durationMs)
-      if (end.durationMs >= LONG_COMMAND_MS) {
-        notifyPane(this.paneId, 'command', isFailure(end) ? `Command failed after ${formatDuration(end.durationMs)} (exit ${end.exitCode})` : `Command finished after ${formatDuration(end.durationMs)}`)
+      const failed = isFailure(end, this.lastCommand.line)
+      noteCommandEnd(this.paneId, isFailure(end) && !failed ? 0 : end.exitCode, end.durationMs)
+      // Quitting an editor, a pager or ssh ends a "long command" too. Whoever
+      // typed in the last half minute is here and needs no bell.
+      if (end.durationMs >= LONG_COMMAND_MS && now - this.lastTypedAt >= LONG_COMMAND_MS) {
+        notifyPane(this.paneId, 'command', failed ? `Command failed after ${formatDuration(end.durationMs)} (exit ${end.exitCode})` : `Command finished after ${formatDuration(end.durationMs)}`)
       }
       return true
     })
@@ -1160,6 +1176,83 @@ export class TerminalSession {
     this.searchAddon?.clearDecorations()
     this.terminal.clearSelection()
   }
+  /** Remember where a prompt, a command's output and its end are, so they can be reached and copied. */
+  private noteCommandMark(kind: 'prompt' | 'input' | 'start' | 'end') {
+    if (this.terminal.buffer.active.type !== 'normal' || kind === 'input') return
+    if (kind === 'prompt') {
+      const marker = this.terminal.registerMarker(0)
+      if (!marker) return
+      this.promptMarks = this.promptMarks.filter(mark => !mark.isDisposed)
+      // Redrawing a prompt (a resize, a vi-mode change) marks the same line again.
+      if (this.promptMarks[this.promptMarks.length - 1]?.line === marker.line) { marker.dispose(); return }
+      this.promptMarks.push(marker)
+      if (this.promptMarks.length > MAX_PROMPT_MARKS) this.promptMarks.shift()?.dispose()
+    } else if (kind === 'start') {
+      this.lastCommand.start?.dispose()
+      this.lastCommand.end?.dispose()
+      const start = this.terminal.registerMarker(0) ?? null
+      const above = start ? this.terminal.buffer.active.getLine(start.line - 1)?.translateToString(true) ?? '' : ''
+      this.lastCommand = { start, end: null, line: above }
+    } else if (this.lastCommand.start && !this.lastCommand.end) {
+      this.lastCommand.end = this.terminal.registerMarker(0) ?? null
+    }
+  }
+  /** What the last command printed, or what the running one has printed so far. Null without prompt marks. */
+  lastCommandOutput(): string | null {
+    const { start, end } = this.lastCommand
+    if (!start || start.isDisposed || start.line < 0) return null
+    const buffer = this.terminal.buffer.normal
+    const to = end && !end.isDisposed ? end.line : buffer.baseY + buffer.cursorY + 1
+    let text = ''
+    for (let row = start.line; row < to; row++) {
+      const line = buffer.getLine(row)
+      if (!line) continue
+      // A long line the terminal wrapped is still one line.
+      text += (row > start.line && !line.isWrapped ? '\n' : '') + line.translateToString(!buffer.getLine(row + 1)?.isWrapped)
+    }
+    return text.replace(/\s+$/, '')
+  }
+  /** Scroll to the prompt above or below what is shown. False when there is none. */
+  jumpToPrompt(direction: 'previous' | 'next'): boolean {
+    const buffer = this.terminal.buffer.active
+    if (buffer.type !== 'normal') return false
+    const lines = this.promptMarks.filter(mark => !mark.isDisposed && mark.line >= 0).map(mark => mark.line)
+    const target = direction === 'previous' ? lines.filter(line => line < buffer.viewportY).pop() : lines.find(line => line > buffer.viewportY)
+    if (target === undefined) return false
+    if (target >= buffer.baseY) { this.returnToLiveOutput(); return true }
+    this.userScrollUntil = performance.now() + 400
+    this.terminal.scrollToLine(target)
+    this.captureViewport()
+    return true
+  }
+  /** The visible rows as text. */
+  visibleText(): string {
+    const buffer = this.terminal.buffer.active
+    const lines: string[] = []
+    for (let row = 0; row < this.terminal.rows; row++) lines.push(buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? '')
+    return lines.join('\n').replace(/\s+$/, '')
+  }
+  /** Paths, links and commits on screen with their position in the window, top to bottom. The same text is listed once, at its lowest place. */
+  screenTokens(ticketPrefix?: string): ScreenToken[] {
+    const screen = this.element.querySelector('.xterm-screen')?.getBoundingClientRect()
+    if (!screen || screen.width === 0) return []
+    const cellWidth = screen.width / this.terminal.cols
+    const cellHeight = screen.height / this.terminal.rows
+    const byText = new Map<string, ScreenToken>()
+    const buffer = this.terminal.buffer.active
+    for (let row = 0; row < this.terminal.rows; row++) {
+      const line = buffer.getLine(buffer.viewportY + row)?.translateToString(true)
+      if (!line) continue
+      for (const token of findLineTokens(line, ticketPrefix)) {
+        byText.delete(token.text)
+        byText.set(token.text, { ...token, left: screen.left + token.start * cellWidth, top: screen.top + row * cellHeight, width: (token.end - token.start) * cellWidth, height: cellHeight })
+      }
+    }
+    return [...byText.values()]
+  }
+  /** Clear the screen and its history, keeping the line being typed. */
+  clear() { this.terminal.clear(); this.followLiveOutput() }
+  selectAll() { this.terminal.selectAll() }
   /** Every line of the active buffer, scrollback included, as plain text. */
   bufferLines(): string[] {
     const buffer = this.terminal.buffer.active

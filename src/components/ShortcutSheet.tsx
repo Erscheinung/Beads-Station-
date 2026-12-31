@@ -3,7 +3,8 @@
 // top bar; Escape, a click outside or the same shortcut closes it.
 
 import { useEffect, useLayoutEffect, useState } from 'react'
-import { COMMANDS, LEADER_SHORTCUTS, shortcutLabel, useCommandBindings } from '../state/commands'
+import { COMMANDS, shortcutLabel, useCommandBindings } from '../state/commands'
+import { leaderChords } from '../state/leaderTree'
 
 interface Group { title: string; match: (id: string) => boolean }
 
@@ -67,7 +68,7 @@ export function ShortcutSheet() {
         ))}
         <section>
           <h4>Leader (Space, or Cmd/Ctrl+P from any input)</h4>
-          {LEADER_SHORTCUTS.terminal.map(row => <div className="bs-shortcuts__row" key={row.key}><kbd>Space {row.key}</kbd><span>{row.label}</span></div>)}
+          {leaderChords().map(row => <div className="bs-shortcuts__row" key={row.chord}><kbd>{row.chord}</kbd><span>{row.label}</span></div>)}
         </section>
       </div>
     </div>

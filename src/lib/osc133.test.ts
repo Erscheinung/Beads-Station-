@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CommandTracker, formatDuration, isFailure, parseOsc133 } from './osc133'
+import { answersWithExitOne, CommandTracker, formatDuration, isFailure, parseOsc133 } from './osc133'
 
 describe('OSC 133 marks', () => {
   it('parses prompt, start and end marks with an exit code', () => {
@@ -33,5 +33,16 @@ describe('OSC 133 marks', () => {
     expect(formatDuration(45_000)).toBe('45s')
     expect(formatDuration(72_000)).toBe('1m 12s')
     expect(formatDuration(3_660_000)).toBe('1h 1m')
+  })
+})
+
+describe('exit status 1 as an answer', () => {
+  it.each(['~/code main > grep -r foo src', 'git diff --quiet', 'cat a | rg needle', 'diff a b', 'test -f x', 'git grep foo'])('%s is not a failure', line => {
+    expect(answersWithExitOne(line)).toBe(true)
+    expect(isFailure({ exitCode: 1, durationMs: 10 }, line)).toBe(false)
+    expect(isFailure({ exitCode: 2, durationMs: 10 }, line)).toBe(true)
+  })
+  it.each(['npm test', 'cargo test', 'grep x y && npm run build', 'node diff.js', 'git push'])('%s failing is a failure', line => {
+    expect(isFailure({ exitCode: 1, durationMs: 10 }, line)).toBe(true)
   })
 })

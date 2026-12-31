@@ -19,7 +19,9 @@ import { toggleNotificationPanel } from '../state/notificationPanel'
 import { openPromptJournal, saveHandoffNow } from '../lib/handoffRunner'
 import { stepTerminalFontSize } from '../state/terminalAppearance'
 import { toggleFocusedTranscript } from '../state/paneTranscript'
-import { spawnBrowser, newTab, unsplitToTabs, toggleZoom, resizePane, cycleTab, switchTab, moveActiveTab, typeIntoActiveShell, joinTabs, restoreSplit } from '../state/termPanes'
+import { spawnBrowser, newTab, unsplitToTabs, toggleZoom, resizePane, cycleTab, switchTab, moveActiveTab, typeIntoActiveShell, joinTabs, restoreSplit, focusLastPane, equalizeSplits, rotateSplit, movePaneToNewTab, activeTerminalPaneId } from '../state/termPanes'
+import { startPaneHints, startQuickSelect } from '../state/keyModes'
+import { runPaneAction } from '../lib/paneActions'
 import { startLauncher } from './TopBar'
 import { openDesignerView, type DesignerView } from '../state/designerNav'
 import { useTermPanes, leavesOf } from '../state/termPanes'
@@ -244,7 +246,7 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
       case 'designer': onSwitchToDesigner(); break
       case 'terminal': setSkin('terminal'); break
       case 'toggleSkin': toggleSkin(); break
-      case 'designer.requests': case 'designer.session': case 'designer.history': case 'designer.shelf':
+      case 'designer.desk': case 'designer.requests': case 'designer.session': case 'designer.history': case 'designer.shelf':
       case 'designer.graph': case 'designer.agents': case 'designer.timeline':
         openDesignerView(id.slice('designer.'.length) as DesignerView); break
       case 'shortcuts': window.dispatchEvent(new Event('shortcuts:open')); break
@@ -275,6 +277,13 @@ export function CommandPalette({ repoPath }: { repoPath: string }) {
       case 'resizeRight': setSkin('terminal'); setFocused('terminal'); resizePane('right'); break
       case 'resizeUp': setSkin('terminal'); setFocused('terminal'); resizePane('up'); break
       case 'resizeDown': setSkin('terminal'); setFocused('terminal'); resizePane('down'); break
+      case 'paneHints': setSkin('terminal'); setFocused('terminal'); startPaneHints(); break
+      case 'quickSelect': setSkin('terminal'); setFocused('terminal'); startQuickSelect(); break
+      case 'lastPane': setSkin('terminal'); setFocused('terminal'); focusLastPane(); typeIntoActiveShell(); break
+      case 'equalizeSplits': setSkin('terminal'); equalizeSplits(); break
+      case 'rotateSplit': setSkin('terminal'); rotateSplit(); break
+      case 'paneToTab': setSkin('terminal'); movePaneToNewTab(activeTerminalPaneId()); break
+      case 'promptPrevious': case 'promptNext': case 'copyLastOutput': void runPaneAction(id); break
       case 'terminalFontLarger': stepTerminalFontSize(1); break
       case 'terminalFontSmaller': stepTerminalFontSize(-1); break
       case 'terminalFontReset': stepTerminalFontSize(null); break

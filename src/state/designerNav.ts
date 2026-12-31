@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react'
 import { setSkin } from './skin'
 
-export type DesignerView = 'requests' | 'session' | 'history' | 'shelf' | 'graph' | 'agents' | 'timeline' | 'qwen'
+export type DesignerView = 'desk' | 'requests' | 'session' | 'history' | 'shelf' | 'graph' | 'agents' | 'timeline' | 'qwen'
 export type DesignerViewGroup = 'work' | 'review' | 'memory'
 
 export interface DesignerViewInfo {
@@ -17,6 +17,7 @@ export interface DesignerViewInfo {
 }
 
 export const DESIGNER_VIEWS: readonly DesignerViewInfo[] = [
+  { id: 'desk', label: 'Desk', group: 'work', purpose: 'What happened here, what needs you, and where to pick up. Works without tickets.' },
   { id: 'requests', label: 'Requests', group: 'work', purpose: 'Your tickets as a board. Open one to run an agent on it and review what it made.' },
   { id: 'session', label: 'Session', group: 'work', purpose: 'Talk to Claude, Codex or Gemini on the left; the files it changes appear on the right.' },
   { id: 'qwen', label: 'Local Qwen', group: 'work', purpose: 'Embedded Local Qwen (KC AI) workspace from your loopback server.' },
@@ -36,7 +37,8 @@ export function designerViewInfo(id: DesignerView): DesignerViewInfo {
   return DESIGNER_VIEWS.find(view => view.id === id) ?? DESIGNER_VIEWS[0]
 }
 
-const STORAGE_KEY = 'beads-station.designer-view'
+// Renamed in 0.3.0 so that everyone lands on the Desk once.
+const STORAGE_KEY = 'beads-station.designer-view.v2'
 
 function load(): DesignerView {
   try {
@@ -44,7 +46,7 @@ function load(): DesignerView {
     // Never restore the Local Qwen tab: it loads a page, and nothing may load on launch without a click.
     if (saved !== 'qwen' && DESIGNER_VIEWS.some(view => view.id === saved)) return saved as DesignerView
   } catch { /* optional storage */ }
-  return 'requests'
+  return 'desk'
 }
 
 let current: DesignerView = load()

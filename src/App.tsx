@@ -10,6 +10,8 @@ import { Statusline } from './components/Statusline'
 import { CharmHost } from './charm/CharmHost'
 import { WorkspacePicker } from './components/WorkspacePicker'
 import { WhichKey } from './components/WhichKey'
+import { KeyModes } from './components/KeyModes'
+import { installPaneActions } from './lib/paneActions'
 import { DebugOverlay } from './components/DebugOverlay'
 import { MorningConfirm } from './components/MorningConfirm'
 import { CommandPalette } from './components/CommandPalette'
@@ -68,6 +70,7 @@ const DesignerShell = lazy(() => import('./components/designer/DesignerShell').t
 
 export default function App() {
   useVimNav()
+  useEffect(installPaneActions, [])
   const vim = useVim()
   const skin = useSkin()
   const { projects, activeId, setActive, closeProject } = useProjects()
@@ -534,7 +537,7 @@ export default function App() {
   }
 
   if (skin === 'designer') {
-    return <BdLiveProvider><Suspense fallback={null}><DesignerShell /></Suspense><CommandPalette repoPath={active.path} /><IssueDetail repoPath={active.path} /><DestructiveActionGuard /><MediaPeek />{pickerOpen && <WorkspacePicker onClose={closePicker} />}<CharmHost /></BdLiveProvider>
+    return <BdLiveProvider><Suspense fallback={null}><DesignerShell /></Suspense><CommandPalette repoPath={active.path} /><IssueDetail repoPath={active.path} /><DestructiveActionGuard /><MediaPeek />{pickerOpen && <WorkspacePicker onClose={closePicker} />}<WhichKey /><KeyModes /><CharmHost /></BdLiveProvider>
   }
 
   const activeTerminalHeight = terminalCollapsed ? 24 : terminalHeight
@@ -721,7 +724,7 @@ export default function App() {
         <div style={{ flex: 1, minWidth: 0, overflowX: 'clip', overflowY: 'visible' }}><Statusline repoPath={active.path} projectPath={active.path} /></div>
         <HeadlessWatcherDock />
       </div>
-      <WhichKey />
+      <WhichKey /><KeyModes />
       <LocalQwenDock repoPath={active.path} />
       <IssueDetail repoPath={active.path} />
       <CommandPalette repoPath={active.path} />

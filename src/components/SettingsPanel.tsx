@@ -7,7 +7,8 @@ import { createPortal } from 'react-dom'
 import { closeSettings, consumeSettingsSection, useSettingsOpen } from '../state/settings'
 import { ensureSystemNotificationPermission } from '../lib/systemNotifications'
 import { setAgentHooksInstalled, useAgentHooks } from '../state/agentHooks'
-import { COMMANDS, eventBinding, LEADER_SHORTCUTS, resetBindings, setBinding, shortcutLabel, useCommandBindings } from '../state/commands'
+import { leaderChords } from '../state/leaderTree'
+import { COMMANDS, eventBinding, resetBindings, setBinding, shortcutLabel, useCommandBindings } from '../state/commands'
 import { BUNDLED_THEMES, setThemePalette, applyCatalogueTheme, defaultThemeFor, useCustomThemes, useViewThemes, useMatchSystem, setMatchSystem, useThemeToggleMode, setThemeToggleMode, type ThemeToggleMode } from '../state/theme'
 import { paletteAppearance } from '../lib/themeImport'
 import { resetUiPreferences, setBeadsView, useUiPreferences, type BeadsView } from '../state/uiPreferences'
@@ -439,13 +440,13 @@ export function SettingsPanel() {
           {visibleCommands.length === 0 && !'leader'.includes(search.toLowerCase()) && <p role="status">No matching shortcuts</p>}
           {(!search || 'leader'.includes(search.toLowerCase())) && <div className="bs-settings__leaders">
             <h4>Leader chords</h4>
-            <p className="bs-settings__note">Space arms the leader in normal mode. Cmd/Ctrl+P arms it from any input. The second key depends on the focused surface.</p>
-            {(['global', 'terminal'] as const).map(context => <section key={context} aria-label={`${context} leader chords`}>
-              <strong>{context === 'global' ? 'Board, sidebar or chat' : 'Terminal pane'}</strong>
-              {LEADER_SHORTCUTS[context].map(h => <div className="bs-settings__leader-row" key={`${context}-${h.key}`}><kbd>&lt;leader&gt; {h.key}</kbd><span>{h.label}</span></div>)}
+            <p className="bs-settings__note">Press Cmd/Ctrl+P anywhere, or Space outside a terminal and text fields, then these keys. The menu along the bottom shows them as you go.</p>
+            {[...new Set(leaderChords().map(row => row.section))].map(title => <section key={title} aria-label={`${title} leader chords`}>
+              <strong>{title}</strong>
+              {leaderChords().filter(row => row.section === title).map(row => <div className="bs-settings__leader-row" key={row.chord}><kbd>{row.chord}</kbd><span>{row.label}</span></div>)}
             </section>)}
           </div>}
-          <p className="bs-settings__note">Escape belongs to your editor. Fullscreen terminal focus defaults to Cmd/Ctrl+Shift+Enter and can be rebound above. Existing leader sequences are unchanged.</p>
+          <p className="bs-settings__note">Escape belongs to your editor. Fullscreen terminal focus defaults to Cmd/Ctrl+Shift+Enter and can be rebound above.</p>
           <button onClick={() => { resetBindings(); setError('') }}>Restore default shortcuts</button>
         </>}
         {section === 'Sessions' && <>
