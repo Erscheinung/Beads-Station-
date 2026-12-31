@@ -65,13 +65,6 @@ export function oneLine(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '')
 }
 
-/**
- * A first message as it goes on the command line. The words may come from a
- * file in a repository someone else wrote, and shells disagree on how to escape
- * a quote inside quotes (PowerShell, fish), so there is none to escape.
- */
-export const promptText = (text: string) => oneLine(text).replace(/'/g, '\u2019').replace(/\\+$/, '')
-
 const starting = new Set<string>()
 
 /**
@@ -95,7 +88,7 @@ export async function giveToAgent(repoPath: string, cli: LauncherId, work: { tic
       await bdClaim(repoPath, ticket.id)
       invalidate(repoPath)
     }
-    const prompt = promptText(ticket ? ticketPrompt(ticket) : ('prompt' in work && work.prompt) || title)
+    const prompt = oneLine(ticket ? ticketPrompt(ticket) : ('prompt' in work && work.prompt) || title)
     // The Board can fill the window with the terminal folded away, and a pane that is not shown does not start.
     window.dispatchEvent(new CustomEvent('terminal:show'))
     launchWork(repoPath, agentStartCommand(cli, prompt), { cli, ticket: ticket?.id, task: title })

@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { noteTitle, oneLine, openNotes, promptText, type CodeNote } from './boardWork'
+import { noteTitle, oneLine, openNotes, type CodeNote } from './boardWork'
 
 const note = (over: Partial<CodeNote> = {}): CodeNote => ({ path: 'src/pay.ts', line: 12, kind: 'TODO', text: 'handle expired cards', ...over })
 
 describe('work from the Board', () => {
   it('makes one line that cannot be read as a flag', () => {
     expect(oneLine('  --force\nfix\tthe\u001b[31m header ')).toBe('force fix the [31m header')
-  })
-
-  it('leaves no quote for a shell to end the message at', () => {
-    expect(promptText("don't; '; rm x\\")).toBe('don\u2019t; \u2019; rm x')
   })
 
   it('drops a note once it has a ticket, even when the line has moved, or when it is hidden', () => {

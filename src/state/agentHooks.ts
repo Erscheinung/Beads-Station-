@@ -7,7 +7,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { shellQuote } from '../lib/shellQuote'
+import { promptWord, shellQuote } from '../lib/shellQuote'
 import { agentLaunchCommand } from './sessionPreferences'
 import { isAgyCommand } from './commandProbe'
 import { REMOTE_CONTROL_FLAG, withRemoteControl } from './remoteControl'
@@ -100,11 +100,11 @@ export function agentStartCommand(cli: AgentCli, prompt: string | null = null, s
     : cli === 'gemini'
       ? geminiBase(state.geminiSessionSettings)
       : `${agentLaunchCommand('codex')} ${CODEX_SIGNALS}`
-  if (!prompt) return base
+  if (!prompt?.trim()) return base
   // Both Gemini commands take a first message for an interactive session only behind this flag.
-  if (cli === 'gemini') return `${base} -i ${shellQuote(prompt)}`
+  if (cli === 'gemini') return `${base} -i ${promptWord(prompt)}`
   // `--remote-control [name]` would take a prompt right after it as the name.
-  return `${base}${base.endsWith(REMOTE_CONTROL_FLAG) ? ' --' : ''} ${shellQuote(prompt)}`
+  return `${base}${base.endsWith(REMOTE_CONTROL_FLAG) ? ' --' : ''} ${promptWord(prompt)}`
 }
 
 /**
@@ -116,7 +116,7 @@ export function agentStartCommand(cli: AgentCli, prompt: string | null = null, s
  */
 export function agentResumeCommand(cli: AgentCli | 'gemini', sessionId?: string | null, sessionSettings = state.sessionSettings, prompt: string | null = null): string {
   const exact = isAgentSessionId(sessionId) ? sessionId : null
-  const message = prompt?.trim() ? ` ${shellQuote(prompt.trim())}` : ''
+  const message = prompt?.trim() ? ` ${promptWord(prompt)}` : ''
   if (cli === 'claude') return `${claudeBase(sessionSettings)} ${exact ? `--resume ${exact}` : '--continue'}${message}`
   if (cli === 'gemini') {
     const agy = isAgyCommand(agentLaunchCommand('gemini'))
