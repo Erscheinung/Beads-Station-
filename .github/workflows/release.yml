@@ -71,9 +71,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --title "Beads Station $RELEASE_TAG" --prerelease --notes "Automated multi-platform build for $RELEASE_TAG."
-          fi
+          # The written notes, when this version has them. It stays a prerelease
+          # until someone has checked the files and marks it as the latest.
+          notes="docs/releases/$RELEASE_TAG.md"
+          [ -f "$notes" ] || { notes="$RUNNER_TEMP/notes.md"; echo "Multi-platform build for $RELEASE_TAG." > "$notes"; }
+          # Three jobs may get here together: losing that race is fine.
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
+            gh release create "$RELEASE_TAG" --title "Beads Station $RELEASE_TAG" --prerelease --notes-file "$notes" ||
+            gh release view "$RELEASE_TAG" >/dev/null
           gh release upload "$RELEASE_TAG" release-out/* --clobber
 
   linux:
@@ -127,9 +132,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --title "Beads Station $RELEASE_TAG" --prerelease --notes "Automated multi-platform build for $RELEASE_TAG."
-          fi
+          # The written notes, when this version has them. It stays a prerelease
+          # until someone has checked the files and marks it as the latest.
+          notes="docs/releases/$RELEASE_TAG.md"
+          [ -f "$notes" ] || { notes="$RUNNER_TEMP/notes.md"; echo "Multi-platform build for $RELEASE_TAG." > "$notes"; }
+          # Three jobs may get here together: losing that race is fine.
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
+            gh release create "$RELEASE_TAG" --title "Beads Station $RELEASE_TAG" --prerelease --notes-file "$notes" ||
+            gh release view "$RELEASE_TAG" >/dev/null
           gh release upload "$RELEASE_TAG" release-out/* --clobber
 
   windows:
@@ -171,7 +181,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         shell: bash
         run: |
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --title "Beads Station $RELEASE_TAG" --prerelease --notes "Automated multi-platform build for $RELEASE_TAG."
-          fi
+          # The written notes, when this version has them. It stays a prerelease
+          # until someone has checked the files and marks it as the latest.
+          notes="docs/releases/$RELEASE_TAG.md"
+          [ -f "$notes" ] || { notes="$RUNNER_TEMP/notes.md"; echo "Multi-platform build for $RELEASE_TAG." > "$notes"; }
+          # Three jobs may get here together: losing that race is fine.
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
+            gh release create "$RELEASE_TAG" --title "Beads Station $RELEASE_TAG" --prerelease --notes-file "$notes" ||
+            gh release view "$RELEASE_TAG" >/dev/null
           gh release upload "$RELEASE_TAG" release-out/* --clobber
