@@ -175,6 +175,8 @@ function route(cmd: string, args: Record<string, unknown> | undefined): unknown 
     // --- Phase 9 (Code-ky4.9): command palette. bd_create returns the new
     //     issue id (string); bd_claim + daily_append already covered (claim
     //     falls through to void, daily_append has a case above). ---
+    case 'code_notes':
+      return []
     case 'bd_create':
       return 'Code-new1'
 

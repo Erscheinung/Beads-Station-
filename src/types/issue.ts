@@ -133,10 +133,11 @@ export async function bdCreate(
   repoPath: string,
   title: string,
   priority?: string,
+  label?: string,
 ): Promise<string> {
   return (await safeInvoke<string>(
     'bd_create',
-    { repoPath, title, priority: priority ?? null },
+    { repoPath, title, priority: priority ?? null, ...(label ? { label } : {}) },
     { rethrow: true },
   ))!;
 }

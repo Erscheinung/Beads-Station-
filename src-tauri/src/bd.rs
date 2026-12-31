@@ -484,16 +484,16 @@ pub async fn bd_create(
     repo_path: String,
     title: String,
     priority: Option<String>,
+    // Set where this folder's tickets carry project labels: without one a new ticket is filtered out of its own board.
+    label: Option<String>,
 ) -> Result<String, String> {
     require_nonempty("title", &title)?;
     let prio = priority.unwrap_or_else(|| "2".to_string());
-    let stdout = run_bd(
-        &repo_path,
-        &[
-            "create", &title, "-t", "task", "-p", &prio, "--json", "--actor", ACTOR,
-        ],
-    )
-    .await?;
+    let mut args = vec!["create", &title, "-t", "task", "-p", &prio, "--json", "--actor", ACTOR];
+    if let Some(label) = label.as_deref().filter(|label| !label.trim().is_empty()) {
+        args.extend(["--labels", label]);
+    }
+    let stdout = run_bd(&repo_path, &args).await?;
     // `bd create --json` emits a single issue object; pull its id.
     let v: serde_json::Value = serde_json::from_slice(&stdout)
         .map_err(|e| format!("failed to parse bd create JSON: {e}"))?;

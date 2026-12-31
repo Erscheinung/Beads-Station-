@@ -575,6 +575,19 @@ export class TerminalSession {
     this.releases.push(() => session.dispose())
   }
 
+  private writingSince = 0
+  private wroteAt = -Infinity
+  private noteWriting() {
+    const now = performance.now()
+    if (now - this.lastTypedAt < 300) return // The echo of your own typing.
+    if (now - this.wroteAt > 2000) this.writingSince = now
+    this.wroteAt = now
+  }
+  /** Output has kept coming for over a second and has not stopped: an agent at work redraws all the time, one that waits does not. */
+  isWriting(): boolean {
+    return !this.closed && performance.now() - this.wroteAt < 2500 && this.wroteAt - this.writingSince > 1000
+  }
+
   /** Track sustained output so a background pane can report when it goes quiet. */
   private noteOutput() {
     if (!this.quiet.noteOutput(performance.now())) return
@@ -936,6 +949,7 @@ export class TerminalSession {
           else this.acknowledge(ack, event.payload.id)
           this.sawOutput = true
           noteTerminalOutput(this.paneId)
+          this.noteWriting()
           this.noteOutput()
           this.flushStartupCommand()
         }

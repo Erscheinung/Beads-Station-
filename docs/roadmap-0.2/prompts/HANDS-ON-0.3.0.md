@@ -27,6 +27,10 @@ Install the release over the old version, then go down the list. About 15 minute
 
 ## Designer
 - [ ] Desk shows the newest answer, today's sessions and what needs you, in a folder with and without tickets.
+- [ ] Board in a git folder without tickets: it lists TODO notes from the code. Give one to Claude: it starts once, in a pane, on that note.
+- [ ] While it works the Board says Working; when it asks something, Needs you; Go to pane goes there.
+- [ ] Give a task to Gemini: it starts an interactive session with that task as the first message.
+- [ ] Give a ticket to an agent, then quit and reopen the app: the card still leads to that pane, and nothing restarts by itself.
 - [ ] Board: drag a card, group by epic, press `s` on a ready ticket.
 
 ## Look and play

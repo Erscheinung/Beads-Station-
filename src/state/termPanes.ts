@@ -54,6 +54,8 @@ export interface Leaf {
   theme?: string
   /** 0.2.7: the ticket this shell was opened for ("Open terminal here" on a Request). A label only. */
   ticket?: string
+  /** 0.3.0: what an agent started from the Board was asked to do, in a few words. A label only. */
+  task?: string
   /**
    * RV2 — additive agent-pane payload. Absent/undefined => legacy shell leaf.
    * Present => this leaf hosts a Claude agent session (ClaudeChat) instead of
@@ -1143,6 +1145,26 @@ export function openTicketTerminal(cwd: string, ticketId: string): string {
     state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({ ...existing, ticket: ticketId.slice(0, 64) })) })
     emit()
   }
+  return paneId
+}
+
+/**
+ * Start a command for a piece of work from the Board, in `cwd`. Beside the
+ * active pane while there is room, otherwise in a new tab, so handing over a
+ * few tickets does not cut the panes into strips. Explicit user action only.
+ */
+export function launchWork(cwd: string, command: string, label: { cli: AgentCli; ticket?: string; task?: string }): string {
+  let paneId: string
+  if (leavesOf(activeTab(state).root).length >= 2) { newTab(); paneId = activeTab(state).activePaneId }
+  else paneId = splitBeside(null, 'v', cwd)
+  const tab = activeTab(state)
+  state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({
+    ...existing, cwd, agentCli: label.cli,
+    ...(label.ticket ? { ticket: label.ticket.slice(0, 64) } : {}),
+    ...(label.task ? { task: label.task.slice(0, 160) } : {}),
+  })) })
+  startupCommands.set(paneId, command)
+  emit()
   return paneId
 }
 

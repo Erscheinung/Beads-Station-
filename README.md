@@ -64,7 +64,7 @@ You run Claude Code, Codex and Gemini in real terminals, next to Neovim, and you
 <table>
 <tr>
 <td width="50%"><img src="docs/images/releases/v0.3.0/desk.png" alt="The Desk, Seal Paper theme"><br><b>Desk.</b> The newest answer, what needs you and where to pick up.</td>
-<td width="50%"><img src="docs/images/releases/v0.3.0/board.png" alt="The board, Fired Clay theme"><br><b>Board.</b> By status, epic, priority or assignee. Cards say what they unblock and what they wait for.</td>
+<td width="50%"><img src="docs/images/releases/v0.3.0/board.png" alt="The board, Fired Clay theme"><br><b>Board.</b> Give a ticket, a task or a TODO note from your code to an agent, and see which agent needs you. It is useful before you have a single ticket.</td>
 </tr>
 </table>
 

@@ -20,6 +20,7 @@ describe('boardPreferences', () => {
       groupBy: 'epic',
       density: 'compact',
       hideDone: true,
+      agent: 'codex',
       explorerFilter: 'blocked',
       explorerSort: 'unblocks',
     })
@@ -28,6 +29,7 @@ describe('boardPreferences', () => {
       groupBy: 'epic',
       density: 'compact',
       hideDone: true,
+      agent: 'codex',
       explorerFilter: 'blocked',
       explorerSort: 'unblocks',
     })

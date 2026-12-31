@@ -127,6 +127,31 @@ for (const theme of themes) {
 }
 
 for (const theme of themes) {
+  test(`look at the first board in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await seedConfirmed(page)
+    await page.addInitScript(theme => {
+      localStorage.setItem('beads-station.themePaletteId', theme)
+      const note = (path: string, line: number, kind: string, text: string) => ({ path, line, kind, text })
+      ;(window as any).__bsMockOverride = { bd_snapshot: { ready: [], all: [], no_db: true }, code_notes: [
+        note('src/receipt.ts', 41, 'FIXME', 'totals round twice when a discount is applied'), note('src/checkout.ts', 84, 'TODO', 'tell the customer when a saved card has expired'),
+        note('src/photos.ts', 12, 'TODO', 'compress uploads before they are stored'), note('src/mail.ts', 7, 'TODO', 'send the welcome email in their language') ] }
+    }, theme)
+    await page.goto('/')
+    await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+    await page.getByLabel('Beads view', { exact: true }).selectOption('board')
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${out}/${theme}-board-first.png` })
+    await page.getByRole('button', { name: 'Give to Claude' }).nth(1).click()
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `${out}/${theme}-board-first-running.png` })
+    await page.setViewportSize({ width: 760, height: 900 })
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${out}/${theme}-board-first-narrow.png` })
+  })
+}
+
+for (const theme of themes) {
   test(`look at the board in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await seedConfirmed(page)
@@ -142,7 +167,7 @@ for (const theme of themes) {
         issue('Shop-1.1', 'Address form remembers the last country', 'closed', 2, { closed_at: ago(5), dependencies: [child('Shop-1.1', 'Shop-1')] }),
         issue('Shop-1.2', 'Card details stay on one line', 'in_progress', 1, { assignee: 'sam', updated_at: ago(1), dependencies: [child('Shop-1.2', 'Shop-1')] }),
         issue('Shop-1.3', 'Show delivery dates before payment', 'open', 1, { dependencies: [child('Shop-1.3', 'Shop-1'), blocks('Shop-1.3', 'Shop-1.2')] }),
-        issue('Shop-1.4', 'Pay with a saved card', 'open', 0, { issue_type: 'feature', dependencies: [child('Shop-1.4', 'Shop-1')] }),
+        issue('Shop-1.4', 'Pay with a saved card', 'open', 0, { issue_type: 'feature', description: 'Returning customers type their card again on every order.\n\n- Offer the **last card used** first\n- Say so when it has expired\n- Keep “Use another card” one click away', dependencies: [child('Shop-1.4', 'Shop-1')] }),
         issue('Shop-1.5', 'Order summary collapses on phones', 'open', 2, { dependencies: [child('Shop-1.5', 'Shop-1'), blocks('Shop-1.5', 'Shop-1.4')] }),
         issue('Shop-2.1', 'Welcome checklist', 'in_progress', 2, { assignee: 'sam', updated_at: ago(200), dependencies: [child('Shop-2.1', 'Shop-2')] }),
         issue('Shop-2.2', 'Import contacts from a file', 'open', 3, { dependencies: [child('Shop-2.2', 'Shop-2')] }),
@@ -164,6 +189,13 @@ for (const theme of themes) {
     await page.getByRole('button', { name: 'Epic', exact: true }).click()
     await page.waitForTimeout(300)
     await page.screenshot({ path: `${out}/${theme}-board-epic.png` })
+    await page.getByRole('button', { name: 'Status', exact: true }).click()
+    await page.getByRole('button', { name: 'Give Shop-3 to Claude' }).first().click()
+    await page.getByTitle(/ullscreen/).first().click()
+    await page.waitForTimeout(300)
+    await page.locator('[data-card-id="Shop-1.4"] .bs-card-title').click()
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: `${out}/${theme}-board-reading.png` })
   })
 }
 

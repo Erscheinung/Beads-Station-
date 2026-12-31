@@ -19,7 +19,10 @@ import {
 import { Card } from './Card'
 import { Column } from './Column'
 import { useBdSnapshot, invalidate } from '../lib/bdCache'
-import { InitializeBeadsAction } from './InitializeBeadsAction'
+import { AGENT_NAME, WORK_LABEL, giveToAgent, useRunningAgents } from '../lib/boardWork'
+import { showPane } from '../state/paneNotifications'
+import { BoardWork } from './board/BoardWork'
+import { BoardReader } from './board/BoardReader'
 import { setFocused } from '../state/vim'
 import {
   cycleBoardGroupBy,
@@ -43,7 +46,7 @@ import {
   unblockedIssues,
   type BoardColumnId,
 } from './board/boardLogic'
-import { PriorityBadge } from './board/IssueBadges'
+import { PriorityBadge, statusLabelText } from './board/IssueBadges'
 import './board/board.css'
 
 interface BoardProps {
@@ -110,6 +113,10 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
   const [movedCardId, setMovedCardId] = useState<string | null>(null)
   const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
+  // The ticket panel, on the side away from the card so it never covers it.
+  const [readerSide, setReaderSide] = useState<'left' | 'right' | null>(null)
+  const running = useRunningAgents()
+  const paneByTicket = useMemo(() => new Map(running.filter(item => item.ticket).map(item => [item.ticket!, item])), [running])
 
   const dragGenRef = useRef(0)
   const filterInputRef = useRef<HTMLInputElement>(null)
@@ -340,6 +347,30 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
     [moveIssueToColumn],
   )
 
+  const goToPane = useCallback((paneId: string) => {
+    window.dispatchEvent(new CustomEvent('terminal:show'))
+    showPane(paneId)
+  }, [])
+
+  const handleGive = useCallback((issue: Issue) => {
+    giveToAgent(repoPath, prefs.agent, { ticket: issue })
+      .then(started => { if (started) pushToast(`${AGENT_NAME[prefs.agent]} started on ${issue.id}.`) })
+      .catch(reason => pushToast(`Not started: ${reason}`, 'error'))
+  }, [prefs.agent, pushToast, repoPath])
+
+  const sideFor = (id: string): 'left' | 'right' => {
+    const card = cardElsRef.current.get(id)?.getBoundingClientRect()
+    return card && card.left + card.width / 2 > window.innerWidth / 2 ? 'left' : 'right'
+  }
+  const readCard = useCallback((issue: Issue) => {
+    setFocusedCardId(issue.id)
+    setReaderSide(sideFor(issue.id))
+  }, [])
+  // The panel follows the keyboard from card to card.
+  useEffect(() => {
+    if (activeCardId) setReaderSide(side => side && sideFor(activeCardId))
+  }, [activeCardId])
+
   const handleConfirmClose = useCallback(
     (issue: Issue) => {
       setConfirmCloseId(null)
@@ -348,12 +379,18 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
     [moveIssueToColumn],
   )
 
+  // Where this folder's tickets carry a project label, a new one needs it too or it would not show here.
+  const projectLabel = useMemo(() => {
+    const labels = [`project=${projectId}`, ...(projectName ? [`project=${projectName}`] : [])]
+    return labels.find(label => snap.all.some(issue => issue.labels?.includes(label))) ?? null
+  }, [snap.all, projectId, projectName])
+
   const handleCreateReady = useCallback(async () => {
     const title = newTitle.trim()
     if (!title || creating) return
     setCreating(true)
     try {
-      await bdCreate(repoPath, title)
+      await bdCreate(repoPath, title, undefined, projectLabel ?? undefined)
       setNewTitle('')
       setAddingReady(false)
       invalidate(repoPath)
@@ -362,7 +399,7 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
     } finally {
       setCreating(false)
     }
-  }, [creating, newTitle, pushToast, repoPath])
+  }, [creating, newTitle, projectLabel, pushToast, repoPath])
 
   const moveFocusGrid = useCallback(
     (axis: 'vertical' | 'horizontal', delta: number) => {
@@ -447,6 +484,13 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
       }
     }
 
+    if (key === 'Escape' && readerSide) {
+      event.preventDefault()
+      event.stopPropagation()
+      setReaderSide(null)
+      return
+    }
+
     if (key === 'j' || key === 'ArrowDown') {
       event.preventDefault()
       event.stopPropagation()
@@ -522,6 +566,7 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
         !opts?.hideEpicChip && epicId && epicId !== issue.id
           ? (graph.byId.get(epicId)?.title ?? null)
           : null
+      const pane = paneByTicket.get(issue.id)
       const staleLabel = formatStaleness(stalenessDays(issue, nowMs))
 
       return (
@@ -541,7 +586,12 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
           confirmingClose={confirmCloseId === issue.id}
           tabIndex={activeCardId === issue.id ? 0 : -1}
           onFocusCard={setFocusedCardId}
-          onStart={handleStartIssue}
+          onRead={readCard}
+          agentName={AGENT_NAME[prefs.agent]}
+          onGive={(kind === 'ready' || kind === 'in_progress') && !pane ? handleGive : undefined}
+          paneState={pane && issue.status !== 'closed' ? pane.state : null}
+          paneLabel={pane ? WORK_LABEL[pane.state] : undefined}
+          onGoToPane={pane ? () => goToPane(pane.paneId) : undefined}
           onRequestClose={item => setConfirmCloseId(item.id)}
           onConfirmClose={handleConfirmClose}
           onCancelClose={() => setConfirmCloseId(null)}
@@ -557,7 +607,11 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
       handleConfirmClose,
       handleJumpToIssue,
       handleOpenIssue,
-      handleStartIssue,
+      handleGive,
+      goToPane,
+      paneByTicket,
+      prefs.agent,
+      readCard,
       highlightedCardId,
       movedCardId,
       nowMs,
@@ -615,15 +669,18 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
   const loaded = snap.loaded
   const noBeadsDb = loaded && snap.noDb && !error
   const totalCount = localSnap.all.length
+  // Kept while loading or after an error, so the Board does not jump.
+  const hasTickets = totalCount > 0 || !loaded || Boolean(error)
+  const reading = activeCardId ? graph.byId.get(activeCardId) ?? null : null
   const headerStatus = !loaded
     ? 'loading…'
     : error
       ? 'error'
       : noBeadsDb
-        ? 'no beads db · 0 issues'
+        ? 'no list yet'
         : query.trim()
-          ? `${filteredIssues.length} of ${totalCount} issues`
-          : `${totalCount} issues`
+          ? `${filteredIssues.length} of ${totalCount} tickets`
+          : `${totalCount} ${totalCount === 1 ? 'ticket' : 'tickets'}`
 
   const gridModifier =
     prefs.groupBy === 'status'
@@ -644,14 +701,16 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
       {/* Header */}
       <div className="bs-board-header">
         <div className="bs-board-title-group">
-          <span className="bs-board-title-name">BOARD · {projectName ?? projectId}</span>
+          <span className="bs-board-title-name">{projectName ?? projectId} · Board</span>
           <span className="bs-board-status">· {headerStatus}</span>
         </div>
         {error && <span className="bs-board-error">{error}</span>}
       </div>
 
-      {/* Toolbar */}
-      <div className="bs-board-toolbar" role="toolbar" aria-label="Board controls">
+      <BoardWork repoPath={repoPath} folderName={projectName ?? projectId} issues={localSnap.all} loaded={loaded} noTickets={noBeadsDb} projectLabel={projectLabel} running={running} toast={pushToast} />
+
+      {/* Toolbar: nothing to sort or search until there is a ticket. */}
+      {hasTickets && <div className="bs-board-toolbar" role="toolbar" aria-label="Board controls">
         <div className="bs-board-search">
           <span className="codicon codicon-search bs-board-search-icon" aria-hidden="true" />
           <input
@@ -724,9 +783,9 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
             Hide done
           </button>
         </div>
-      </div>
+      </div>}
 
-      {/* Next Up strip — hidden when nothing is ready */}
+      {/* Next Up strip — hidden when nothing is ready, or when the Ready column is short enough to be the same list */}
       {nextUp.length > 0 && (
         <section className="bs-next-up" aria-label="Next up">
           <div className="bs-next-up-head">
@@ -753,10 +812,10 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
                   <button
                     type="button"
                     className="bs-next-up-start"
-                    aria-label={`Start ${entry.issue.id}`}
-                    onClick={() => handleStartIssue(entry.issue)}
+                    aria-label={`Give ${entry.issue.id} to ${AGENT_NAME[prefs.agent]}`}
+                    onClick={() => handleGive(entry.issue)}
                   >
-                    Start
+                    Give to {AGENT_NAME[prefs.agent]}
                   </button>
                 </div>
               </div>
@@ -772,9 +831,7 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
         onDragEnd={handleDragEnd}
         onDragCancel={() => setActiveIssue(null)}
       >
-        {noBeadsDb && <InitializeBeadsAction repoPath={repoPath} />}
-
-        {prefs.groupBy === 'epic' ? (
+        {!hasTickets ? null : prefs.groupBy === 'epic' ? (
           <div className="bs-swimlanes" aria-label="Epic swimlanes">
             {epicSwimlanes.length === 0 ? (
               <div className="bs-column-empty">No matching tickets.</div>
@@ -897,10 +954,16 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
         </DragOverlay>
       </DndContext>
 
+      {reading && readerSide && <BoardReader issue={reading} side={readerSide} status={statusLabelText(reading.status, classifyBoardItem(reading, graph))}
+        waitingFor={graph.openBlockersById.get(reading.id) ?? []} unblocks={unblockedIssues(reading, graph)} agent={prefs.agent}
+        pane={paneByTicket.get(reading.id) ?? null} canGive={['ready', 'in_progress'].includes(classifyBoardItem(reading, graph))}
+        onGive={() => handleGive(reading)} onGoTo={() => goToPane(paneByTicket.get(reading.id)!.paneId)} onOpen={() => handleOpenIssue(reading)}
+        onJump={handleJumpToIssue} onClose={() => setReaderSide(null)} />}
+
       {/* One-line key hint */}
-      <div className="bs-board-keyhint" aria-label="Board keyboard shortcuts">
-        <kbd>h/j/k/l</kbd> move · <kbd>Enter</kbd> open · <kbd>s</kbd> start · <kbd>x</kbd> done · <kbd>1-4</kbd> column · <kbd>/</kbd> filter · <kbd>g</kbd> group
-      </div>
+      {hasTickets && <div className="bs-board-keyhint" aria-label="Board keyboard shortcuts">
+        <kbd>h/j/k/l</kbd> move · <kbd>Enter</kbd> open · <kbd>s</kbd> mark started · <kbd>x</kbd> done · <kbd>1-4</kbd> column · <kbd>/</kbd> filter · <kbd>g</kbd> group
+      </div>}
 
       {toasts.length > 0 && (
         <div className="bs-board-toasts" role="status" aria-live="polite">

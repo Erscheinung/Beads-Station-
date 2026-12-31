@@ -20,7 +20,14 @@ export interface CardProps {
   confirmingClose?: boolean
   tabIndex?: number
   onFocusCard?: (id: string) => void
-  onStart?: (issue: Issue) => void
+  /** One click: show the ticket beside the board. */
+  onRead?: (issue: Issue) => void
+  /** Hand the ticket to an agent. Absent when it is blocked or already has a pane. */
+  onGive?: (issue: Issue) => void
+  agentName?: string
+  paneState?: string | null
+  paneLabel?: string
+  onGoToPane?: () => void
   onRequestClose?: (issue: Issue) => void
   onConfirmClose?: (issue: Issue) => void
   onCancelClose?: () => void
@@ -56,7 +63,12 @@ export function Card({
   confirmingClose = false,
   tabIndex = 0,
   onFocusCard,
-  onStart,
+  onRead,
+  onGive,
+  agentName = 'an agent',
+  paneState = null,
+  paneLabel,
+  onGoToPane,
   onRequestClose,
   onConfirmClose,
   onCancelClose,
@@ -168,7 +180,6 @@ export function Card({
     ['--bs-card-bar' as string]: priorityColor,
   }
 
-  const canStart = issue.status !== 'in_progress' && issue.status !== 'closed'
   const canDone = issue.status !== 'closed'
   const showBlockedReason = waitingFor.length > 0
   const showNotReady = !showBlockedReason && itemKind === 'not_ready'
@@ -186,7 +197,7 @@ export function Card({
       tabIndex={tabIndex}
       aria-label={`${issue.id}: ${issue.title}`}
       onFocus={() => onFocusCard?.(issue.id)}
-      onClick={() => onFocusCard?.(issue.id)}
+      onClick={() => { onFocusCard?.(issue.id); if (!pointerDragged.current) onRead?.(issue) }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -210,6 +221,14 @@ export function Card({
           </span>
         )}
       </div>
+
+      {/* An agent has a pane for this ticket. */}
+      {paneState && onGoToPane && (
+        <button type="button" className="bs-card-pane" data-work-state={paneState} aria-label={`${paneLabel}: go to the pane for ${issue.id}`}
+          onPointerDown={stopInteractive} onDoubleClick={stopClick} onClick={event => { event.stopPropagation(); onGoToPane() }}>
+          {paneLabel} · Go to pane
+        </button>
+      )}
 
       {/* Blocked reason: "Waiting for <ticket title>" clickable to jump */}
       {showBlockedReason && (
@@ -327,13 +346,13 @@ export function Card({
           onClick={stopClick}
           onDoubleClick={stopClick}
         >
-          {canStart && onStart && (
+          {onGive && (
             <button
               type="button"
               className="bs-card-action-btn bs-card-action-btn--primary"
-              aria-label={`Start ${issue.id}`}
-              title="Start (s)"
-              onClick={() => onStart(issue)}
+              aria-label={`Give ${issue.id} to ${agentName}`}
+              title={`Give to ${agentName}`}
+              onClick={() => onGive(issue)}
             >
               <span className="codicon codicon-play" aria-hidden="true" />
             </button>

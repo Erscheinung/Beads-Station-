@@ -316,6 +316,13 @@ export default function App() {
     return () => window.removeEventListener('terminal:focus-toggle', onToggle)
   }, [terminalCollapsed, vim.focused])
 
+  // The Board starts agents in panes; a folded terminal area would leave them unstarted.
+  useEffect(() => {
+    const onShow = () => setTerminalCollapsed(false)
+    window.addEventListener('terminal:show', onShow)
+    return () => window.removeEventListener('terminal:show', onShow)
+  }, [])
+
   // C-w +/-/=/_  hotkeys dispatch terminal:resize {delta} from useVimNav.
   useEffect(() => {
     const STEP = 40

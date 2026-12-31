@@ -101,6 +101,8 @@ export function agentStartCommand(cli: AgentCli, prompt: string | null = null, s
       ? geminiBase(state.geminiSessionSettings)
       : `${agentLaunchCommand('codex')} ${CODEX_SIGNALS}`
   if (!prompt) return base
+  // Both Gemini commands take a first message for an interactive session only behind this flag.
+  if (cli === 'gemini') return `${base} -i ${shellQuote(prompt)}`
   // `--remote-control [name]` would take a prompt right after it as the name.
   return `${base}${base.endsWith(REMOTE_CONTROL_FLAG) ? ' --' : ''} ${shellQuote(prompt)}`
 }

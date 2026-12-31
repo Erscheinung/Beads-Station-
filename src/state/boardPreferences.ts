@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { LauncherId } from './sessionPreferences'
 import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 
 export type BoardGroupBy = 'status' | 'epic' | 'priority' | 'assignee'
@@ -10,6 +11,8 @@ export interface BoardPreferences {
   groupBy: BoardGroupBy
   density: BoardDensity
   hideDone: boolean
+  /** The agent the Board's "Give to" buttons start. */
+  agent: LauncherId
   explorerFilter: ExplorerFilter
   explorerSort: ExplorerSort
 }
@@ -20,6 +23,7 @@ export const DEFAULT_BOARD_PREFERENCES: Readonly<BoardPreferences> = {
   groupBy: 'status',
   density: 'comfortable',
   hideDone: false,
+  agent: 'claude',
   explorerFilter: 'all',
   explorerSort: 'priority',
 }
@@ -41,6 +45,7 @@ function parsePreferences(raw: string | null): BoardPreferences {
         ? parsed.density
         : DEFAULT_BOARD_PREFERENCES.density,
       hideDone: parsed.hideDone === true,
+      agent: parsed.agent === 'codex' || parsed.agent === 'gemini' ? parsed.agent : 'claude',
       explorerFilter: typeof parsed.explorerFilter === 'string' && VALID_EXPLORER_FILTER.has(parsed.explorerFilter)
         ? parsed.explorerFilter
         : DEFAULT_BOARD_PREFERENCES.explorerFilter,
@@ -94,6 +99,7 @@ export function setBoardPreferences(patch: Partial<BoardPreferences>): void {
     groupBy: patch.groupBy && VALID_GROUP_BY.has(patch.groupBy) ? patch.groupBy : state.groupBy,
     density: patch.density && VALID_DENSITY.has(patch.density) ? patch.density : state.density,
     hideDone: typeof patch.hideDone === 'boolean' ? patch.hideDone : state.hideDone,
+    agent: patch.agent ?? state.agent,
     explorerFilter: patch.explorerFilter && VALID_EXPLORER_FILTER.has(patch.explorerFilter)
       ? patch.explorerFilter
       : state.explorerFilter,
@@ -105,6 +111,7 @@ export function setBoardPreferences(patch: Partial<BoardPreferences>): void {
     next.groupBy === state.groupBy &&
     next.density === state.density &&
     next.hideDone === state.hideDone &&
+    next.agent === state.agent &&
     next.explorerFilter === state.explorerFilter &&
     next.explorerSort === state.explorerSort
   ) {

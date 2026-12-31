@@ -18,6 +18,7 @@ mod binresolve;
 mod browser;
 mod browser_view;
 mod claude;
+mod code_notes;
 mod codex;
 mod conductor;
 mod conductors;
@@ -202,6 +203,7 @@ pub fn run() {
             bd::bd_gate_resolve,
             bd::bd_git_branch,
             bd::bd_initialize,
+            code_notes::code_notes,
             bd::bd_list,
             bd::bd_note,
             bd::bd_prime,

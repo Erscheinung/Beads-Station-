@@ -45,7 +45,9 @@ function listFixture(): Issue[] {
   return [base({ id: 'ISSUE-1', title: 'DRAG ME' })]
 }
 
-const invokeMock = vi.fn(async (cmd: string, _args?: Record<string, unknown>) => {
+// Hoisted: the Board now reaches the terminals, which call invoke while they load.
+const invokeMock = vi.hoisted(() => vi.fn()) as ReturnType<typeof vi.fn>
+const answer = async (cmd: string, _args?: Record<string, unknown>) => {
   switch (cmd) {
     case 'bd_ready':
       return customSnapshot ? customSnapshot.ready : readyFixture()
@@ -68,7 +70,8 @@ const invokeMock = vi.fn(async (cmd: string, _args?: Record<string, unknown>) =>
     default:
       return undefined
   }
-})
+}
+invokeMock.mockImplementation(answer)
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => invokeMock(...(args as [string, Record<string, unknown>])),
