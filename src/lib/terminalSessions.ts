@@ -398,7 +398,7 @@ export class TerminalSession {
     this.releases.push(() => onScroll.dispose())
     const viewportElement = this.element.querySelector('.xterm-viewport')
     if (viewportElement) {
-      const onDomScroll = () => this.handleScroll()
+      const onDomScroll = () => { this.handleScroll(); this.undoStaleScroll() }
       viewportElement.addEventListener('scroll', onDomScroll, { passive: true })
       this.releases.push(() => viewportElement.removeEventListener('scroll', onDomScroll))
     }
@@ -771,6 +771,24 @@ export class TerminalSession {
     } finally {
       this.restoringViewport = false
     }
+    // A resize moves the bottom too. Unrecorded, the next scroll by the user
+    // would look like output and be undone.
+    this.lastBaseY = buffer.baseY
+    this.lastViewportY = buffer.viewportY
+  }
+
+  /**
+   * The browser reports a scroll late. When a program clears and reprints in
+   * two parts, the position set after the first part is reported after the
+   * second, and xterm goes back to it. Nobody scrolled, so go where the reader
+   * was. The slack keeps a rounded last row from being corrected for ever.
+   */
+  private undoStaleScroll() {
+    const buffer = this.terminal.buffer.active
+    if (this.restoringViewport || this.userIsScrolling() || buffer.type !== 'normal' || this.viewport.buffer !== 'normal') return
+    const marker = this.viewport.marker
+    const wanted = this.viewport.followOutput ? buffer.baseY : marker && !marker.isDisposed ? marker.line : -1
+    if (wanted >= 0 && Math.abs(buffer.viewportY - wanted) > FOLLOW_SLACK_ROWS) this.restoreViewport()
   }
 
   private notify() { this.listeners.forEach(listener => listener()) }

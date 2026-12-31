@@ -50,6 +50,14 @@ async function wheel(page: Page, deltaY: number, pane = 0) {
 async function readHistory(page: Page): Promise<number> {
   await output(page, 0, `${transcript(LINES)}${frame(0)}`)
   await expect.poll(() => rowsText(page)).toContain('> prompt')
+  // The pane fits itself again when its font arrives; scroll once its size has settled.
+  await page.evaluate(async () => { await document.fonts.ready })
+  let rows = -1
+  await expect.poll(async () => {
+    const before = rows
+    rows = await page.locator('[data-terminal-pane] .xterm-rows > div').count()
+    return rows === before
+  }, { intervals: [150] }).toBe(true)
   await wheel(page, -1200)
   await expect.poll(() => topLine(page)).toBeGreaterThan(0)
   await expect.poll(() => topLine(page)).toBeLessThan(LINES - 60)
