@@ -180,7 +180,7 @@ body {
 /* Phase 5 — issue tree */
 .bs-issuetype { display:inline-block; width:14px; text-align:center; font-family:"codicon"; font-size:13px; color: var(--bs-fg-faint); margin-right: 6px; }
 .bs-issuetype--epic::before    { content: "\eb44"; color: var(--bs-magenta); }
-.bs-issuetype--feature::before { content: "\ec10"; color: var(--bs-blue); }
+.bs-issuetype--feature::before { content: "\ec10"; color: var(--bs-info); }
 .bs-issuetype--task::before    { content: "\eab3"; color: var(--bs-cyan); }
 .bs-issuetype--bug::before     { content: "\eaaf"; color: var(--bs-red); }
 .bs-issuetype--chore::before   { content: "\eb6d"; color: var(--bs-fg-faint); }
@@ -190,34 +190,29 @@ body {
 .bs-status--open               { background: var(--bs-info);    border-color: color-mix(in srgb, var(--bs-info) 60%, var(--bs-bg)); }
 .bs-status--in_progress        { background: var(--bs-yellow);  border-color: color-mix(in srgb, var(--bs-yellow) 60%, var(--bs-bg)); }
 .bs-status--blocked            { background: var(--bs-red);     border-color: color-mix(in srgb, var(--bs-red) 60%, var(--bs-bg)); }
-.bs-status--closed             { background: var(--bs-fg-faint);border-color: transparent; opacity: 0.6; }
+.bs-status--closed             { background: var(--bs-fg-faint);border-color: transparent; }
 .bs-status--deferred           { background: transparent;       border-color: var(--bs-fg-faint); }
 
-.bs-tree-chevron { display:inline-block; width:12px; text-align:center; transition: transform 80ms ease; color: var(--bs-fg-faint); cursor: pointer; }
+.bs-tree-chevron { display:inline-block; width:12px; text-align:center; transition: transform 80ms ease; color: var(--bs-fg-faint); cursor: pointer; flex-shrink: 0; }
 .bs-tree-chevron--expanded { transform: rotate(90deg); }
 .bs-tree-chevron--leaf     { visibility: hidden; }
 
-.bs-tree-row { position: relative; display: flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12px; line-height: 18px; height: 28px; min-height: 28px; max-height: 28px; box-sizing: border-box; overflow: hidden; cursor: pointer; }
-.bs-tree-row--group { color: var(--bs-fg-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-.bs-tree-row--active { background: var(--bs-bg-elev); box-shadow: inset 1px 0 0 var(--bs-blue); }
+.bs-tree-row { position: relative; display: flex; align-items: center; gap: 5px; padding: 3px 8px; font-size: 12px; line-height: 18px; height: 28px; min-height: 28px; max-height: 28px; box-sizing: border-box; overflow: hidden; cursor: pointer; }
+.bs-tree-row--group { color: var(--bs-fg-muted); font-size: 11px; }
+.bs-tree-row--active { background: var(--bs-bg-elev); box-shadow: inset 2px 0 0 var(--bs-accent); }
 .bs-tree-row:hover:not(.bs-tree-row--active) { background: color-mix(in srgb, var(--bs-bg-elev) 50%, transparent); }
+.bs-tree-row:focus-visible { outline: 2px solid var(--bs-accent); outline-offset: -2px; }
 
-/* Indent guides — absolute children of each row at left=(d+0.5)*16px. Default
- * --bs-border-faint; --bs-border on rows whose ancestor at depth d is on the
- * cursor row's path (the lit-on-active-branch rule). The 1px hairline runs the
- * full row height so adjacent rows visually stitch into a continuous guide. */
+/* Indent guides — absolute children of each row, lit on the active branch. */
 .bs-tree-guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--bs-border-faint); pointer-events: none; }
 .bs-tree-guide--lit { background: var(--bs-border); }
 
-/* Tree container + leaf row spans. Mostly inherits row defaults; the id
- * fades to --bs-fg-faint and the title flexes to fill remaining width. */
 .bs-tree { padding: 4px 0; }
 .bs-tree-grouplabel { color: inherit; }
-/* Sidebar header ("BEADS · ALL (16)") — was unstyled, so it sat flush against
- * the window's left edge and clipped. Inset it to match the tree rows. */
-.bs-issuelist-header { padding: 6px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bs-fg-muted); border-bottom: 1px solid var(--bs-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bs-tree-id { color: var(--bs-fg-faint); font-size: 11px; }
+.bs-issuelist-header { padding: 6px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bs-fg-muted); border-bottom: 1px solid var(--bs-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-tree-id { color: var(--bs-fg-muted); font-size: 11px; }
 .bs-tree-title { color: var(--bs-fg); font-size: 12px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .bs-tree-chevron { transition: none; } }
 
 /* Phase 6 — claude tool surface */
 

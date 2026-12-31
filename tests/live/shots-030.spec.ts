@@ -125,3 +125,44 @@ for (const theme of themes) {
     await page.screenshot({ path: `${out}/${theme}-desk-diff.png` })
   })
 }
+
+for (const theme of themes) {
+  test(`look at the board in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await seedConfirmed(page)
+    await page.addInitScript(theme => {
+      localStorage.setItem('beads-station.themePaletteId', theme)
+      const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
+      const issue = (id: string, title: string, status: string, priority: number, extra = {}) => ({ id, title, status, priority, issue_type: 'task', created_at: ago(300), updated_at: ago(3), labels: [], dependencies: [], ...extra })
+      const child = (id: string, parent: string) => ({ issue_id: id, depends_on_id: parent, type: 'parent-child' })
+      const blocks = (id: string, on: string) => ({ issue_id: id, depends_on_id: on, type: 'blocks' })
+      const all = [
+        issue('Shop-1', 'Checkout redesign', 'open', 1, { issue_type: 'epic' }),
+        issue('Shop-2', 'Onboarding for new accounts', 'open', 2, { issue_type: 'epic' }),
+        issue('Shop-1.1', 'Address form remembers the last country', 'closed', 2, { closed_at: ago(5), dependencies: [child('Shop-1.1', 'Shop-1')] }),
+        issue('Shop-1.2', 'Card details stay on one line', 'in_progress', 1, { assignee: 'sam', updated_at: ago(1), dependencies: [child('Shop-1.2', 'Shop-1')] }),
+        issue('Shop-1.3', 'Show delivery dates before payment', 'open', 1, { dependencies: [child('Shop-1.3', 'Shop-1'), blocks('Shop-1.3', 'Shop-1.2')] }),
+        issue('Shop-1.4', 'Pay with a saved card', 'open', 0, { issue_type: 'feature', dependencies: [child('Shop-1.4', 'Shop-1')] }),
+        issue('Shop-1.5', 'Order summary collapses on phones', 'open', 2, { dependencies: [child('Shop-1.5', 'Shop-1'), blocks('Shop-1.5', 'Shop-1.4')] }),
+        issue('Shop-2.1', 'Welcome checklist', 'in_progress', 2, { assignee: 'sam', updated_at: ago(200), dependencies: [child('Shop-2.1', 'Shop-2')] }),
+        issue('Shop-2.2', 'Import contacts from a file', 'open', 3, { dependencies: [child('Shop-2.2', 'Shop-2')] }),
+        issue('Shop-3', 'Prices round differently on the receipt', 'open', 0, { issue_type: 'bug' }),
+        issue('Shop-4', 'Compress product photos', 'closed', 3, { closed_at: ago(30) }),
+      ]
+      ;(window as any).__bsMockOverride = { bd_snapshot: { ready: all.filter(i => ['Shop-1.4', 'Shop-2.2', 'Shop-3'].includes(i.id)), all, no_db: false } }
+    }, theme)
+    await page.goto('/')
+    await page.waitForFunction(() => (window as any).__bsMockReady === true)
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `${out}/${theme}-explorer.png` })
+    await page.getByLabel('Beads view', { exact: true }).selectOption('board')
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: `${out}/${theme}-board.png` })
+    await page.getByTitle('Fullscreen: Cmd/Ctrl+Shift+Enter', { exact: true }).click()
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${out}/${theme}-board-full.png` })
+    await page.getByRole('button', { name: 'Epic', exact: true }).click()
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${out}/${theme}-board-epic.png` })
+  })
+}

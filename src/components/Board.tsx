@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEventHandler } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -11,13 +12,39 @@ import {
 import type { Issue } from '../types/issue'
 import {
   bdClaim,
-  bdSetStatus,
   bdCloseIssue,
+  bdCreate,
+  bdSetStatus,
 } from '../types/issue'
 import { Card } from './Card'
 import { Column } from './Column'
 import { useBdSnapshot, invalidate } from '../lib/bdCache'
 import { InitializeBeadsAction } from './InitializeBeadsAction'
+import { setFocused } from '../state/vim'
+import {
+  cycleBoardGroupBy,
+  setBoardPreferences,
+  useBoardPreferences,
+  type BoardGroupBy,
+} from '../state/boardPreferences'
+import {
+  BOARD_COLUMNS,
+  DONE_DEFAULT_LIMIT,
+  boardColumnOf,
+  buildBoardGraph,
+  buildEpicSwimlanes,
+  classifyBoardItem,
+  filterByProject,
+  filterIssues,
+  formatStaleness,
+  groupBoardColumns,
+  nextUpIssues,
+  stalenessDays,
+  unblockedIssues,
+  type BoardColumnId,
+} from './board/boardLogic'
+import { PriorityBadge } from './board/IssueBadges'
+import './board/board.css'
 
 interface BoardProps {
   repoPath: string
@@ -25,27 +52,9 @@ interface BoardProps {
   projectName?: string
 }
 
-type ColumnId = 'ready' | 'in_progress' | 'blocked' | 'done'
-
-const COLUMNS: { id: ColumnId; title: string }[] = [
-  { id: 'ready', title: 'Ready' },
-  { id: 'in_progress', title: 'In Progress' },
-  { id: 'blocked', title: 'Blocked' },
-  { id: 'done', title: 'Done' },
-]
-
-interface BoardState {
+interface LocalSnapshot {
+  all: Issue[]
   ready: Issue[]
-  in_progress: Issue[]
-  blocked: Issue[]
-  done: Issue[]
-}
-
-const EMPTY_STATE: BoardState = {
-  ready: [],
-  in_progress: [],
-  blocked: [],
-  done: [],
 }
 
 interface Toast {
@@ -54,31 +63,59 @@ interface Toast {
   kind: 'info' | 'error'
 }
 
+const EMPTY_LOCAL: LocalSnapshot = { all: [], ready: [] }
+const GROUP_OPTIONS: ReadonlyArray<{ id: BoardGroupBy; label: string }> = [
+  { id: 'status', label: 'Status' },
+  { id: 'epic', label: 'Epic' },
+  { id: 'priority', label: 'Priority' },
+  { id: 'assignee', label: 'Assignee' },
+]
+
 let toastCounter = 0
 
+function parseDropColumn(overId: string): BoardColumnId | null {
+  if (overId === 'ready' || overId === 'in_progress' || overId === 'blocked' || overId === 'done') {
+    return overId
+  }
+  const match = /^lane:.+:col:(ready|in_progress|blocked|done)$/.exec(overId)
+  return match ? (match[1] as BoardColumnId) : null
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof Element)) return false
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if ((target as HTMLElement).isContentEditable) return true
+  return false
+}
+
 /**
- * 4-column Jira-style board. Reads ready/list issues, partitions by status,
- * and drives optimistic drag-drop transitions through the bd mutation
- * commands. On bd error the previous state is restored and a toast is shown.
- *
- * Project filtering: if any issue carries a `project=<projectId>` label, we
- * filter to those; otherwise we display every issue in the repo. Phase 8
- * will tighten this once labels are reliably present.
+ * Interactive Beads board with status columns, epic swimlanes, priority/assignee
+ * grouping, Next Up ranking, blocker links, keyboard navigation, inline add,
+ * drag-drop with generation-guarded rollback, and >60-card column virtualization.
  */
 export function Board({ repoPath, projectId, projectName }: BoardProps) {
-  const [state, setState] = useState<BoardState>(EMPTY_STATE)
-  // RV3.3 — board data now flows from the shared bd snapshot cache (one deduped
-  // fetch feeds Board + IssueList + Statusline). `error`/`loaded` are read from
-  // the cache; `state` stays LOCAL because drag does optimistic mutation +
-  // rollback on it (the snapshot is the source of truth, the local state is the
-  // editable projection). RV3.2 loading/empty/error tri-state is preserved via
-  // the cache's `loaded`/`error`.
   const snap = useBdSnapshot(repoPath)
-  const error = snap.error
-  const loaded = snap.loaded
+  const prefs = useBoardPreferences()
+  const [localSnap, setLocalSnap] = useState<LocalSnapshot>(EMPTY_LOCAL)
+  const [query, setQuery] = useState('')
+  const [showAllDone, setShowAllDone] = useState(false)
+  const [addingReady, setAddingReady] = useState(false)
+  const [newTitle, setNewTitle] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [collapsedLanes, setCollapsedLanes] = useState<Record<string, boolean>>({})
   const [activeIssue, setActiveIssue] = useState<Issue | null>(null)
+  const [focusedCardId, setFocusedCardId] = useState<string | null>(null)
+  const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null)
+  const [movedCardId, setMovedCardId] = useState<string | null>(null)
+  const [confirmCloseId, setConfirmCloseId] = useState<string | null>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
+
   const dragGenRef = useRef(0)
+  const filterInputRef = useRef<HTMLInputElement>(null)
+  const addInputRef = useRef<HTMLInputElement>(null)
+  const addBtnRef = useRef<HTMLButtonElement>(null)
+  const cardElsRef = useRef<Map<string, HTMLDivElement>>(new Map())
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -86,179 +123,640 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
 
   const pushToast = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     const id = ++toastCounter
-    setToasts(t => [...t, { id, text, kind }])
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3500)
+    setToasts(prev => [...prev, { id, text, kind }])
+    setTimeout(() => setToasts(prev => prev.filter(item => item.id !== id)), 3500)
   }, [])
 
-  // Derive the board columns from the shared snapshot. Runs on every snapshot
-  // change (mount, bd_changed, self-heal). The dragGenRef guard prevents a
-  // refetch that lands mid-drag from clobbering the optimistic local state —
-  // same generation discipline the old imperative refetch used (Board.test.tsx
-  // asserts a stale mutation-reject does NOT survive a newer snapshot).
+  // Derive local snapshot from the shared bd cache. Bumping dragGenRef on
+  // every snapshot change prevents a stale mutation rollback from overwriting
+  // newer refetched data (verified by Board.test.tsx).
   useEffect(() => {
     if (!snap.loaded) return
-    dragGenRef.current++
-    const { ready, all } = snap
-
-    // Project filter: prefer label-based when present anywhere in the repo.
-    const projectLabels = [`project=${projectId}`, ...(projectName ? [`project=${projectName}`] : [])]
-    const matchesProject = (i: Issue) => projectLabels.some(label => (i.labels ?? []).includes(label))
-    const anyLabeled = all.some(matchesProject)
-    const filterIssue = (i: Issue) => !anyLabeled || matchesProject(i)
-
-    const filteredReady = ready.filter(filterIssue)
-    const filteredAll = all.filter(filterIssue)
-    const readyIds = new Set(filteredReady.map(i => i.id))
-
-    const next: BoardState = { ready: filteredReady, in_progress: [], blocked: [], done: [] }
-    for (const i of filteredAll) {
-      if (i.status === 'in_progress') next.in_progress.push(i)
-      else if (i.status === 'blocked') next.blocked.push(i)
-      else if (i.status === 'closed') next.done.push(i)
-      else if (i.status === 'open' && !readyIds.has(i.id)) {
-        // Open but excluded from ready (likely has open blockers).
-        next.blocked.push(i)
-      }
-    }
-    setState(next)
+    dragGenRef.current += 1
+    const scoped = filterByProject(snap.all, snap.ready, projectId, projectName)
+    setLocalSnap(scoped)
   }, [snap, projectId, projectName])
 
-  const findIssue = useCallback(
-    (id: string): { issue: Issue; column: ColumnId } | null => {
-      for (const col of COLUMNS) {
-        const found = state[col.id].find(i => i.id === id)
-        if (found) return { issue: found, column: col.id }
-      }
-      return null
-    },
-    [state],
+  // Focus inline add input when opened.
+  useEffect(() => {
+    if (addingReady) addInputRef.current?.focus()
+  }, [addingReady])
+
+  const graph = useMemo(
+    () => buildBoardGraph(localSnap.all, localSnap.ready),
+    [localSnap.all, localSnap.ready],
   )
 
-  const handleDragStart = useCallback(
-    (e: DragStartEvent) => {
-      const found = findIssue(String(e.active.id))
-      setActiveIssue(found?.issue ?? null)
-    },
-    [findIssue],
+  const filteredIssues = useMemo(
+    () => filterIssues(localSnap.all, query, graph),
+    [localSnap.all, query, graph],
   )
+
+  const nextUp = useMemo(
+    () => nextUpIssues(filteredIssues, graph, 3),
+    [filteredIssues, graph],
+  )
+
+  const statusOrFlatColumns = useMemo(() => {
+    if (prefs.groupBy === 'epic') return []
+    return groupBoardColumns(filteredIssues, graph, prefs.groupBy, prefs.hideDone)
+  }, [filteredIssues, graph, prefs.groupBy, prefs.hideDone])
+
+  const epicSwimlanes = useMemo(() => {
+    if (prefs.groupBy !== 'epic') return []
+    return buildEpicSwimlanes(filteredIssues, graph, prefs.hideDone)
+  }, [filteredIssues, graph, prefs.groupBy, prefs.hideDone])
+
+  // Build ordered navigation grid (array of columns, each an array of visible
+  // issue ids) so h/j/k/l and arrows work across Status, Priority, Assignee,
+  // and Epic swimlanes uniformly.
+  const navColumns = useMemo<string[][]>(() => {
+    if (prefs.groupBy === 'epic') {
+      const colBuckets: Record<BoardColumnId, string[]> = {
+        ready: [],
+        in_progress: [],
+        blocked: [],
+        done: [],
+      }
+      for (const lane of epicSwimlanes) {
+        if (collapsedLanes[lane.id]) continue
+        for (const col of BOARD_COLUMNS) {
+          if (prefs.hideDone && col.id === 'done') continue
+          const list = col.id === 'done' && !showAllDone
+            ? lane.columns.done.slice(0, DONE_DEFAULT_LIMIT)
+            : lane.columns[col.id]
+          for (const issue of list) colBuckets[col.id].push(issue.id)
+        }
+      }
+      return BOARD_COLUMNS
+        .filter(c => !(prefs.hideDone && c.id === 'done'))
+        .map(c => colBuckets[c.id])
+    }
+
+    return statusOrFlatColumns.map(col => {
+      const list = col.columnId === 'done' && !showAllDone
+        ? col.items.slice(0, DONE_DEFAULT_LIMIT)
+        : col.items
+      return list.map(i => i.id)
+    })
+  }, [prefs.groupBy, prefs.hideDone, epicSwimlanes, collapsedLanes, statusOrFlatColumns, showAllDone])
+
+  const allVisibleCardIds = useMemo(() => navColumns.flat(), [navColumns])
+
+  // Keep roving tabindex aimed at a visible card when the active one leaves.
+  const activeCardId = useMemo(() => {
+    if (focusedCardId && allVisibleCardIds.includes(focusedCardId)) return focusedCardId
+    return allVisibleCardIds[0] ?? null
+  }, [focusedCardId, allVisibleCardIds])
+
+  const focusCardById = useCallback((id: string) => {
+    setFocusedCardId(id)
+    setConfirmCloseId(prev => (prev && prev !== id ? null : prev))
+    const el = cardElsRef.current.get(id)
+    if (el) {
+      el.focus()
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [])
+
+  const registerCardRef = useCallback((id: string, el: HTMLDivElement | null) => {
+    if (el) cardElsRef.current.set(id, el)
+    else cardElsRef.current.delete(id)
+  }, [])
 
   const handleOpenIssue = useCallback((issue: Issue) => {
     window.dispatchEvent(new CustomEvent('issue:open', { detail: { id: issue.id, repoPath } }))
   }, [repoPath])
 
-  const moveIssueLocally = useCallback(
-    (prev: BoardState, id: string, from: ColumnId, to: ColumnId): BoardState => {
-      const issue = prev[from].find(i => i.id === id)
-      if (!issue) return prev
-      return {
-        ...prev,
-        [from]: prev[from].filter(i => i.id !== id),
-        [to]: [issue, ...prev[to]],
-      }
+  const handleJumpToIssue = useCallback((targetId: string) => {
+    if (allVisibleCardIds.includes(targetId)) {
+      focusCardById(targetId)
+      setHighlightedCardId(targetId)
+      setTimeout(() => setHighlightedCardId(cur => (cur === targetId ? null : cur)), 1100)
+      return
+    }
+    const target = graph.byId.get(targetId)
+    if (target) handleOpenIssue(target)
+  }, [allVisibleCardIds, focusCardById, graph.byId, handleOpenIssue])
+
+  const markMoved = useCallback((id: string) => {
+    setMovedCardId(id)
+    setTimeout(() => setMovedCardId(cur => (cur === id ? null : cur)), 180)
+  }, [])
+
+  const applyOptimisticMove = useCallback(
+    (prev: LocalSnapshot, id: string, toCol: BoardColumnId): LocalSnapshot => {
+      const nextStatus =
+        toCol === 'in_progress'
+          ? 'in_progress'
+          : toCol === 'blocked'
+            ? 'blocked'
+            : toCol === 'done'
+              ? 'closed'
+              : 'open'
+      const nowIso = new Date().toISOString()
+      let moved: Issue | null = null
+      const nextAll = prev.all.map(issue => {
+        if (issue.id !== id) return issue
+        moved = {
+          ...issue,
+          status: nextStatus,
+          updated_at: nowIso,
+          closed_at: toCol === 'done' ? nowIso : null,
+        }
+        return moved
+      })
+      if (!moved) return prev
+      const without = prev.ready.filter(i => i.id !== id)
+      const nextReady = toCol === 'ready' ? [moved, ...without] : without
+      return { all: nextAll, ready: nextReady }
     },
     [],
   )
 
-  const handleDragEnd = useCallback(
-    async (e: DragEndEvent) => {
-      setActiveIssue(null)
-      const overId = e.over?.id
-      if (!overId) return
-      const targetCol = String(overId) as ColumnId
-      if (!COLUMNS.some(c => c.id === targetCol)) return
+  const moveIssueToColumn = useCallback(
+    async (issue: Issue, targetCol: BoardColumnId, reason = 'Closed via Beads Station') => {
+      const fromCol = boardColumnOf(issue, graph)
+      if (fromCol === targetCol) return
 
-      const id = String(e.active.id)
-      const found = findIssue(id)
-      if (!found || found.column === targetCol) return
-
-      const fromCol = found.column
       const gen = dragGenRef.current
-      // Snapshot for rollback.
-      const snapshot = state
-      // Optimistic update.
-      setState(prev => moveIssueLocally(prev, id, fromCol, targetCol))
+      const snapshotBefore = localSnap
+      setLocalSnap(prev => applyOptimisticMove(prev, issue.id, targetCol))
+      markMoved(issue.id)
 
       const mutate = async () => {
         if (targetCol === 'in_progress' && fromCol === 'ready') {
-          await bdClaim(repoPath, id)
+          await bdClaim(repoPath, issue.id)
         } else if (targetCol === 'in_progress') {
-          await bdSetStatus(repoPath, id, 'in_progress')
+          await bdSetStatus(repoPath, issue.id, 'in_progress')
         } else if (targetCol === 'blocked') {
-          await bdSetStatus(repoPath, id, 'blocked')
+          await bdSetStatus(repoPath, issue.id, 'blocked')
         } else if (targetCol === 'done') {
-          await bdCloseIssue(repoPath, id, 'Closed via Beads Station drag')
+          await bdCloseIssue(repoPath, issue.id, reason)
         } else if (targetCol === 'ready') {
-          await bdSetStatus(repoPath, id, 'open')
+          await bdSetStatus(repoPath, issue.id, 'open')
         }
       }
 
       try {
         await mutate()
-        // RV3.3 — force a deduped refetch through the shared cache. The
-        // bd_changed watcher will also fire, but the explicit invalidate makes
-        // the board reflect the mutation without waiting on the file-watch.
         invalidate(repoPath)
       } catch (err) {
         if (dragGenRef.current === gen) {
-          setState(snapshot)
+          setLocalSnap(snapshotBefore)
         }
         pushToast(`bd error: ${err}`, 'error')
       }
     },
-    [findIssue, moveIssueLocally, pushToast, repoPath, state],
+    [applyOptimisticMove, graph, localSnap, markMoved, pushToast, repoPath],
   )
 
-  const totalCount = useMemo(
-    () => state.ready.length + state.in_progress.length + state.blocked.length + state.done.length,
-    [state],
+  const handleDragStart = useCallback(
+    (event: DragStartEvent) => {
+      const found = graph.byId.get(String(event.active.id)) ?? null
+      setActiveIssue(found)
+    },
+    [graph.byId],
   )
 
-  // RV3.7 (Code-hc9) — "no beads db" is now gated on the backend's classified
-  // noDb signal, NOT on total===0. A repo that genuinely has no `.beads/` db
-  // reports noDb=true; a real-but-empty repo reports noDb=false and shows
-  // "0 issues" (its true state), never "no beads db". Error is distinct
-  // (rendered below). Before the first fetch (loaded===false) the board is
-  // loading. Four distinct states: loading / error / no-db / count.
+  const handleDragEnd = useCallback(
+    async (event: DragEndEvent) => {
+      setActiveIssue(null)
+      const overId = event.over?.id
+      if (!overId) return
+      const targetCol = parseDropColumn(String(overId))
+      if (!targetCol) return
+      const issue = graph.byId.get(String(event.active.id))
+      if (!issue) return
+      await moveIssueToColumn(issue, targetCol, 'Closed via Beads Station drag')
+    },
+    [graph.byId, moveIssueToColumn],
+  )
+
+  const handleStartIssue = useCallback(
+    (issue: Issue) => {
+      void moveIssueToColumn(issue, 'in_progress')
+    },
+    [moveIssueToColumn],
+  )
+
+  const handleConfirmClose = useCallback(
+    (issue: Issue) => {
+      setConfirmCloseId(null)
+      void moveIssueToColumn(issue, 'done', 'Closed from Beads Station board')
+    },
+    [moveIssueToColumn],
+  )
+
+  const handleCreateReady = useCallback(async () => {
+    const title = newTitle.trim()
+    if (!title || creating) return
+    setCreating(true)
+    try {
+      await bdCreate(repoPath, title)
+      setNewTitle('')
+      setAddingReady(false)
+      invalidate(repoPath)
+    } catch (err) {
+      pushToast(`Could not create ticket: ${err}`, 'error')
+    } finally {
+      setCreating(false)
+    }
+  }, [creating, newTitle, pushToast, repoPath])
+
+  const moveFocusGrid = useCallback(
+    (axis: 'vertical' | 'horizontal', delta: number) => {
+      if (allVisibleCardIds.length === 0) return
+      let colIdx = -1
+      let rowIdx = -1
+      if (activeCardId) {
+        for (let c = 0; c < navColumns.length; c++) {
+          const r = navColumns[c].indexOf(activeCardId)
+          if (r !== -1) {
+            colIdx = c
+            rowIdx = r
+            break
+          }
+        }
+      }
+      if (colIdx === -1) {
+        focusCardById(allVisibleCardIds[0])
+        return
+      }
+      if (axis === 'vertical') {
+        const col = navColumns[colIdx]
+        const nextRow = Math.max(0, Math.min(col.length - 1, rowIdx + delta))
+        focusCardById(col[nextRow])
+        return
+      }
+      // Horizontal: step to next non-empty column in the requested direction.
+      for (let c = colIdx + delta; c >= 0 && c < navColumns.length; c += delta) {
+        if (navColumns[c].length > 0) {
+          const nextRow = Math.min(rowIdx, navColumns[c].length - 1)
+          focusCardById(navColumns[c][nextRow])
+          return
+        }
+      }
+    },
+    [activeCardId, allVisibleCardIds, focusCardById, navColumns],
+  )
+
+  // Listen for useVimNav's `board:cursor` events when board is the logical pane.
+  useEffect(() => {
+    const onBoardCursor = (event: Event) => {
+      const detail = (event as CustomEvent<{ delta?: number; axis?: 'vertical' | 'horizontal' }>).detail
+      if (!detail?.axis || typeof detail.delta !== 'number') return
+      moveFocusGrid(detail.axis, detail.delta)
+    }
+    window.addEventListener('board:cursor', onBoardCursor as EventListener)
+    return () => window.removeEventListener('board:cursor', onBoardCursor as EventListener)
+  }, [moveFocusGrid])
+
+  // Keyboard navigation directly on the board element (roving tabindex model).
+  // Stop propagation ONLY for keys handled here so Space leader, Cmd+K palette,
+  // Cmd+P, and Shift+Tab still reach useVimNav untouched.
+  const handleBoardKeyDown: KeyboardEventHandler<HTMLDivElement> = event => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+    if (isEditableElement(event.target)) return
+
+    const key = event.key
+    const active = activeCardId ? graph.byId.get(activeCardId) ?? null : null
+
+    if (confirmCloseId) {
+      if (key === 'Enter') {
+        const pending = graph.byId.get(confirmCloseId)
+        event.preventDefault()
+        event.stopPropagation()
+        if (pending) handleConfirmClose(pending)
+        return
+      }
+      if (key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setConfirmCloseId(null)
+        return
+      }
+    }
+
+    if (key === 'j' || key === 'ArrowDown') {
+      event.preventDefault()
+      event.stopPropagation()
+      moveFocusGrid('vertical', 1)
+      return
+    }
+    if (key === 'k' || key === 'ArrowUp') {
+      event.preventDefault()
+      event.stopPropagation()
+      moveFocusGrid('vertical', -1)
+      return
+    }
+    if (key === 'h' || key === 'ArrowLeft') {
+      event.preventDefault()
+      event.stopPropagation()
+      moveFocusGrid('horizontal', -1)
+      return
+    }
+    if (key === 'l' || key === 'ArrowRight') {
+      event.preventDefault()
+      event.stopPropagation()
+      moveFocusGrid('horizontal', 1)
+      return
+    }
+    if (key === '/') {
+      event.preventDefault()
+      event.stopPropagation()
+      filterInputRef.current?.focus()
+      filterInputRef.current?.select()
+      return
+    }
+    if (key === 'g' && !event.shiftKey) {
+      event.preventDefault()
+      event.stopPropagation()
+      cycleBoardGroupBy()
+      return
+    }
+    if (key === 'Enter' && active) {
+      event.preventDefault()
+      event.stopPropagation()
+      handleOpenIssue(active)
+      return
+    }
+    if (key === 's' && active && active.status !== 'in_progress' && active.status !== 'closed') {
+      event.preventDefault()
+      event.stopPropagation()
+      handleStartIssue(active)
+      return
+    }
+    if (key === 'x' && active && active.status !== 'closed') {
+      event.preventDefault()
+      event.stopPropagation()
+      setConfirmCloseId(active.id)
+      return
+    }
+    if ((key === '1' || key === '2' || key === '3' || key === '4') && active) {
+      event.preventDefault()
+      event.stopPropagation()
+      const target = BOARD_COLUMNS[Number(key) - 1]?.id
+      if (target) void moveIssueToColumn(active, target)
+    }
+  }
+
+  const nowMs = useMemo(() => Date.now(), [localSnap])
+
+  const renderCard = useCallback(
+    (issue: Issue, opts?: { hideEpicChip?: boolean }) => {
+      const kind = classifyBoardItem(issue, graph)
+      const waitingFor = kind === 'blocked' ? (graph.openBlockersById.get(issue.id) ?? []) : []
+      const unblocksList = unblockedIssues(issue, graph)
+      const epicId = graph.epicOfId.get(issue.id)
+      const epicTitle =
+        !opts?.hideEpicChip && epicId && epicId !== issue.id
+          ? (graph.byId.get(epicId)?.title ?? null)
+          : null
+      const staleLabel = formatStaleness(stalenessDays(issue, nowMs))
+
+      return (
+        <Card
+          key={issue.id}
+          issue={issue}
+          onOpen={handleOpenIssue}
+          compact={prefs.density === 'compact'}
+          itemKind={kind}
+          waitingFor={waitingFor}
+          unblocksList={unblocksList}
+          epicTitle={epicTitle}
+          staleLabel={staleLabel}
+          isFocused={activeCardId === issue.id}
+          isHighlighted={highlightedCardId === issue.id}
+          isMoved={movedCardId === issue.id}
+          confirmingClose={confirmCloseId === issue.id}
+          tabIndex={activeCardId === issue.id ? 0 : -1}
+          onFocusCard={setFocusedCardId}
+          onStart={handleStartIssue}
+          onRequestClose={item => setConfirmCloseId(item.id)}
+          onConfirmClose={handleConfirmClose}
+          onCancelClose={() => setConfirmCloseId(null)}
+          onJumpToIssue={handleJumpToIssue}
+          cardRef={el => registerCardRef(issue.id, el)}
+        />
+      )
+    },
+    [
+      activeCardId,
+      confirmCloseId,
+      graph,
+      handleConfirmClose,
+      handleJumpToIssue,
+      handleOpenIssue,
+      handleStartIssue,
+      highlightedCardId,
+      movedCardId,
+      nowMs,
+      prefs.density,
+      registerCardRef,
+    ],
+  )
+
+  const renderInlineAddSlot = () => {
+    if (!addingReady) return null
+    return (
+      <div className="bs-inline-add">
+        <input
+          ref={addInputRef}
+          type="text"
+          className="bs-inline-add-input"
+          aria-label="New ticket title"
+          placeholder="New ticket title..."
+          value={newTitle}
+          disabled={creating}
+          onChange={e => setNewTitle(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              e.stopPropagation()
+              void handleCreateReady()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              setAddingReady(false)
+              setNewTitle('')
+              addBtnRef.current?.focus()
+            }
+          }}
+        />
+        <div className="bs-inline-add-hint">Enter to create · Esc to cancel</div>
+      </div>
+    )
+  }
+
+  const readyAddButton = (
+    <button
+      ref={addBtnRef}
+      type="button"
+      className="bs-col-add-btn"
+      aria-label="Add ticket to Ready"
+      title="Add ticket to Ready"
+      onClick={() => setAddingReady(prev => !prev)}
+    >
+      <span className="codicon codicon-add" aria-hidden="true" />
+    </button>
+  )
+
+  const error = snap.error
+  const loaded = snap.loaded
   const noBeadsDb = loaded && snap.noDb && !error
-
-  // Header status word for the four-way state.
+  const totalCount = localSnap.all.length
   const headerStatus = !loaded
     ? 'loading…'
     : error
       ? 'error'
       : noBeadsDb
         ? 'no beads db · 0 issues'
-        : `${totalCount} issues`
+        : query.trim()
+          ? `${filteredIssues.length} of ${totalCount} issues`
+          : `${totalCount} issues`
+
+  const gridModifier =
+    prefs.groupBy === 'status'
+      ? prefs.hideDone
+        ? ' bs-board-grid--3'
+        : ' bs-board-grid--4'
+      : ''
 
   return (
     <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        minHeight: 0,
-        background: 'var(--bs-bg)',
-        position: 'relative',
-      }}
+      className="bs-board-root"
+      onMouseDown={() => setFocused('board')}
+      onFocus={() => setFocused('board')}
+      onKeyDown={handleBoardKeyDown}
+      tabIndex={allVisibleCardIds.length === 0 ? 0 : -1}
+      aria-label={`Board for ${projectName ?? projectId}`}
     >
-      <div
-        style={{
-          padding: '8px 12px',
-          borderBottom: '1px solid var(--bs-border)',
-          fontSize: 11,
-          opacity: 0.7,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          flexShrink: 0,
-        }}
-      >
-        <span>BOARD · {projectName ?? projectId}</span>
-        <span style={{ opacity: 0.5 }}>· {headerStatus}</span>
-        {error && (
-          <span style={{ marginLeft: 'auto', color: 'var(--bs-red)' }}>{error}</span>
-        )}
+      {/* Header */}
+      <div className="bs-board-header">
+        <div className="bs-board-title-group">
+          <span className="bs-board-title-name">BOARD · {projectName ?? projectId}</span>
+          <span className="bs-board-status">· {headerStatus}</span>
+        </div>
+        {error && <span className="bs-board-error">{error}</span>}
       </div>
+
+      {/* Toolbar */}
+      <div className="bs-board-toolbar" role="toolbar" aria-label="Board controls">
+        <div className="bs-board-search">
+          <span className="codicon codicon-search bs-board-search-icon" aria-hidden="true" />
+          <input
+            ref={filterInputRef}
+            type="search"
+            className="bs-board-search-input"
+            aria-label="Filter board tickets"
+            placeholder="Filter (/)"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                if (query) setQuery('')
+                else (e.currentTarget as HTMLInputElement).blur()
+              }
+            }}
+          />
+          {query && (
+            <button
+              type="button"
+              className="bs-board-search-clear"
+              aria-label="Clear board filter"
+              onClick={() => {
+                setQuery('')
+                filterInputRef.current?.focus()
+              }}
+            >
+              <span className="codicon codicon-close" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        <div className="bs-board-controls">
+          <div className="bs-segmented" role="group" aria-label="Group board by">
+            {GROUP_OPTIONS.map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`bs-segmented-btn${prefs.groupBy === opt.id ? ' bs-segmented-btn--active' : ''}`}
+                aria-pressed={prefs.groupBy === opt.id}
+                onClick={() => setBoardPreferences({ groupBy: opt.id })}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className={`bs-board-toggle${prefs.density === 'compact' ? ' bs-board-toggle--active' : ''}`}
+            aria-pressed={prefs.density === 'compact'}
+            aria-label={prefs.density === 'compact' ? 'Switch to comfortable cards' : 'Switch to compact cards'}
+            onClick={() =>
+              setBoardPreferences({
+                density: prefs.density === 'compact' ? 'comfortable' : 'compact',
+              })
+            }
+          >
+            {prefs.density === 'compact' ? 'Compact' : 'Comfortable'}
+          </button>
+
+          <button
+            type="button"
+            className={`bs-board-toggle${prefs.hideDone ? ' bs-board-toggle--active' : ''}`}
+            aria-pressed={prefs.hideDone}
+            onClick={() => setBoardPreferences({ hideDone: !prefs.hideDone })}
+          >
+            Hide done
+          </button>
+        </div>
+      </div>
+
+      {/* Next Up strip — hidden when nothing is ready */}
+      {nextUp.length > 0 && (
+        <section className="bs-next-up" aria-label="Next up">
+          <div className="bs-next-up-head">
+            <span className="codicon codicon-target" aria-hidden="true" />
+            <span>Next up</span>
+          </div>
+          <div className="bs-next-up-list">
+            {nextUp.map(entry => (
+              <div key={entry.issue.id} className="bs-next-up-item">
+                <div className="bs-next-up-top">
+                  <PriorityBadge priority={entry.issue.priority} compact />
+                  <button
+                    type="button"
+                    className="bs-next-up-title-btn"
+                    onClick={() => handleOpenIssue(entry.issue)}
+                    title={entry.issue.title}
+                  >
+                    {entry.issue.title}
+                  </button>
+                  <span className="bs-card-id">{entry.issue.id}</span>
+                </div>
+                <div className="bs-next-up-bottom">
+                  <span className="bs-next-up-reason">{entry.reason}</span>
+                  <button
+                    type="button"
+                    className="bs-next-up-start"
+                    aria-label={`Start ${entry.issue.id}`}
+                    onClick={() => handleStartIssue(entry.issue)}
+                  >
+                    Start
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Main board area */}
       <DndContext
         sensors={sensors}
         onDragStart={handleDragStart}
@@ -266,55 +764,150 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
         onDragCancel={() => setActiveIssue(null)}
       >
         {noBeadsDb && <InitializeBeadsAction repoPath={repoPath} />}
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-            gap: 8,
-            padding: 8,
-          }}
-        >
-          {COLUMNS.map(col => (
-            <Column key={col.id} id={col.id} title={col.title} count={state[col.id].length}>
-              {state[col.id].map(issue => (
-                <Card key={issue.id} issue={issue} onOpen={handleOpenIssue} />
-              ))}
-            </Column>
-          ))}
-        </div>
+
+        {prefs.groupBy === 'epic' ? (
+          <div className="bs-swimlanes" aria-label="Epic swimlanes">
+            {epicSwimlanes.length === 0 ? (
+              <div className="bs-column-empty">No matching tickets.</div>
+            ) : (
+              epicSwimlanes.map(lane => {
+                const collapsed = Boolean(collapsedLanes[lane.id])
+                return (
+                  <section
+                    key={lane.id}
+                    className={`bs-swimlane${collapsed ? ' bs-swimlane--collapsed' : ''}`}
+                    aria-label={lane.title}
+                  >
+                    <div className="bs-swimlane-head">
+                      <button
+                        type="button"
+                        className="bs-swimlane-toggle"
+                        aria-expanded={!collapsed}
+                        aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${lane.title}`}
+                        onClick={() =>
+                          setCollapsedLanes(prev => ({ ...prev, [lane.id]: !prev[lane.id] }))
+                        }
+                      >
+                        <span
+                          className={`codicon ${collapsed ? 'codicon-chevron-right' : 'codicon-chevron-down'}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      {lane.epic ? (
+                        <button
+                          type="button"
+                          className="bs-swimlane-title-btn"
+                          onClick={() => handleOpenIssue(lane.epic!)}
+                        >
+                          <span className="codicon codicon-milestone" aria-hidden="true" />
+                          <span>{lane.title}</span>
+                          <span className="bs-card-id">{lane.epic.id}</span>
+                        </button>
+                      ) : (
+                        <span className="bs-swimlane-title-static">{lane.title}</span>
+                      )}
+                      <div className="bs-swimlane-progress">
+                        <div
+                          className="bs-progress-track"
+                          role="progressbar"
+                          aria-label={`${lane.title} progress`}
+                          aria-valuenow={lane.done}
+                          aria-valuemin={0}
+                          aria-valuemax={lane.total}
+                        >
+                          <div className="bs-progress-fill" style={{ width: `${lane.percent}%` }} />
+                        </div>
+                        <span>
+                          {lane.done}/{lane.total}
+                        </span>
+                      </div>
+                    </div>
+
+                    {!collapsed && (
+                      <div className={`bs-swimlane-cols${prefs.hideDone ? ' bs-swimlane-cols--3' : ''}`}>
+                        {BOARD_COLUMNS
+                          .filter(col => !(prefs.hideDone && col.id === 'done'))
+                          .map(col => {
+                            const fullItems = lane.columns[col.id]
+                            const visibleItems =
+                              col.id === 'done' && !showAllDone
+                                ? fullItems.slice(0, DONE_DEFAULT_LIMIT)
+                                : fullItems
+                            return (
+                              <Column
+                                key={`${lane.id}:${col.id}`}
+                                id={`lane:${lane.id}:col:${col.id}`}
+                                title={col.title}
+                                count={fullItems.length}
+                                items={visibleItems}
+                                estimatedItemHeight={prefs.density === 'compact' ? 58 : 96}
+                                renderItem={issue => renderCard(issue, { hideEpicChip: true })}
+                                emptyText="Empty"
+                              />
+                            )
+                          })}
+                      </div>
+                    )}
+                  </section>
+                )
+              })
+            )}
+          </div>
+        ) : (
+          <div className={`bs-board-grid${gridModifier}`}>
+            {statusOrFlatColumns.map(col => {
+              const isDoneCol = col.columnId === 'done'
+              const isReadyCol = col.columnId === 'ready'
+              const totalInCol = col.items.length
+              const truncated = isDoneCol && !showAllDone && totalInCol > DONE_DEFAULT_LIMIT
+              const visibleItems = truncated ? col.items.slice(0, DONE_DEFAULT_LIMIT) : col.items
+              const footer = isDoneCol && totalInCol > DONE_DEFAULT_LIMIT ? (
+                <button
+                  type="button"
+                  className="bs-show-more-btn"
+                  onClick={() => setShowAllDone(prev => !prev)}
+                >
+                  {showAllDone ? `Show newest ${DONE_DEFAULT_LIMIT}` : `Show all ${totalInCol}`}
+                </button>
+              ) : null
+
+              return (
+                <Column
+                  key={col.id}
+                  id={col.id}
+                  title={col.title}
+                  count={totalInCol}
+                  items={visibleItems}
+                  estimatedItemHeight={prefs.density === 'compact' ? 58 : 96}
+                  renderItem={issue => renderCard(issue)}
+                  headerAction={isReadyCol ? readyAddButton : undefined}
+                  topSlot={isReadyCol ? renderInlineAddSlot() : undefined}
+                  footerSlot={footer}
+                  droppableDisabled={prefs.groupBy !== 'status'}
+                />
+              )
+            })}
+          </div>
+        )}
+
         <DragOverlay>
-          {activeIssue ? <Card issue={activeIssue} onOpen={handleOpenIssue} /> : null}
+          {activeIssue ? <Card issue={activeIssue} onOpen={handleOpenIssue} compact={prefs.density === 'compact'} /> : null}
         </DragOverlay>
       </DndContext>
+
+      {/* One-line key hint */}
+      <div className="bs-board-keyhint" aria-label="Board keyboard shortcuts">
+        <kbd>h/j/k/l</kbd> move · <kbd>Enter</kbd> open · <kbd>s</kbd> start · <kbd>x</kbd> done · <kbd>1-4</kbd> column · <kbd>/</kbd> filter · <kbd>g</kbd> group
+      </div>
+
       {toasts.length > 0 && (
-        <div
-          style={{
-            position: 'absolute',
-            right: 12,
-            bottom: 12,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-            pointerEvents: 'none',
-          }}
-        >
-          {toasts.map(t => (
+        <div className="bs-board-toasts" role="status" aria-live="polite">
+          {toasts.map(toast => (
             <div
-              key={t.id}
-              style={{
-                padding: '8px 12px',
-                fontSize: 12,
-                background: t.kind === 'error' ? 'var(--bs-red)' : 'var(--bs-bg-elev)',
-                color: t.kind === 'error' ? 'var(--bs-bg-dark)' : 'var(--bs-fg)',
-                border: '1px solid var(--bs-border)',
-                borderRadius: 4,
-                boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
-                maxWidth: 360,
-              }}
+              key={toast.id}
+              className={`bs-board-toast${toast.kind === 'error' ? ' bs-board-toast--error' : ''}`}
             >
-              {t.text}
+              {toast.text}
             </div>
           ))}
         </div>

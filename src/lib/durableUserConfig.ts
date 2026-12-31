@@ -14,6 +14,7 @@ import { Store } from '@tauri-apps/plugin-store'
 const STORE_FILE = 'user-preferences.json'
 const STORE_KEY = 'config'
 const DURABLE_EXACT_KEYS = new Set([
+  'beads-station.board-preferences.v1',
   'beads-station.ui-preferences',
   'beads-station.ui-customization.v1',
   'beads-station.terminal-appearance',
