@@ -77,10 +77,11 @@ export function RestoredPane({ leaf, focused }: { leaf: Leaf; focused: boolean }
   // pane is shown, but only for a conversation that is known, never "the latest".
   const autoStarted = useRef(false)
   useEffect(() => {
-    if (autoStarted.current || checking || !lookedUp || !cli || !sessionId || !shouldAutoResumeAgents()) return
+    // Picking another conversation is looking at it, not starting it.
+    if (autoStarted.current || picked || checking || !lookedUp || !cli || !sessionId || !shouldAutoResumeAgents()) return
     autoStarted.current = true
     activateRestoredPane(leaf.paneId, { resumeAgentCli: true, sessionId })
-  }, [checking, lookedUp, cli, sessionId, leaf.paneId])
+  }, [checking, lookedUp, cli, picked, sessionId, leaf.paneId])
 
   // The message box is the pane's cursor: focusing the pane focuses it.
   const input = useRef<HTMLInputElement>(null)

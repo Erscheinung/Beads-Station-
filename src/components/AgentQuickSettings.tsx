@@ -2,7 +2,7 @@
 // to the CLI's own file (agent_config.rs keeps a backup and touches one key);
 // a session that is already running keeps what it started with.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import type { LauncherId } from '../state/sessionPreferences'
 import { LimitsLeft } from './UsageCard'
@@ -58,15 +58,28 @@ export function AgentQuickSettings({ provider, workspace }: { provider: Launcher
     return () => { cancelled = true }
   }, [provider, scope, workspace])
 
+  // What is on screen now: an answer about another scope must not change it.
+  const shown = `${provider}:${scope}:${workspace}`
+  const latestShown = useRef(shown)
+  latestShown.current = shown
+
   const change = (field: Field, value: Value | null) => {
     if (!settings || value === (settings[field.key] ?? null)) return
-    const before = settings
-    const next = { ...settings }
-    if (value === null) delete next[field.key]; else next[field.key] = value
-    setSettings(next)
+    const put = (to: Value | null) => setSettings(now => {
+      const next = { ...now }
+      if (to === null) delete next[field.key]; else next[field.key] = to
+      return next
+    })
+    const before = settings[field.key] ?? null
+    put(value)
     invoke('agent_config_set', { provider, root: scope, workspace, key: field.key, value })
-      .then(() => setStatus({ text: `${field.label} saved. New sessions use it.` }))
-      .catch(failure => { setSettings(before); setStatus({ text: String(failure), failed: true }) })
+      .then(() => { if (latestShown.current === shown) setStatus({ text: `${field.label} saved. New sessions use it.` }) })
+      .catch(failure => {
+        const text = String(failure)
+        if (latestShown.current !== shown) { setStatus({ text: `${field.label} was not saved for ${scope === 'global' ? 'all projects' : 'this workspace'}. ${text}`, failed: true }); return }
+        put(before)
+        setStatus({ text, failed: true })
+      })
   }
 
   return <div className="bs-quickset" data-testid="agent-quick-settings">

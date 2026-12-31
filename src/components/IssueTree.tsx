@@ -246,6 +246,9 @@ export function IssueTree({
                 }}
                 onKeyDown={event => {
                   if (event.key === 'Enter') {
+                    // The window listener opens the current row too: once is enough.
+                    event.preventDefault()
+                    event.stopPropagation()
                     if (isGroup) onToggle(row.node.id)
                     else if (issue) onOpen(issue)
                   }
@@ -308,6 +311,8 @@ export function IssueTree({
           style={{ top: peek.top, left: peek.left }}
           onMouseEnter={clearTimers}
           onMouseLeave={scheduleClosePeek}
+          onFocus={clearTimers}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) scheduleClosePeek() }}
         >
           <div className="bs-peek-head">
             <span className="bs-peek-id">{peek.issue.id}</span>

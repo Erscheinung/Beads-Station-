@@ -104,6 +104,41 @@ test.describe('Board and Explorer v0.3.0 upgrade', () => {
     expect(await trackerCalls(page)).toBe(beforeCalls)
   })
 
+  test('Enter on a focused button presses that button, on the Board and in the Explorer', async ({ page }) => {
+    await page.goto('/')
+    await page.waitForFunction(() => (window as unknown as { __bsMockReady?: boolean }).__bsMockReady === true)
+
+    // One Enter on an epic folds it once.
+    const epic = page.locator('aside [role="treeitem"]').filter({ hasText: 'Checkout Flow' }).first()
+    await epic.click()
+    await epic.press('Enter')
+    await expect(epic).toHaveAttribute('aria-expanded', 'false')
+    await epic.press('Enter')
+    await expect(epic).toHaveAttribute('aria-expanded', 'true')
+
+    // The preview stays while the keyboard is in it.
+    await page.locator('aside [role="treeitem"]').filter({ hasText: 'Add payment schema' }).focus()
+    const peek = page.getByRole('dialog', { name: 'Preview B-1' })
+    await peek.getByRole('button', { name: 'Open' }).focus()
+    await page.waitForTimeout(300)
+    await expect(peek.getByRole('button', { name: 'Open' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog', { name: 'issue detail' })).toContainText('Add payment schema')
+    await page.keyboard.press('Escape')
+
+    await page.getByLabel('Beads view', { exact: true }).selectOption('board')
+    await page.getByTitle('Fullscreen: Cmd/Ctrl+Shift+Enter', { exact: true }).click()
+    const card = page.locator('[data-card-id="B-1"]')
+    await card.focus()
+    await page.keyboard.press('x')
+    await card.getByRole('button', { name: 'Cancel close B-1' }).press('Enter')
+    await expect(card.getByRole('button', { name: 'Cancel close B-1' })).toHaveCount(0)
+    expect((await invokeLog(page)).filter(entry => entry.cmd === 'bd_close')).toEqual([])
+    await page.getByRole('button', { name: 'Hide done' }).press('Enter')
+    await expect(page.getByRole('dialog', { name: 'issue detail' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Show all 22' })).toHaveCount(0)
+  })
+
   test('Board shows Next up, blocked links, Not ready, epic swimlanes, inline add, keyboard, and detail walking', async ({ page }) => {
     await page.goto('/')
     await page.waitForFunction(() => (window as unknown as { __bsMockReady?: boolean }).__bsMockReady === true)

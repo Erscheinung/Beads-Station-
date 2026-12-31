@@ -102,10 +102,11 @@ export interface LauncherOverride {
 function useCrowded(places: { current: HTMLElement | null }): boolean {
   const [crowded, setCrowded] = useState(false)
   const needed = useRef(0)
+  const measureRef = useRef(() => {})
   useLayoutEffect(() => {
     const strip = places.current
     const bar = strip?.parentElement
-    if (!strip || !bar || typeof ResizeObserver === 'undefined') return
+    if (!strip || !bar) return
     const measure = () => {
       bar.toggleAttribute('data-tight', bar.clientWidth < 620)
       const spare = bar.querySelector('.bs-topbar__spacer')?.clientWidth ?? 0
@@ -115,11 +116,16 @@ function useCrowded(places: { current: HTMLElement | null }): boolean {
         setCrowded(true)
       } else if (strip.offsetWidth + spare > needed.current + 12) setCrowded(false)
     }
+    measureRef.current = measure
     measure()
-    const observer = new ResizeObserver(measure)
+  })
+  useLayoutEffect(() => {
+    const bar = places.current?.parentElement
+    if (!bar || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => measureRef.current())
     observer.observe(bar)
     return () => observer.disconnect()
-  })
+  }, [places])
   return crowded
 }
 

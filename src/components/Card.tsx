@@ -72,12 +72,16 @@ export function Card({
   const pointerDragged = useRef(false)
   const [copied, setCopied] = useState(false)
 
+  // The board passes a new cardRef on every render; following it would register
+  // every card again at each key press.
+  const latestCardRef = useRef(cardRef)
+  latestCardRef.current = cardRef
   const combinedRef = useCallback(
     (node: HTMLDivElement | null) => {
       setNodeRef(node)
-      cardRef?.(node)
+      latestCardRef.current?.(node)
     },
-    [setNodeRef, cardRef],
+    [setNodeRef],
   )
 
   const handlePointerDown: PointerEventHandler<HTMLDivElement> = event => {

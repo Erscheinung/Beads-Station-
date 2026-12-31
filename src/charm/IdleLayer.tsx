@@ -126,7 +126,7 @@ export function IdleLayer({ minutes, choice, area = 'full', request, dismiss }: 
     }
   }, [])
 
-  // While a scene is up: one rAF loop at ~12 fps, and a watch for work starting.
+  // While a scene is up: one timer at ~12 fps, and a watch for work starting.
   useEffect(() => {
     if (!scene) return
     const pre = preRef.current, layer = layerRef.current
@@ -137,21 +137,13 @@ export function IdleLayer({ minutes, choice, area = 'full', request, dismiss }: 
     const generator: Scene = createScene(scene, cols, rows, Math.floor(Math.random() * 2 ** 31))
     const paint = () => { pre.innerHTML = frameHtml(generator.render(), generator.tones()) }
     paint()
-    let raf = 0, last = 0, accumulated = 0
-    const interval = 1000 / SCENE_FPS
-    const loop = (time: number) => {
-      raf = requestAnimationFrame(loop)
-      if (document.hidden) { last = 0; return }
-      accumulated += last ? time - last : 0
-      last = time
-      if (accumulated < interval) return
-      const steps = Math.min(3, Math.floor(accumulated / interval))
-      accumulated = 0
-      for (let i = 0; i < steps; i++) generator.step()
+    // A timer, not animation frames: the display would wake this 60 to 120 times a second for 12 frames.
+    const frames = window.setInterval(() => {
+      if (document.hidden) return
+      generator.step()
       paint()
       layer.classList.toggle('bs-idle--flash', generator.flash)
-    }
-    raf = requestAnimationFrame(loop)
+    }, 1000 / SCENE_FPS)
     // Output or a dialog arriving means the user's work matters more than the scene.
     const check = () => {
       const next = idleTick(stateRef.current, performance.now(), context())
@@ -159,7 +151,7 @@ export function IdleLayer({ minutes, choice, area = 'full', request, dismiss }: 
     }
     const offPulse = subscribeOutputPulse(check)
     const dialogWatch = window.setInterval(check, 3000)
-    return () => { cancelAnimationFrame(raf); offPulse(); window.clearInterval(dialogWatch) }
+    return () => { window.clearInterval(frames); offPulse(); window.clearInterval(dialogWatch) }
   }, [scene])
 
   // A scene dismissed because work arrived (not input) starts the wait again.

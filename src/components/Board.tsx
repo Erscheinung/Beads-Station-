@@ -412,6 +412,12 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
     return () => window.removeEventListener('board:cursor', onBoardCursor as EventListener)
   }, [moveFocusGrid])
 
+  const doneFooter = (total: number) => total > DONE_DEFAULT_LIMIT ? (
+    <button type="button" className="bs-show-more-btn" onClick={() => setShowAllDone(prev => !prev)}>
+      {showAllDone ? `Show newest ${DONE_DEFAULT_LIMIT}` : `Show all ${total}`}
+    </button>
+  ) : null
+
   // Keyboard navigation directly on the board element (roving tabindex model).
   // Stop propagation ONLY for keys handled here so Space leader, Cmd+K palette,
   // Cmd+P, and Shift+Tab still reach useVimNav untouched.
@@ -420,6 +426,9 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
     if (isEditableElement(event.target)) return
 
     const key = event.key
+    // A focused button answers to Enter itself: Cancel must not close the ticket.
+    // Stopped here, or the window listener would open the current card instead.
+    if (key === 'Enter' && event.target instanceof Element && event.target.closest('button, a')) { event.stopPropagation(); return }
     const active = activeCardId ? graph.byId.get(activeCardId) ?? null : null
 
     if (confirmCloseId) {
@@ -843,6 +852,7 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
                                 estimatedItemHeight={prefs.density === 'compact' ? 58 : 96}
                                 renderItem={issue => renderCard(issue, { hideEpicChip: true })}
                                 emptyText="Empty"
+                                footerSlot={col.id === 'done' ? doneFooter(fullItems.length) : null}
                               />
                             )
                           })}
@@ -861,15 +871,7 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
               const totalInCol = col.items.length
               const truncated = isDoneCol && !showAllDone && totalInCol > DONE_DEFAULT_LIMIT
               const visibleItems = truncated ? col.items.slice(0, DONE_DEFAULT_LIMIT) : col.items
-              const footer = isDoneCol && totalInCol > DONE_DEFAULT_LIMIT ? (
-                <button
-                  type="button"
-                  className="bs-show-more-btn"
-                  onClick={() => setShowAllDone(prev => !prev)}
-                >
-                  {showAllDone ? `Show newest ${DONE_DEFAULT_LIMIT}` : `Show all ${totalInCol}`}
-                </button>
-              ) : null
+              const footer = isDoneCol ? doneFooter(totalInCol) : null
 
               return (
                 <Column

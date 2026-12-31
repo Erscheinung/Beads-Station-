@@ -9,9 +9,8 @@ import { openToken, startQuickSelect } from '../state/keyModes'
 import { copyText, findTerminalSession } from '../lib/terminalSessions'
 import { dispatchCommand, shortcutLabel, useCommandBindings } from '../state/commands'
 import { isTranscriptOpen, toggleTranscript, transcriptTarget } from '../state/paneTranscript'
-import { agentLaunchCommand } from '../state/sessionPreferences'
-import { launchInTerminalPane } from '../state/termPanes'
 import { closeFocusedPane } from './TerminalPanes'
+import { startLauncher } from './TopBar'
 
 interface Item {
   id: string
@@ -78,7 +77,7 @@ function OpenPaneMenu({ menu }: { menu: PaneMenuState }) {
       [
         ...(target ? [{ id: 'transcript', label: isTranscriptOpen(paneId) ? 'Hide transcript' : 'Show transcript beside it', icon: 'book', run: () => toggleTranscript(paneId) }] : []),
         ...(leaf.agentCli && live ? [{ id: 'handoff', label: 'Save a handoff note', icon: 'note', run: command('saveHandoff') }] : []),
-        ...(!leaf.agentCli ? (['claude', 'codex', 'gemini'] as const).map(id => ({ id: `start-${id}`, label: `Start ${id[0].toUpperCase()}${id.slice(1)} beside it`, icon: 'play', run: () => launchInTerminalPane(agentLaunchCommand(id)) })) : []),
+        ...(!leaf.agentCli ? (['claude', 'codex', 'gemini'] as const).map(id => ({ id: `start-${id}`, label: `Start ${id[0].toUpperCase()}${id.slice(1)} beside it`, icon: 'play', run: () => startLauncher(id) })) : []),
       ],
       [
         { id: 'folder', label: 'Show folder in Finder', icon: 'folder-opened', run: () => { void runPaneAction('revealFolder', paneId) } },
@@ -104,14 +103,19 @@ function OpenPaneMenu({ menu }: { menu: PaneMenuState }) {
     focusPane(paneId)
     item.run()
     // Splits, zoom and copy leave you typing where you were.
-    if (!['find', 'close', 'theme', 'quick'].includes(item.id)) typeIntoActiveShell()
+    if (!['find', 'close', 'theme', 'quick', 'start-gemini'].includes(item.id)) typeIntoActiveShell()
   }
   const latest = useRef({ at, flat, run })
   latest.current = { at, flat, run }
 
+  // The pane went away under the menu: without this, an invisible menu would keep taking every key.
+  const gone = !leaf
+  useEffect(() => { if (gone) closePaneMenu() }, [gone])
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const { at, flat, run } = latest.current
+      if (flat.length === 0) return
       if (event.key === 'Escape') { closePaneMenu(); typeIntoActiveShell() }
       else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') setAt((at + (event.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + flat.length) % flat.length)
       else if (event.key === 'Enter' || event.key === ' ') { if (flat[at]) run(flat[at]) }

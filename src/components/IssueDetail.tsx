@@ -104,22 +104,19 @@ export function IssueDetail({ repoPath }: Props) {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [open, closeDialog])
 
+  const openId = open?.id ?? null
   const jumpTo = useCallback((targetId: string) => {
-    setOpen(current => {
-      if (!current || current.id === targetId) return current
-      setHistory(prev => [...prev, current.id])
-      return { id: targetId, issue: null, error: null, loading: true }
-    })
-  }, [])
+    if (!openId || openId === targetId) return
+    setHistory(prev => [...prev, openId])
+    setOpen({ id: targetId, issue: null, error: null, loading: true })
+  }, [openId])
 
   const goBack = useCallback(() => {
-    setHistory(prev => {
-      if (prev.length === 0) return prev
-      const previousId = prev[prev.length - 1]
-      setOpen({ id: previousId, issue: null, error: null, loading: true })
-      return prev.slice(0, -1)
-    })
-  }, [])
+    const previousId = history[history.length - 1]
+    if (!previousId) return
+    setHistory(prev => prev.slice(0, -1))
+    setOpen({ id: previousId, issue: null, error: null, loading: true })
+  }, [history])
 
   const links = useMemo(() => {
     if (!open?.issue) {
