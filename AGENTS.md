@@ -626,6 +626,10 @@ Cat nudges to tabs and splits, OSC 133 failed commands, Needs you in the top bar
 
 Opt-in phone alerts: Claude Code's Remote Control for sessions the app starts or resumes, a presence file that keeps the phone quiet while the user is at the Mac, and experimental Apple Reminders alerts for Codex, Gemini and long commands. Done in a cloud checkout without `bd`: reconcile the beads on the Mac (suggested epic `Code-029`, one child per row of `docs/roadmap-0.2/PLAN-0.2.9.md`). Details in `CLAUDE.md`. Next step: the user runs the `v0.2.9` build from Actions, then `docs/roadmap-0.2/prompts/HANDS-ON-0.2.9.md`; part 4 (hidden for a long time) is the riskiest.
 
+## v0.3.2 handoff (2027-01-01)
+
+Epic `Code-xc15`. Terminals: real size at spawn, agents open where there is room, kept terminals with a writer thread each and acknowledged output, the saved screen above a restarted shell. Small windows, Shift+H/L on requests, WebKit runs of the browser tests (`npm run test:webkit`). Nothing has been clicked through in the packaged app; the installed one was still 0.2.7. Next step: `docs/roadmap-0.2/prompts/HANDS-ON-0.3.2.md`.
+
 ## v0.3.1 handoff (2026-12-31)
 
 Security fix on top of v0.3.0: ticket titles and TODO notes are sanitised before they are typed into a shell (`src/lib/shellQuote.ts`). Both versions are released on both repositories.

@@ -7,6 +7,14 @@ import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 export const LAST_SEEN_VERSION_KEY = 'beads-station.last-seen-version'
 
 export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
+  '0.3.2': [
+    'New terminals start at the size of their pane, so the first lines a program prints are no longer wrapped for a narrower one.',
+    'An agent you start opens beside your work only when there is room for both. Otherwise it gets its own tab.',
+    'Terminals kept running after you quit: one stuck program can no longer freeze the others, and a flood of output waits for the window instead of piling up.',
+    'A shell that had to start again shows its last screen above the new prompt.',
+    'Small windows: buttons fold to icons instead of running off the edge. The outline of the active pane is back.',
+    'Designer requests: Shift+L moves a card on and Shift+H moves it back. Finishing one asks first.',
+  ],
   '0.3.1': [
     'Security fix: the words of a ticket or a TODO note can no longer act as a command when you give it to an agent. This mattered most on Windows, and for repositories other people write to.',
   ],

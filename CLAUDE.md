@@ -292,6 +292,17 @@ Automated evidence only; hands-on list in `docs/roadmap-0.2/prompts/HANDS-ON-0.3
 - **CI**: `checks.yml` runs on pull requests (types, unit, browser in three shards, Rust on three systems). `release.yml` uses `docs/releases/<tag>.md` as the release text.
 - `shots-030.spec.ts` with `BS_LOOK=<folder> BS_THEMES=a,b` renders every new surface; README images come from it.
 
+## v0.3.2 (epic `Code-xc15`)
+
+Automated evidence only; hands-on list in `docs/roadmap-0.2/prompts/HANDS-ON-0.3.2.md`.
+
+- **Spawn size** (`firstSize` in `terminalSessions.ts`). A shell waits up to 400 ms for its pane to have a size before `pty_spawn`. Never spawn at xterm's default 80x24: a program wraps its first lines for that width and they stay wrong.
+- **Where a pane opens** (`roomFor`, `openWithRoom` in `termPanes.ts`). Anything the app opens by itself asks for room first and falls back to a tab. The user's own Split commands never do.
+- **Kept terminals** (`pty_host.rs`). Typed input goes through a writer thread per terminal, because a program that does not read blocks that write and the request loop serves every pane. Output is paced only when both sides said `flow` (host in `hello`, app on `spawn`/`attach`); the ack is `{"op":"ack"}`. Both are additive, so 0.3.1 apps and hosts still work with this version.
+- **Saved screen** (`screenBefore`). Written to the view only, never to the shell; not for agent panes, full-screen programs, or a kept shell that is still running.
+- **Pane outline** is an overlay (`.bs-pane-ring`). An inset shadow on the pane is hidden by the terminal.
+- **WebKit**: `npm run test:webkit` runs the browser tests in the Mac app's engine. It is still not WKWebView in the packaged app.
+
 ## Future: Svelte migration (`Code-cuh`)
 
 Migrate the React/TSX frontend to Svelte 5 **incrementally and in readable,
