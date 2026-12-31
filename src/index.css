@@ -65,6 +65,9 @@
   --bg-elev: var(--bs-bg-elev);
   --border: var(--bs-border);
   --accent: var(--bs-blue);
+
+  /* For reading: menus, cards and sheets. Terminal text stays monospaced. */
+  --bs-font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
 }
 
 :root[data-bs-density='compact'] { --bs-density-factor: .75; }
@@ -688,16 +691,6 @@ body {
 }
 
 /* Notification panel (Code-s8b): one row per waiting pane. */
-.bs-notification-panel { width: min(560px, calc(100vw - 48px)); max-width: none; }
-.bs-notification-panel__list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
-.bs-notification-panel__list li { display: flex; gap: 8px; align-items: stretch; border-top: 1px solid var(--bs-border); padding: 6px 0; }
-.bs-notification-panel__list li > button { font: inherit; font-size: 11px; color: var(--bs-fg); background: var(--bs-bg-elev); border: 1px solid var(--bs-border); cursor: pointer; padding: 4px 8px; }
-.bs-notification-panel__jump { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; text-align: left; }
-.bs-notification-panel__jump:focus-visible { outline: 2px solid var(--bs-blue); outline-offset: 1px; }
-.bs-notification-panel__where { color: var(--bs-fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bs-notification-panel__message { grid-column: 1; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bs-notification-panel__time { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--bs-fg-muted); }
-.bs-toolbar__waiting { color: var(--bs-yellow); border-color: var(--bs-yellow); }
 
 /* Browser pane (Code-470). */
 .bs-browser__inline { border: none; background: transparent; color: var(--bs-blue); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }

@@ -421,7 +421,7 @@ export function SettingsPanel() {
           <label className="bs-settings__row"><span>Only when I'm not looking at that pane<small>Stay silent while this window is focused and the pane is the one on screen.</small></span><input aria-label="Only when I'm not looking at that pane" type="checkbox" checked={notificationPrefs.sounds.onlyWhenAway} onChange={e => setNotificationPreferences({ sounds: { ...notificationPrefs.sounds, onlyWhenAway: e.target.checked } })} /></label>
           </>}
           <p className="bs-settings__note">{waitingPanes === 0 ? 'No panes are waiting.' : `${waitingPanes} pane${waitingPanes === 1 ? ' is' : 's are'} waiting.`} Jump to the latest one with {shortcutLabel(bindings.notificationJump) || 'the command palette'}, or list them all with {shortcutLabel(bindings.notificationPanel) || 'the command palette'}.</p>
-          <button disabled={waitingPanes === 0} onClick={clearAllPaneNotifications}>Clear pane notifications</button>
+          <button disabled={waitingPanes === 0} onClick={() => clearAllPaneNotifications()}>Clear pane notifications</button>
         </>}
         {section === 'Keyboard shortcuts' && <>
           <p className="bs-settings__note">macOS keeps Command+Tab, Command+Space, Command+` and Command+H for itself, so they cannot be recorded. Control chords work instead (for example Control+Tab), and Control with a single key always goes to the shell.</p>

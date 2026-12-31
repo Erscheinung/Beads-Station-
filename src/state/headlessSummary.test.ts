@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PolicyEvent } from './headlessPolicy'
 import {
   advanceDigest,
-  changeSummary,
+  foldUnchanged, changeSummary,
   mergeUsage,
   usageParts,
   classifyTool,
@@ -373,6 +373,12 @@ describe('reader summary', () => {
     expect(files[0].edits[1].patch.lines.map(l => l.text)).toEqual(['s', 't'])
     expect(failures.map(s => s.result?.text)).toEqual(['Rejected'])
     expect(changeSummary(initial.nodes).failures).toEqual([])
+  })
+
+  it('counts only the lines an edit really changed', () => {
+    expect(foldUnchanged(['-a', '-b', '-c', '+a', '+x', '+y', '+c'])).toEqual([' a', '-b', '+x', '+y', ' c'])
+    expect(foldUnchanged(['-a', '+a', '+a'])).toEqual([' a', '+a'])
+    expect(foldUnchanged(['@@', '+only', ' ctx', '-gone'])).toEqual(['@@', '+only', ' ctx', '-gone'])
   })
 
   it('uses hunk coordinates, skips file headers and marks clipped patches', () => {

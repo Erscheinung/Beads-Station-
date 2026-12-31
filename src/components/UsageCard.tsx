@@ -52,6 +52,17 @@ export function LimitUnderline({ provider }: { provider: UsageProvider }) {
   return <span className="bs-limit-line" data-tone={tightest.tone} data-provider={provider} aria-hidden><i style={{ transform: `scaleX(${tightest.left! / 100})` }} /></span>
 }
 
+/** One line: what is left, for places that already have a title. Opens the card. */
+export function LimitsLeft({ provider }: { provider: UsageProvider }) {
+  const limits = useAccountLimits(provider)
+  const parts = [limits?.fiveHour && meterView('Session', limits.fiveHour), limits?.weekly && meterView('Week', limits.weekly)]
+    .filter((view): view is MeterView => !!view && view.left !== null)
+  if (parts.length === 0) return null
+  return <button type="button" className="bs-limits-left" data-testid="limits-left" {...usageHover(provider)} onClick={event => openUsageCard(provider, event.currentTarget, { pinned: true })}>
+    {parts.map(view => <span key={view.label} data-tone={view.tone}>{view.label} <b>{view.left}%</b></span>)} left
+  </button>
+}
+
 export function UsageCardHost() {
   const card = useUsageCard()
   // The leader and the palette open it without a pointer: hang it from the provider of the focused pane.

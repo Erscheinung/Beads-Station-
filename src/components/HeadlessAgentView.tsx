@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { createPortal } from 'react-dom'
 import './HeadlessAgentView.css'
 import { ProviderMark, PROVIDER_NAME } from './ProviderMark'
+import { LimitsLeft } from './UsageCard'
 import { MarkdownText } from './LazyMarkdown'
 import { terminalTailLines } from '../lib/terminalSessions'
 import { useSwipeDismiss } from '../lib/useSwipeDismiss'
@@ -374,6 +375,7 @@ const Card = memo(function Card({ run, surface, visible }: ViewerProps & { visib
         <div role="group" aria-label="Run view">
           {VIEWS.map(v => <button type="button" key={v} aria-pressed={view === v} onClick={() => select(v)}>{v}</button>)}
         </div>
+        <LimitsLeft provider={run.provider} />
       </div>
       {view === 'Activity'
         ? <Activity tools={digest.counts.tools} nodes={digest.nodes} dropped={run.droppedEvents} cwd={run.cwd} alive={run.alive} />

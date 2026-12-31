@@ -605,6 +605,32 @@ function editText(event: PolicyEvent) {
   return [...lines(old, '-'), ...lines(next, '+')]
 }
 
+/**
+ * An edit tool sends the whole old text and the whole new text. Lines that are
+ * the same at the start and end of that pair were not changed: show them once,
+ * as context, and do not count them.
+ */
+export function foldUnchanged(lines: readonly string[]): string[] {
+  const out: string[] = []
+  for (let i = 0; i < lines.length;) {
+    let mid = i
+    while (mid < lines.length && lines[mid].startsWith('-')) mid++
+    let end = mid
+    while (end < lines.length && lines[end].startsWith('+')) end++
+    if (mid === i || end === mid) { out.push(...lines.slice(i, Math.max(end, i + 1))); i = Math.max(end, i + 1); continue }
+    const old = lines.slice(i, mid), next = lines.slice(mid, end)
+    const same = (a: string, b: string) => a.slice(1) === b.slice(1)
+    let head = 0
+    while (head < old.length && head < next.length && same(old[head], next[head])) head++
+    let tail = 0
+    while (tail < old.length - head && tail < next.length - head && same(old[old.length - 1 - tail], next[next.length - 1 - tail])) tail++
+    const context = (line: string) => ' ' + line.slice(1)
+    out.push(...old.slice(0, head).map(context), ...old.slice(head, old.length - tail), ...next.slice(head, next.length - tail), ...old.slice(old.length - tail).map(context))
+    i = end
+  }
+  return out
+}
+
 // Cache by immutable call so a late result or another tool doesn't reparse a patch.
 const parsed = new WeakMap<PolicyEvent, FilePatch[]>()
 
@@ -636,7 +662,7 @@ export function filePatches(step: DigestStep): FilePatch[] {
   // The native reader clips long strings with an ellipsis and caps Edit sides at 24 lines.
   const clipped = source.endsWith('…') || !!event.input?.endsWith('…') || fallback.length > raw.length
   const patches = sections.map(({ path, lines }, i) => {
-    const rows = patchLines(lines)
+    const rows = patchLines(foldUnchanged(lines))
     return {
       path, lines: rows, shortened: clipped && i === sections.length - 1,
       added: rows.filter(row => row.kind === 'add').length,

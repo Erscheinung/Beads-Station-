@@ -135,17 +135,66 @@ function systemNotificationTitle(paneId: string): string {
 }
 
 export function clearPaneNotification(paneId: string): void {
-  if (!notifications.has(paneId)) return
+  const gone = notifications.get(paneId)
+  if (!gone) return
+  remember(gone)
   const next = new Map(notifications)
   next.delete(paneId)
   notifications = next
   emit()
 }
 
-export function clearAllPaneNotifications(): void {
-  if (notifications.size === 0) return
-  notifications = new Map()
+/** Clear everything, or with `tone` only that kind ("clear what is finished"). */
+export function clearAllPaneNotifications(tone?: NotificationTone): void {
+  const next = new Map(notifications)
+  for (const [paneId, notification] of notifications) {
+    if (tone && notificationTone(notification) !== tone) continue
+    remember(notification)
+    next.delete(paneId)
+  }
+  if (next.size === notifications.size) return
+  notifications = next
   emit()
+}
+
+/** What a notification wants from you: an answer, a look at an error, or nothing. */
+export type NotificationTone = 'asks' | 'failed' | 'done'
+export function notificationTone({ source, message }: Pick<PaneNotification, 'source' | 'message'>): NotificationTone {
+  if (/\berror|\bfailed\b|exit(ed)? (code |status )?[1-9]/i.test(message)) return 'failed'
+  if (source === 'command') return 'done'
+  return classifySoundEvent(source, message) === 'waiting' ? 'asks' : 'done'
+}
+
+// ---- earlier and snoozed --------------------------------------------------
+
+const EARLIER_LIMIT = 12
+let earlier: readonly PaneNotification[] = []
+function remember(notification: PaneNotification): void {
+  earlier = [notification, ...earlier.filter(old => old.paneId !== notification.paneId || old.at !== notification.at)].slice(0, EARLIER_LIMIT)
+}
+/** The last few you have already seen or dismissed, newest first. In memory only. */
+export function earlierPaneNotifications(): readonly PaneNotification[] { return earlier }
+
+const snoozes = new Map<string, ReturnType<typeof setTimeout>>()
+/** Take a pane off the list and ring again later, unless you have been there meanwhile. */
+export function snoozePaneNotification(paneId: string, ms: number): void {
+  const notification = notifications.get(paneId)
+  if (!notification) return
+  const next = new Map(notifications)
+  next.delete(paneId)
+  notifications = next
+  clearTimeout(snoozes.get(paneId))
+  snoozes.set(paneId, setTimeout(() => {
+    snoozes.delete(paneId)
+    if (!locatePane(paneId) || isAttended(paneId) || notifications.has(paneId)) return
+    notifications = new Map(notifications).set(paneId, { ...notification, at: Date.now() })
+    emit()
+  }, ms))
+  emit()
+}
+function wake(paneId: string): void {
+  clearTimeout(snoozes.get(paneId))
+  snoozes.delete(paneId)
 }
 
 /** Workspaces that contain at least one notifying pane. */
@@ -173,6 +222,7 @@ export function showPane(paneId: string): boolean {
   const workspaceId = revealPane(paneId)
   if (workspaceId !== null) window.dispatchEvent(new CustomEvent('workspace:activate', { detail: { id: workspaceId } }))
   setFocused('terminal')
+  wake(paneId)
   clearPaneNotification(paneId)
   return true
 }
@@ -185,10 +235,12 @@ export function jumpToLatestPaneNotification(): boolean {
 // ---- attendance sweep ---------------------------------------------------
 
 function sweep(): void {
+  for (const paneId of snoozes.keys()) if (isAttended(paneId)) wake(paneId)
   if (notifications.size === 0) return
   let next: Map<string, PaneNotification> | null = null
   for (const paneId of notifications.keys()) {
     if (locatePane(paneId) && !isAttended(paneId)) continue
+    remember(notifications.get(paneId)!)
     next ??= new Map(notifications)
     next.delete(paneId)
   }
@@ -277,6 +329,8 @@ if (typeof window !== 'undefined') {
 
 export function __resetPaneNotificationsForTest(): void {
   seenOnScreen.clear()
+  for (const paneId of [...snoozes.keys()]) wake(paneId)
+  earlier = []
   notifications = new Map()
   lastKeyAt = 0
   badgeShown = 0

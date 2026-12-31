@@ -184,26 +184,30 @@ test('Install prepares the update and replaces nothing until Restart to update',
   await expect.poll(async () => (await calls(page, 'app_apply_update')).length).toBe(1)
 })
 
-test('the waiting-panes panel lists each waiting pane, jumps to one and dismisses another', async ({ page }) => {
+test('the inbox lists what needs you, works from the keyboard, and keeps what you dismissed', async ({ page }) => {
   await split(page)
-  await output(page, 0, '\u001b]777;notify;Build;finished\u0007')
-  const waiting = page.getByRole('button', { name: /^Waiting 1/ })
-  await expect(waiting).toBeVisible()
-  await waiting.click()
-
-  const panel = page.getByRole('dialog', { name: 'Waiting panes' })
-  await expect(panel).toContainText('Build: finished')
-  await expect(panel).toContainText('terminal · tab 1')
-  await panel.getByRole('button', { name: /^Dismiss notification/ }).click()
-  await expect(panel).toContainText('Nothing is waiting for you.')
+  await output(page, 0, 'Shall I run the migration?\r\n\u001b]777;notify;Claude Code;Waiting for your input\u0007')
+  await page.getByTestId('topbar-needs-you').click()
+  const inbox = page.getByRole('dialog', { name: 'Needs you' })
+  const asks = inbox.getByRole('region', { name: 'Waiting for an answer' })
+  await expect(asks).toContainText('Waiting for your input')
+  await expect(asks).toContainText('tab 1')
+  // Enough of the pane's screen to decide whether to go there.
+  await expect(asks).toContainText('Shall I run the migration?')
+  // The question comes first, so d dismisses it; the gate below it stays.
+  await page.keyboard.press('d')
+  await expect(asks).toHaveCount(0)
   await expect(page.locator('[data-pane-notification]')).toHaveCount(0)
+  await inbox.getByRole('button', { name: 'Earlier' }).click()
+  await expect(inbox.getByRole('region', { name: 'Earlier' })).toContainText('Waiting for your input')
   await page.keyboard.press('Escape')
-  await expect(panel).toHaveCount(0)
+  await expect(inbox).toHaveCount(0)
 
-  // Jumping focuses the pane that notified and closes the panel.
+  // Enter goes to the pane that asked and closes the inbox.
   await output(page, 0, '\u0007')
   await page.keyboard.press('Meta+i')
-  await page.getByRole('dialog', { name: 'Waiting panes' }).locator('.bs-notification-panel__jump').click()
-  await expect(page.getByRole('dialog', { name: 'Waiting panes' })).toHaveCount(0)
+  await expect(asks).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(inbox).toHaveCount(0)
   await expect(page.locator('[data-pane-notification]')).toHaveCount(0)
 })

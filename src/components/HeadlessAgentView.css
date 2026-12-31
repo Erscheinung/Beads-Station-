@@ -129,7 +129,7 @@
 }
 .bs-hw-now[data-state=running] .codicon::before { content: none; }
 .bs-hw-quiet { grid-column: 2; font-size: 13px; }
-.bs-hw-nav { padding: 0 var(--pad) 12px; flex: none; border-bottom: 1px solid var(--bs-border-faint); }
+.bs-hw-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 var(--pad) 12px; flex: none; border-bottom: 1px solid var(--bs-border-faint); }
 .bs-hw-nav > div {
   display: inline-flex;
   padding: 3px;
