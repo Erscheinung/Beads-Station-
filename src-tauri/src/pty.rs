@@ -103,6 +103,9 @@ fn hosted(id: u32) -> Option<Arc<HostedPty>> {
 #[derive(Clone, Serialize)]
 struct PtyExitPayload {
     id: u32,
+    /// Another window has this shell now. It has not ended.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    taken: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -444,6 +447,7 @@ fn spawn_hosted(
     let flow = client.has_flow();
     client.listen(&key, Box::new(move |event| {
         use crate::pty_host::HostEvent;
+        let taken = matches!(event, HostEvent::Taken);
         let ended = match event {
             HostEvent::Data { data, replay } => {
                 let ack = if flow && !replay { data.len() } else { 0 };
@@ -459,7 +463,7 @@ fn spawn_hosted(
         };
         if ended {
             HOSTED.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-            let _ = window.emit(&exit_channel, PtyExitPayload { id });
+            let _ = window.emit(&exit_channel, PtyExitPayload { id, taken });
         }
     }));
     let alive = client
@@ -593,7 +597,7 @@ pub async fn pty_spawn(
             if !data.is_empty() {
                 let _ = window.emit(&channel, PtyDataPayload { id, data, replay: false, ack: 0 });
             }
-            let _ = window.emit(&format!("pty_exit:{event_key}"), PtyExitPayload { id });
+            let _ = window.emit(&format!("pty_exit:{event_key}"), PtyExitPayload { id, taken: false });
             let handle = PTYS.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
             if let Some(handle) = handle {
                 if let Ok(mut child) = handle.child.lock() {

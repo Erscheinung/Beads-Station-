@@ -138,8 +138,10 @@ export function IdleLayer({ minutes, choice, area = 'full', request, dismiss }: 
     const paint = () => { pre.innerHTML = frameHtml(generator.render(), generator.tones()) }
     paint()
     // A timer, not animation frames: the display would wake this 60 to 120 times a second for 12 frames.
+    // Behind another app a third of the frames is plenty.
+    let tick = 0
     const frames = window.setInterval(() => {
-      if (document.hidden) return
+      if (document.hidden || (!document.hasFocus() && ++tick % 3 !== 0)) return
       generator.step()
       paint()
       layer.classList.toggle('bs-idle--flash', generator.flash)

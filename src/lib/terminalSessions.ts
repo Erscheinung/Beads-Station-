@@ -17,7 +17,7 @@ import { getNotificationPreferences } from '../state/notificationPreferences'
 import { noteCommandEnd, noteTerminalOutput } from '../state/charmSignals'
 import { CommandTracker, formatDuration, isFailure, parseOsc133 } from './osc133'
 import { openExternal } from './openExternal'
-import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, screenBefore, BEFORE_MARK, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
+import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, forgetPaneHostKey, screenBefore, BEFORE_MARK, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
 import { findFilePaths, findLineTokens, isOpenableWebUrl, mediaKind, type LineToken } from './terminalLinks'
 import { openInEditor } from './openInEditor'
 import { peekTerminalPath } from '../state/mediaPeek'
@@ -121,6 +121,8 @@ const ACK_IDLE_MS = 50
 const SCREEN_CHECKPOINT_MS = 5000
 // How often a visible pane checks which agent CLI (and session) it is running.
 const FOREGROUND_POLL_MS = 3000
+/** Each look reads the process list, so an unfocused window looks every 12 s, not every 3. */
+const UNFOCUSED_EVERY = 4
 
 // A downward gesture that lands this close to the live bottom means "back to
 // live output". Rounding of fractional row heights can leave the last wheel
@@ -322,6 +324,8 @@ export class TerminalSession {
   private quietTimer: ReturnType<typeof setTimeout> | null = null
   private readonly quiet = new QuietWorkTracker()
   private startupCommand: string | null = null
+  /** This pane joined a kept shell that was already running, and has not told its owner yet. */
+  private joinedRunning = false
   private startupSubmit = true
   private sawOutput = false
   // The agent CLI in the foreground; Gemini is tracked for usage only (no resume).
@@ -893,6 +897,7 @@ export class TerminalSession {
       .catch(() => { /* exited, or a backend without foreground inspection */ })
       .finally(() => { this.foregroundInFlight = false })
   }
+  private unfocusedTicks = 0
   /** Poll the foreground every few seconds while this pane is on screen. */
   private startForegroundPolling() {
     if (this.foregroundTimer !== null) return
@@ -901,11 +906,16 @@ export class TerminalSession {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       // Parked or detached views are not on screen; checkpoints still observe them now and then.
       if (!this.attachedHost || !this.attachedHost.isConnected || this.element.parentElement !== this.attachedHost) return
+      // Behind another app this only has to notice changes now and then.
+      if (!document.hasFocus() && ++this.unfocusedTicks % UNFOCUSED_EVERY !== 0) return
       this.observeForeground()
     }, FOREGROUND_POLL_MS)
   }
   /** Run one command in the new shell after it has printed its first output. */
   runWhenReady(command: string, submit = true) {
+    // The history arrives before the spawn call returns, so a command queued for
+    // a new shell would land in whatever is running there.
+    if (this.joinedRunning) return
     this.startupCommand = command
     this.startupSubmit = submit
     if (this.sawOutput) this.flushStartupCommand()
@@ -941,6 +951,7 @@ export class TerminalSession {
             // Its bells and notifications already happened; and nothing may be
             // typed into a program that is already running there.
             this.startupCommand = null
+            this.joinedRunning = true
             this.replaying = true
             this.terminal.write(data, () => { this.replaying = false })
             this.sawOutput = true
@@ -959,14 +970,16 @@ export class TerminalSession {
       })
       if (this.closed) { output(); return }
       this.releases.push(output)
-      const exit = await listen<{ id: number }>(`pty_exit:${eventKey}`, () => {
+      const exit = await listen<{ id: number; taken?: boolean }>(`pty_exit:${eventKey}`, event => {
         if (this.closed) return
+        // The other window owns that shell now: closing this pane must not end it.
+        if (event?.payload?.taken) forgetPaneHostKey(this.paneId)
         const pending = this.outputNormalizer.finish()
         if (pending) this.terminal.write(pending)
         this.phase = 'exited'
         if (this.foregroundTimer !== null) { clearInterval(this.foregroundTimer); this.foregroundTimer = null }
         clearPaneUsage(this.paneId)
-        this.terminal.write('\r\n[process exited]\r\n')
+        if (!event?.payload?.taken) this.terminal.write('\r\n[process exited]\r\n')
         this.notify()
       })
       if (this.closed) { exit(); return }
@@ -981,6 +994,7 @@ export class TerminalSession {
       // A fast-exiting shell can emit exit before spawn's response arrives.
       if (this.phase === 'starting') this.phase = 'running'
       onSpawn(this.paneId, id)
+      this.joinedRunning = false
       this.startForegroundPolling()
       this.resize()
       // Layout may have changed while spawn was pending; apply it now rather

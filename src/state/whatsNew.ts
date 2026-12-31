@@ -11,6 +11,7 @@ export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
     'New terminals start at the size of their pane, so the first lines a program prints are no longer wrapped for a narrower one.',
     'An agent you start opens beside your work only when there is room for both. Otherwise it gets its own tab.',
     'Terminals kept running after you quit: one stuck program can no longer freeze the others, and a flood of output waits for the window instead of piling up.',
+    'Fixed: a resume command could land in a program that was already running, two workspaces could share one shell, and work given to an agent could open in the wrong workspace if you switched quickly.',
     'A shell that had to start again shows its last screen above the new prompt.',
     'Small windows: buttons fold to icons instead of running off the edge. The outline of the active pane is back.',
     'Designer requests: Shift+L moves a card on and Shift+H moves it back. Finishing one asks first.',

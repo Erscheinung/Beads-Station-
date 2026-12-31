@@ -19,7 +19,7 @@ import {
 import { Card } from './Card'
 import { Column } from './Column'
 import { useBdSnapshot, invalidate } from '../lib/bdCache'
-import { AGENT_NAME, WORK_LABEL, giveToAgent, useRunningAgents } from '../lib/boardWork'
+import { AGENT_NAME, WORK_LABEL, giveToAgent, startedText, useRunningAgents } from '../lib/boardWork'
 import { showPane } from '../state/paneNotifications'
 import { BoardWork } from './board/BoardWork'
 import { BoardReader } from './board/BoardReader'
@@ -354,7 +354,7 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
 
   const handleGive = useCallback((issue: Issue) => {
     giveToAgent(repoPath, prefs.agent, { ticket: issue })
-      .then(started => { if (started) pushToast(`${AGENT_NAME[prefs.agent]} started on ${issue.id}.`) })
+      .then(started => { if (started) pushToast(started === 'now' ? `${AGENT_NAME[prefs.agent]} started on ${issue.id}.` : startedText(prefs.agent, started)) })
       .catch(reason => pushToast(`Not started: ${reason}`, 'error'))
   }, [prefs.agent, pushToast, repoPath])
 

@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import { noteTitle, oneLine, openNotes, type CodeNote } from './boardWork'
+import { describe, expect, it, vi } from 'vitest'
+
+const native = vi.hoisted(() => ({ invoke: vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null) }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }))
+
+import { giveToAgent, noteTitle, oneLine, openNotes, type CodeNote } from './boardWork'
+import { setActiveProject, takePaneStartup, workspaceLeaves } from '../state/termPanes'
 
 const note = (over: Partial<CodeNote> = {}): CodeNote => ({ path: 'src/pay.ts', line: 12, kind: 'TODO', text: 'handle expired cards', ...over })
 
@@ -17,5 +22,27 @@ describe('work from the Board', () => {
     expect(openNotes(notes, new Set(['src/pay.ts\nround totals once']), [kept])).toEqual([])
     // The same words in another file are another note.
     expect(openNotes([note({ path: 'src/other.ts' })], new Set(), [kept])).toHaveLength(1)
+  })
+})
+
+describe('switching workspace while an agent is being started', () => {
+  it('keeps the work in its own workspace, and does not start it twice', async () => {
+    let claimed: (() => void) | undefined
+    native.invoke.mockImplementation((command: string) => command === 'bd_claim' ? new Promise(done => { claimed = () => done(null) }) : Promise.resolve(null))
+    setActiveProject('alpha', '/repo/alpha')
+    const ticket = { id: 'alpha-42', title: 'Fix the race', status: 'open' as const }
+    const first = giveToAgent('/repo/alpha', 'claude', { ticket })
+    await vi.waitFor(() => expect(claimed).toBeDefined())
+    setActiveProject('beta', '/repo/beta')
+    claimed!()
+    expect(await first).toBe('later')
+    expect(workspaceLeaves().some(({ leaf }) => leaf.ticket === 'alpha-42')).toBe(false)
+
+    setActiveProject('alpha', '/repo/alpha')
+    const mine = workspaceLeaves().filter(({ leaf }) => leaf.ticket === 'alpha-42')
+    expect(mine).toHaveLength(1)
+    expect(mine[0].leaf.cwd).toBe('/repo/alpha')
+    expect(await giveToAgent('/repo/alpha', 'claude', { ticket: { ...ticket, status: 'in_progress' } })).toBeNull()
+    expect(takePaneStartup(mine[0].leaf.paneId)?.command).toContain('alpha-42')
   })
 })

@@ -92,12 +92,89 @@ fn restate_modes(modes: &BTreeMap<u32, bool>) -> String {
 
 // ── host ────────────────────────────────────────────────────────────────────
 
-type ClientWriter = Arc<Mutex<UnixStream>>;
+/// Lines waiting for one app, written by a thread of their own. An app that
+/// stops reading (frozen, suspended) must not hold a lock another app or
+/// another terminal needs, so queueing never blocks.
+struct ClientLink {
+    waiting: Mutex<Waiting>,
+    changed: std::sync::Condvar,
+    stream: UnixStream,
+}
 
-fn send(writer: &ClientWriter, message: &Value) -> bool {
+#[derive(Default)]
+struct Waiting {
+    lines: VecDeque<String>,
+    bytes: usize,
+    closed: bool,
+}
+
+type ClientWriter = Arc<ClientLink>;
+
+/// A terminal pauses while its app has this much unread.
+const CLIENT_QUEUE_BYTES: usize = 1024 * 1024;
+
+impl ClientLink {
+    fn start(stream: UnixStream) -> std::io::Result<ClientWriter> {
+        let mut out = stream.try_clone()?;
+        let link = Arc::new(Self { waiting: Mutex::default(), changed: std::sync::Condvar::new(), stream });
+        let queue = link.clone();
+        std::thread::spawn(move || loop {
+            let line = {
+                let mut waiting = lock(&queue.waiting);
+                loop {
+                    if let Some(line) = waiting.lines.pop_front() {
+                        break line;
+                    }
+                    if waiting.closed {
+                        return;
+                    }
+                    waiting = queue.changed.wait(waiting).unwrap_or_else(|poisoned| poisoned.into_inner());
+                }
+            };
+            let sent = out.write_all(line.as_bytes()).is_ok();
+            lock(&queue.waiting).bytes -= line.len();
+            queue.changed.notify_all();
+            if !sent {
+                queue.close();
+                return;
+            }
+        });
+        Ok(link)
+    }
+
+    /// The app is gone, or cannot be written to. Unblocks a write in progress.
+    fn close(&self) {
+        let mut waiting = lock(&self.waiting);
+        waiting.closed = true;
+        waiting.lines.clear();
+        drop(waiting);
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        self.changed.notify_all();
+    }
+
+    /// False when the app still has too much unread after `max_wait`.
+    fn has_room(&self, max_wait: Duration) -> bool {
+        let waiting = lock(&self.waiting);
+        let full = |waiting: &mut Waiting| !waiting.closed && waiting.bytes > CLIENT_QUEUE_BYTES;
+        match self.changed.wait_timeout_while(waiting, max_wait, full) {
+            Ok((_, result)) => !result.timed_out(),
+            Err(_) => true,
+        }
+    }
+}
+
+fn send(link: &ClientWriter, message: &Value) -> bool {
     let mut line = message.to_string();
     line.push('\n');
-    lock(writer).write_all(line.as_bytes()).is_ok()
+    let mut waiting = lock(&link.waiting);
+    if waiting.closed {
+        return false;
+    }
+    waiting.bytes += line.len();
+    waiting.lines.push_back(line);
+    drop(waiting);
+    link.changed.notify_all();
+    true
 }
 
 struct Output {
@@ -216,6 +293,7 @@ impl Host {
                 };
                 if !data.is_empty() {
                     terminal.record(&key, data);
+                    terminal.wait_for_reader();
                 }
             }
             let tail = decoder.finish();
@@ -335,6 +413,18 @@ impl Host {
 }
 
 impl HostTerminal {
+    /// Pause this terminal, and only this one, while its app is behind. Ends as
+    /// soon as the app catches up, goes away, or another one takes over.
+    fn wait_for_reader(&self) {
+        loop {
+            let subscriber = lock(&self.output).subscriber.as_ref().map(|(_, link)| link.clone());
+            match subscriber {
+                Some(link) if !link.has_room(FLOW_MAX_WAIT) => {}
+                _ => return,
+            }
+        }
+    }
+
     fn record(&self, key: &str, data: String) {
         let mut output = lock(&self.output);
         track_modes(&mut output.modes, &data);
@@ -358,22 +448,32 @@ impl HostTerminal {
     }
 }
 
+fn answer(host: &Arc<Host>, request: &Value, client: (u64, ClientWriter)) -> bool {
+    let id = request.get("id").cloned().unwrap_or(Value::Null);
+    let writer = client.1.clone();
+    let response = match host.handle(request, client) {
+        Ok(result) => json!({ "id": id, "ok": true, "result": result }),
+        Err(error) => json!({ "id": id, "ok": false, "error": error }),
+    };
+    send(&writer, &response)
+}
+
 fn serve_client(host: Arc<Host>, stream: UnixStream, client_id: u64) {
     let Ok(read_half) = stream.try_clone() else { return };
-    let writer: ClientWriter = Arc::new(Mutex::new(stream));
+    let Ok(writer) = ClientLink::start(stream) else { return };
     host.clients.fetch_add(1, Ordering::SeqCst);
     for line in BufReader::new(read_half).lines() {
         let Ok(line) = line else { break };
         let Ok(request) = serde_json::from_str::<Value>(&line) else { continue };
-        let id = request.get("id").cloned().unwrap_or(Value::Null);
-        let response = match host.handle(&request, (client_id, writer.clone())) {
-            Ok(result) => json!({ "id": id, "ok": true, "result": result }),
-            Err(error) => json!({ "id": id, "ok": false, "error": error }),
-        };
-        if !send(&writer, &response) {
+        // Looking at processes takes a while; typing in another pane must not wait for it.
+        if request.get("op").and_then(Value::as_str) == Some("foreground") {
+            let (host, writer) = (host.clone(), writer.clone());
+            std::thread::spawn(move || answer(&host, &request, (client_id, writer)));
+        } else if !answer(&host, &request, (client_id, writer.clone())) {
             break;
         }
     }
+    writer.close();
     // The app went away. Its terminals keep running and keep their history.
     for terminal in lock(&host.terminals).values() {
         let mut output = lock(&terminal.output);
@@ -386,6 +486,23 @@ fn serve_client(host: Arc<Host>, stream: UnixStream, client_id: u64) {
     host.touch();
 }
 
+/// The lock that goes with a socket. Waits a moment for a host that is just leaving.
+fn own_socket(socket: &Path, max_wait: Duration) -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let file = std::fs::File::create(socket.with_extension("lock")).ok()?;
+    let deadline = Instant::now() + max_wait;
+    loop {
+        // SAFETY: a valid descriptor, owned by `file`.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Some(file);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Run the host until it has been idle for a while. Never returns normally.
 pub fn run_host(socket: &Path) -> ! {
     // Detach from whatever started us: its exit must not take the shells along.
@@ -395,6 +512,9 @@ pub fn run_host(socket: &Path) -> ! {
         libc::signal(libc::SIGHUP, libc::SIG_IGN);
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
+    // One host per socket: a second one would take the name away from the first
+    // and leave its shells out of reach. Held until this process ends.
+    let Some(_owner) = own_socket(socket, Duration::from_secs(3)) else { std::process::exit(0) };
     let _ = std::fs::remove_file(socket);
     let listener = match UnixListener::bind(socket) {
         Ok(listener) => listener,
@@ -428,6 +548,8 @@ pub fn run_host(socket: &Path) -> ! {
 
 // ── client (inside the app) ─────────────────────────────────────────────────
 
+const UNREACHABLE: &str = "terminal host is not reachable";
+
 pub enum HostEvent {
     Data { data: String, replay: bool },
     Exit,
@@ -442,6 +564,7 @@ pub struct HostClient {
     sinks: Mutex<HashMap<String, Sink>>,
     /// The host understands `ack`. False for a host started by an app before 0.3.2.
     flow: AtomicBool,
+    gone: AtomicBool,
 }
 
 impl HostClient {
@@ -454,6 +577,7 @@ impl HostClient {
             pending: Mutex::new(HashMap::new()),
             sinks: Mutex::new(HashMap::new()),
             flow: AtomicBool::new(false),
+            gone: AtomicBool::new(false),
         });
         let dispatch = client.clone();
         std::thread::spawn(move || {
@@ -463,6 +587,7 @@ impl HostClient {
                 dispatch.dispatch(message);
             }
             // The host is gone: every terminal it held has ended, and nobody is answering.
+            dispatch.gone.store(true, Ordering::SeqCst);
             lock(&dispatch.pending).clear();
             for (_, sink) in lock(&dispatch.sinks).drain() {
                 sink(HostEvent::Exit);
@@ -515,11 +640,18 @@ impl HostClient {
         line.push('\n');
         if let Err(error) = lock(&self.writer).write_all(line.as_bytes()) {
             lock(&self.pending).remove(&id);
-            return Err(format!("terminal host is not reachable: {error}"));
+            return Err(format!("{UNREACHABLE}: {error}"));
         }
-        answer.recv_timeout(REQUEST_TIMEOUT).unwrap_or_else(|_| {
+        // The host may have gone between the last answer and this question.
+        if self.gone.load(Ordering::SeqCst) {
             lock(&self.pending).remove(&id);
-            Err("terminal host did not answer".into())
+        }
+        answer.recv_timeout(REQUEST_TIMEOUT).unwrap_or_else(|error| {
+            lock(&self.pending).remove(&id);
+            Err(match error {
+                mpsc::RecvTimeoutError::Disconnected => format!("{UNREACHABLE}: it has ended"),
+                mpsc::RecvTimeoutError::Timeout => "terminal host did not answer".into(),
+            })
         })
     }
 
@@ -578,13 +710,20 @@ fn hello(client: Arc<HostClient>) -> Result<Arc<HostClient>, String> {
 /// Connect to the host at `socket`, starting one when none answers.
 pub fn connect_or_start(socket: &Path, start: impl Fn(&Path) -> Result<(), String>) -> Result<Arc<HostClient>, String> {
     if let Ok(client) = HostClient::connect(socket) {
-        return hello(client);
+        match hello(client) {
+            // It was just leaving: start another.
+            Err(error) if error.starts_with(UNREACHABLE) => {}
+            answer => return answer,
+        }
     }
     start(socket)?;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match HostClient::connect(socket) {
-            Ok(client) => return hello(client),
+            Ok(client) => match hello(client) {
+                Err(error) if error.starts_with(UNREACHABLE) && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+                answer => return answer,
+            },
             Err(error) if Instant::now() >= deadline => return Err(format!("terminal host did not start: {error}")),
             Err(_) => std::thread::sleep(Duration::from_millis(50)),
         }
@@ -625,11 +764,14 @@ pub fn client(app_data: &Path) -> Result<Arc<HostClient>, String> {
 
 /// The existing connection, if there is one. Never starts a host.
 pub fn existing_client(app_data: &Path) -> Option<Arc<HostClient>> {
-    if let Some(client) = lock(&CLIENT).as_ref() {
+    let mut slot = lock(&CLIENT);
+    if let Some(client) = slot.as_ref().filter(|client| !client.gone.load(Ordering::SeqCst)) {
         return Some(client.clone());
     }
+    // None, or a host that has ended since: another one may be there by now.
+    *slot = None;
     let client = hello(HostClient::connect(&socket_path(app_data)).ok()?).ok()?;
-    *lock(&CLIENT) = Some(client.clone());
+    *slot = Some(client.clone());
     Some(client)
 }
 
@@ -800,6 +942,67 @@ mod tests {
         for key in ["test-terminal-0005", key] {
             client.request(json!({ "op": "kill", "key": key })).unwrap();
         }
+        let _ = std::fs::remove_file(socket);
+    }
+
+    #[test]
+    fn an_app_that_stops_reading_blocks_no_other_app_or_terminal() {
+        let host = Arc::new(Host { terminals: Mutex::new(HashMap::new()), clients: AtomicUsize::new(0), idle_since: Mutex::new(Instant::now()) });
+        let (mut frozen, served) = UnixStream::pair().unwrap();
+        let serving = host.clone();
+        std::thread::spawn(move || serve_client(serving, served, 1));
+        let (key, other) = ("test-terminal-0007", "test-terminal-0008");
+        for (id, key) in [(1, key), (2, other)] {
+            writeln!(frozen, "{}", json!({ "id": id, "op": "spawn", "key": key, "cwd": "/tmp", "cols": 80, "rows": 24 })).unwrap();
+        }
+        writeln!(frozen, "{}", json!({ "id": 3, "op": "write", "key": key, "data": "yes 0123456789012345678901234567890123456789 | head -c 6000000; echo over-$((40+2))\r" })).unwrap();
+        wait_until("a full queue", || {
+            lock(&host.terminals).get(key).is_some_and(|terminal| lock(&terminal.output).subscriber.as_ref().is_some_and(|(_, link)| lock(&link.waiting).bytes > CLIENT_QUEUE_BYTES))
+        });
+        // A second window takes both over at once, and the paused program goes on.
+        let (mine, served) = UnixStream::pair().unwrap();
+        let serving = host.clone();
+        std::thread::spawn(move || serve_client(serving, served, 2));
+        let mut lines = BufReader::new(mine.try_clone().unwrap()).lines();
+        let mut mine = mine;
+        let asked = Instant::now();
+        for (id, key) in [(1, key), (2, other)] {
+            writeln!(mine, "{}", json!({ "id": id, "op": "attach", "key": key })).unwrap();
+        }
+        let mut answered = 0;
+        while answered < 2 {
+            let line: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+            if line.get("ok") == Some(&json!(true)) { answered += 1 }
+        }
+        assert!(asked.elapsed() < Duration::from_secs(3), "took {:?}", asked.elapsed());
+        let mut rest = String::new();
+        while !rest.contains("over-42") {
+            let line: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+            rest = rest.split_off(rest.len().saturating_sub(200).min(rest.len())) + line["data"].as_str().unwrap_or("");
+        }
+        for key in [key, other] {
+            writeln!(mine, "{}", json!({ "id": 9, "op": "kill", "key": key })).unwrap();
+        }
+        drop(frozen);
+    }
+
+    #[test]
+    fn a_host_that_has_gone_is_noticed_and_only_one_owns_a_socket() {
+        let socket = PathBuf::from(format!("/tmp/bs-host-own-{}.sock", std::process::id()));
+        let first = own_socket(&socket, Duration::ZERO);
+        assert!(first.is_some());
+        assert!(own_socket(&socket, Duration::ZERO).is_none());
+        drop(first);
+        assert!(own_socket(&socket, Duration::from_secs(1)).is_some());
+        let _ = std::fs::remove_file(socket.with_extension("lock"));
+
+        let listener = UnixListener::bind(&socket).unwrap();
+        let client = HostClient::connect(&socket).unwrap();
+        drop(listener.accept().unwrap());
+        wait_until("the end to be noticed", || client.gone.load(Ordering::SeqCst));
+        let asked = Instant::now();
+        assert!(client.request(json!({ "op": "alive" })).unwrap_err().starts_with(UNREACHABLE));
+        assert!(asked.elapsed() < Duration::from_secs(1));
         let _ = std::fs::remove_file(socket);
     }
 

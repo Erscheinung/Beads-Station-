@@ -299,6 +299,10 @@ Automated evidence only; hands-on list in `docs/roadmap-0.2/prompts/HANDS-ON-0.3
 - **Spawn size** (`firstSize` in `terminalSessions.ts`). A shell waits up to 400 ms for its pane to have a size before `pty_spawn`. Never spawn at xterm's default 80x24: a program wraps its first lines for that width and they stay wrong.
 - **Where a pane opens** (`roomFor`, `openWithRoom` in `termPanes.ts`). Anything the app opens by itself asks for room first and falls back to a tab. The user's own Split commands never do.
 - **Kept terminals** (`pty_host.rs`). Typed input goes through a writer thread per terminal, because a program that does not read blocks that write and the request loop serves every pane. Output is paced only when both sides said `flow` (host in `hello`, app on `spawn`/`attach`); the ack is `{"op":"ack"}`. Both are additive, so 0.3.1 apps and hosts still work with this version.
+- **Terminal host clients** (`ClientLink`). Nothing may write to a client's socket while holding a terminal's lock: lines are queued and a thread per client writes them. A full queue pauses that terminal's reader only, outside every lock. One host per socket, by `flock` on `<socket>.lock`.
+- **Pane ids are unique across workspaces**: terminals are keyed by pane id alone. `restoreProjects` counts past every saved id before it makes a pane, and repairs duplicates (`ownIds`).
+- **A queued command belongs to a new shell.** History arrives before `pty_spawn` returns, so `runWhenReady` refuses while `joinedRunning`.
+- **After an `await`, the shown workspace may have changed.** `giveToAgent` remembers its own and `launchWork` takes it.
 - **Saved screen** (`screenBefore`). Written to the view only, never to the shell; not for agent panes, full-screen programs, or a kept shell that is still running.
 - **Pane outline** is an overlay (`.bs-pane-ring`). An inset shadow on the pane is hidden by the terminal.
 - **WebKit**: `npm run test:webkit` runs the browser tests in the Mac app's engine. It is still not WKWebView in the packaged app.
