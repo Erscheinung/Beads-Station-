@@ -90,3 +90,19 @@ test('the saved screen stays away from full-screen programs and shells that neve
   await kept.waitForTimeout(400)
   expect(await screenText(kept)).not.toContain('12 passed')
 })
+
+for (const [width, height] of [[1000, 640], [820, 600]]) test(`no control is cut off in a ${width}x${height} window`, async ({ page }) => {
+  await page.setViewportSize({ width, height })
+  await seedConfirmed(page)
+  await page.goto('/')
+  await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Split right', exact: true }).click()
+  for (const name of ['Split right', 'Split down', 'Unsplit to tabs', 'Zoom pane', 'Browser', 'More', 'Close pane']) await expect(page.locator('.bs-pane-actions').getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  // Everything in the top bar keeps its own width, and what it says fits inside it.
+  const cut = await page.locator('.bs-topbar').evaluate(bar => [...bar.querySelectorAll<HTMLElement>('button, select')].filter(item => {
+    const box = item.getBoundingClientRect()
+    if (!box.width) return false
+    return box.right > innerWidth || box.width < 18 || (item.tagName === 'BUTTON' && item.scrollWidth > item.clientWidth + 1)
+  }).map(item => item.getAttribute('aria-label') ?? item.textContent))
+  expect(cut).toEqual([])
+})

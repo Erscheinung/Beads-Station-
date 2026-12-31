@@ -69,7 +69,7 @@ function PaneNotificationChip({ notification }: { notification: PaneNotification
     <button
       className="bs-pane-notification"
       data-pane-notification={notification.paneId}
-      title="Dismiss notification"
+      title={`${notification.message}. Dismiss notification`}
       onMouseDown={event => event.stopPropagation()}
       onClick={() => clearPaneNotification(notification.paneId)}
     >
@@ -551,18 +551,18 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
     <div className={`bs-terminal-panes${fullscreen ? ' bs-terminal-panes--fullscreen' : ''}`} style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0 }}>
       <div className="bs-pane-actions" role="toolbar" aria-label="Terminal pane controls" aria-hidden={fullscreen}>
         <div className="bs-pane-actions__group">
-          <button className="bs-pane-btn" onClick={() => { splitActive('v'); setFocused('terminal'); setInsert(true) }} title="Split side by side">
+          <button className="bs-pane-btn" aria-label="Split right" onClick={() => { splitActive('v'); setFocused('terminal'); setInsert(true) }} title="Split side by side">
             <span className="codicon codicon-split-horizontal" aria-hidden />
             <span>Split right</span>
           </button>
-          <button className="bs-pane-btn" onClick={() => { splitActive('h'); setFocused('terminal'); setInsert(true) }} title="Split top and bottom">
+          <button className="bs-pane-btn" aria-label="Split down" onClick={() => { splitActive('h'); setFocused('terminal'); setInsert(true) }} title="Split top and bottom">
             <span className="codicon codicon-split-vertical" aria-hidden />
             <span>Split down</span>
           </button>
         </div>
         {(isSplit || hasRestore || hasMultipleTabs) && <span className="bs-pane-actions__sep" aria-hidden />}
-        <div className="bs-pane-actions__group">
-          {isSplit && <button className="bs-pane-btn" onClick={unsplitToTabs} title="Remove splits and keep every session in its own tab">
+        <div className="bs-pane-actions__group bs-pane-actions__layout">
+          {isSplit && <button className="bs-pane-btn" aria-label="Unsplit to tabs" onClick={unsplitToTabs} title="Remove splits and keep every session in its own tab">
             <span className="codicon codicon-layout-panel-off" aria-hidden />
             <span>Unsplit to tabs</span>
           </button>}
@@ -570,29 +570,29 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
             <span className="codicon codicon-history" aria-hidden />
             <span>Restore split</span>
           </button>}
-          {hasMultipleTabs && <button className="bs-pane-btn" onClick={() => { joinTabs(); setFocused('terminal'); typeIntoActiveShell() }} title="Put every terminal tab back side by side">
+          {hasMultipleTabs && <button className="bs-pane-btn" aria-label="Join tabs" onClick={() => { joinTabs(); setFocused('terminal'); typeIntoActiveShell() }} title="Put every terminal tab back side by side">
             <span className="codicon codicon-layers" aria-hidden />
             <span>Join tabs</span>
           </button>}
-          {isSplit && <button className={`bs-pane-btn${visibleZoom ? ' bs-pane-btn--active' : ''}`} onClick={toggleZoom} title={visibleZoom ? 'Restore split panes' : 'Focus this pane full-width'}>
+          {isSplit && <button className={`bs-pane-btn${visibleZoom ? ' bs-pane-btn--active' : ''}`} aria-label={visibleZoom ? 'Restore panes' : 'Zoom pane'} onClick={toggleZoom} title={visibleZoom ? 'Restore split panes' : 'Focus this pane full-width'}>
             <span className={`codicon ${visibleZoom ? 'codicon-screen-normal' : 'codicon-screen-full'}`} aria-hidden />
             <span>{visibleZoom ? 'Restore panes' : 'Zoom pane'}</span>
           </button>}
         </div>
         <span className="bs-pane-actions__sep" aria-hidden />
-        <div className="bs-pane-actions__group">
-          <button className="bs-pane-btn" onClick={() => { spawnBrowser(''); setFocused('terminal') }} title="Open a web page beside this pane">
+        <div className="bs-pane-actions__group bs-pane-actions__tools">
+          <button className="bs-pane-btn" aria-label="Browser" onClick={() => { spawnBrowser(''); setFocused('terminal') }} title="Open a web page beside this pane">
             <span className="codicon codicon-globe" aria-hidden />
             <span>Browser</span>
           </button>
-          <button className={`bs-pane-btn${activeIsShell ? '' : ' bs-pane-btn--quiet'}`} disabled={!activeIsShell} aria-haspopup="menu"
+          <button className={`bs-pane-btn${activeIsShell ? '' : ' bs-pane-btn--quiet'}`} aria-label="More" disabled={!activeIsShell} aria-haspopup="menu"
             onClick={event => { const box = event.currentTarget.getBoundingClientRect(); openPaneMenu(tab.activePaneId, box.left, box.bottom + 6) }}
             title="Everything this pane can do. Right-click the pane for the same menu">
             <span className="codicon codicon-ellipsis" aria-hidden />
             <span>More</span>
           </button>
         </div>
-        <button className="bs-pane-btn bs-pane-btn--danger" onClick={closeFocusedPane} title="Close the focused pane and stop its shell or agent">
+        <button className="bs-pane-btn bs-pane-btn--danger" aria-label="Close pane" onClick={closeFocusedPane} title="Close the focused pane and stop its shell or agent">
           <span className="codicon codicon-close" aria-hidden />
           <span>Close pane</span>
         </button>
@@ -646,14 +646,15 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
                 }}
                 style={{
                   padding: '2px 10px',
-                  fontSize: 10,
+                  minHeight: 24,
+                  fontSize: 11,
                   fontFamily: 'inherit',
                   border: 'none',
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
                   color: selected ? 'var(--bs-fg)' : 'var(--bs-fg-muted)',
                   background: selected ? 'var(--bs-bg-elev)' : 'var(--bs-bg)',
-                  boxShadow: selected ? 'inset 0 -1px 0 var(--bs-blue)' : undefined,
+                  boxShadow: selected ? 'inset 0 -2px 0 var(--bs-blue)' : undefined,
                 }}
               >
                 {i + 1} · {kind}

@@ -589,9 +589,12 @@ export default function App() {
           skin="terminal"
           context={<>
             {recipeRecording.status === 'recording' && <button aria-label="Recipe recording active; open recipe settings to stop" onClick={() => { openSettings(); window.dispatchEvent(new Event('recipes:open')) }} title="Recipe recording is active">● Recording · {recipeRecording.stepCount}</button>}
-            <select aria-label="Beads view" title="What sits around the terminal: nothing, the ticket explorer, the board, or both" value={uiPrefs.view} onChange={e => switchView(e.target.value as BeadsView)}>
-              <option value="terminal-only">Terminal only</option><option value="explorer">Explorer</option><option value="board">Board</option><option value="both">Both</option>
-            </select>
+            <span className="bs-topbar__picker">
+              <span className="codicon codicon-layout" aria-hidden />
+              <select aria-label="Beads view" title="What sits around the terminal: nothing, the ticket explorer, the board, or both" value={uiPrefs.view} onChange={e => switchView(e.target.value as BeadsView)}>
+                <option value="terminal-only">Terminal only</option><option value="explorer">Explorer</option><option value="board">Board</option><option value="both">Both</option>
+              </select>
+            </span>
             {(!showExplorer || sidebarCollapsed) && (
               <button className="bs-topbar__icon" aria-label="Show Explorer" onClick={() => setUiPreferences({ view: 'explorer', sidebarCollapsed: false })} title="Show the Explorer sidebar">
                 <span className="codicon codicon-layout-sidebar-left" aria-hidden />
