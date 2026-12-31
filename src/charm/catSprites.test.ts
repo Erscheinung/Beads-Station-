@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest'
+import { CAT_COATS, normalizeCharm } from '../state/charmPreferences'
 import { CAT_FRAMES, frameFor, framesFor, REST_ANIMATIONS, framePaths, SPRITE_HEIGHT, SPRITE_WIDTH, type CatFrameName } from './catSprites'
 
 describe('cat sprites', () => {
+  it('validates coats and defaults old or invalid settings to tuxedo', () => {
+    expect(normalizeCharm({}).coat).toBe('tuxedo')
+    expect(normalizeCharm({ coat: 'other' }).coat).toBe('tuxedo')
+    for (const coat of CAT_COATS) expect(normalizeCharm({ coat }).coat).toBe(coat)
+  })
   it('every frame is a full grid of known letters', () => {
     for (const [name, rows] of Object.entries(CAT_FRAMES)) {
       expect(rows.length, name).toBe(SPRITE_HEIGHT)
-      for (const row of rows) { expect(row.length, `${name}: ${row}`).toBe(SPRITE_WIDTH); expect(row).toMatch(/^[.fdenr]+$/) }
+      for (const row of rows) { expect(row.length, `${name}: ${row}`).toBe(SPRITE_WIDTH); expect(row).toMatch(/^[.fdenmo]+$/) }
     }
   })
-  it('has a walk cycle of at least two distinct frames, plus sit, groom, sleep, stretch and happy', () => {
-    const cycle = new Set([0, 1, 2, 3].map(step => frameFor('walk', step, null)))
-    expect(cycle.size).toBeGreaterThanOrEqual(2)
+  it('has a walk cycle of six distinct frames, plus sit, groom, sleep, stretch and happy', () => {
+    const cycle = new Set([0, 1, 2, 3, 4, 5].map(step => frameFor('walk', step, null)))
+    expect(cycle.size).toBe(6)
     for (const mode of ['sit', 'groom', 'sleep', 'stretch', 'purr']) expect(CAT_FRAMES[frameFor(mode, 0, null) as CatFrameName]).toBeTruthy()
   })
   it('builds path data for each colour', () => {

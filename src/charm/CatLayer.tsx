@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startPointerDrag } from '../lib/pointerDrag'
-import { charmTimeScale } from '../state/charmPreferences'
+import { charmTimeScale, type CatCoat } from '../state/charmPreferences'
 import { setCharmPreferences } from '../state/charmPreferences'
 import { isHeavyOutput, subscribeCharmEvents, subscribeCommandEnds, subscribePaneEvents } from '../state/charmSignals'
 import { openNotificationPanel } from '../state/notificationPanel'
@@ -14,11 +14,11 @@ import { getSkin } from '../state/skin'
 import { locatePane } from '../state/termPanes'
 import { isFailure } from '../lib/osc133'
 import { getHeadlessRuns, subscribeHeadlessWatch } from '../state/headlessWatch'
-import { activityCat, catConfig, createCat, dragCat, dropCat, isAloft, isMoving, isVisible, napCat, nextWake, NO_WORLD, nudgeCat, oopsCat, petCat, startleCat, thankCat, tickCat, typingCat, type CatMood, type CatState, type CatTarget, type CatWorld } from './cat'
+import { activityCat, catConfig, createCat, dragCat, dropCat, hopDown, isAloft, isMoving, isVisible, napCat, nextWake, NO_WORLD, nudgeCat, oopsCat, petCat, startleCat, thankCat, tickCat, typingCat, type CatMood, type CatState, type CatTarget, type CatWorld } from './cat'
 import { framePaths, framesFor, heartPath, SPRITE_HEIGHT, SPRITE_WIDTH } from './catSprites'
 import { seededRng } from './rng'
 
-const SPRITE_PX_WIDTH = 38
+const SPRITE_PX_WIDTH = SPRITE_WIDTH * 2
 const BLUR_PAUSE_MS = 30_000
 const RETRY_MS = 1800
 const FRAME_MS = 150
@@ -44,7 +44,7 @@ function readWorld(width: number): CatWorld {
   return { seams }
 }
 
-const SPRITE_PX_HEIGHT = 26
+const SPRITE_PX_HEIGHT = SPRITE_HEIGHT * 2
 /** While nudging, look this often to see whether you went there (and whether the tab moved). */
 const NUDGE_CHECK_MS = 1200
 const NAP_MS = 60 * 60_000
@@ -76,18 +76,40 @@ export function targetFor(paneId: string, width: number): CatTarget {
   const toX = (px: number) => (px - SPRITE_PX_WIDTH / 2) / span
   const floor = window.innerHeight - FLOOR_OFFSET_PX
   const above = (px: number) => Math.min(floor - SPRITE_PX_HEIGHT - 2, Math.max(0, floor - px))
+  // The toolbar immediately above a pane can be a sibling of the pane.
+  function perch(strip: DOMRect, baseline: number, owner?: Element | null): CatTarget {
+    const y = above(baseline)
+    const bottom = floor - y
+    const left = Math.max(0, strip.left)
+    let right = Math.min(width, strip.right)
+    const buttons: DOMRect[] = []
+    for (const button of document.querySelectorAll('button, [role="button"], [role="tab"]')) {
+      if (button === owner || button.closest('.bs-cat-strip')) continue
+      const rect = button.getBoundingClientRect()
+      if (rect.right <= left || rect.left >= right || rect.top >= bottom || rect.bottom <= bottom - SPRITE_PX_HEIGHT) continue
+      if (rect.width && rect.height && getComputedStyle(button).visibility !== 'hidden') buttons.push(rect)
+    }
+    for (const rect of buttons.sort((a, b) => b.right - a.right)) {
+      if (right - rect.right >= SPRITE_PX_WIDTH) break
+      right = Math.min(right, rect.left)
+    }
+    if (right - left < SPRITE_PX_WIDTH || y <= 0) return { x: toX(strip.left + strip.width / 2), y: 0, paneId }
+    return { x: (right - SPRITE_PX_WIDTH) / span, y, paneId }
+  }
   const pane = shown(document.querySelector(`[data-pane-id="${CSS.escape(paneId)}"]`))
   if (pane) {
     if (attended(paneId)) return { x: toX(pane.left + pane.width / 2), y: 0, paneId }
     const visiblePanes = [...document.querySelectorAll('[data-pane-id]')].filter(element => shown(element)).length
-    if (visiblePanes >= 2) return { x: toX(pane.right - 34), y: above(pane.top), paneId }
+    if (visiblePanes >= 2) return perch(pane, pane.top)
     return { x: toX(pane.left + pane.width / 2), y: 0, paneId }
   }
   const location = locatePane(paneId)
   if (location) {
-    const tab = shown(document.querySelector(`[data-terminal-tab="${CSS.escape(location.tabId)}"]`))
-      ?? shown(document.querySelector(`[data-workspace-tab="${CSS.escape(location.projectId)}"]`))
-    if (tab) return { x: toX(tab.right - 22), y: above(tab.bottom - 2), paneId }
+    for (const selector of [`[data-terminal-tab="${CSS.escape(location.tabId)}"]`, `[data-workspace-tab="${CSS.escape(location.projectId)}"]`]) {
+      const element = document.querySelector(selector)
+      const tab = shown(element)
+      if (tab) return perch(tab, tab.bottom - 2, element)
+    }
   }
   return { x: 0.5, y: 0, paneId }
 }
@@ -105,7 +127,7 @@ function dialogOpen(): boolean {
 interface View { mode: CatState['mode']; step: number; dir: 1 | -1; mood: CatMood; paused: boolean; nudgeFor: string | null }
 interface Menu { x: number; y: number }
 
-export function CatLayer() {
+export function CatLayer({ coat }: { coat: CatCoat }) {
   const cfg = useMemo(() => catConfig(charmTimeScale()), [])
   const rng = useMemo(() => seededRng(Math.floor(Math.random() * 2 ** 31)), [])
   const stateRef = useRef<CatState>(createCat(performance.now(), rng, cfg))
@@ -169,7 +191,7 @@ export function CatLayer() {
         stateRef.current = thankCat(stateRef.current, now, cfg)
       } else if (stateRef.current.mode === 'nudge') {
         const target = targetFor(nudging, widthRef.current)
-        if (target.y > 0) stateRef.current = { ...stateRef.current, x: target.x, y: target.y }
+        stateRef.current = target.y > 0 ? { ...stateRef.current, x: target.x, y: target.y } : hopDown(stateRef.current, now, cfg)
       }
     }
     // Catch the machine up (clamped inside tickCat) before deciding what to wait for.
@@ -277,31 +299,37 @@ export function CatLayer() {
 
   useEffect(() => { place() }, [view.mode, place])
 
+  const activate = (x: number, y: number) => {
+    const now = performance.now()
+    const pane = stateRef.current.nudgeFor
+    if (pane && locatePane(pane)) {
+      showPane(pane)
+      stateRef.current = thankCat(stateRef.current, now, cfg)
+    } else {
+      stateRef.current = petCat(stateRef.current, now, cfg)
+    }
+    schedule()
+    window.dispatchEvent(new CustomEvent('cat:clicked', { detail: { x, y } }))
+  }
+
   const onPointerDown = (event: React.PointerEvent) => {
     if (event.button !== 0) return
     // The cat is not a place to type; never let a click on it move focus off the terminal.
     event.preventDefault()
-    const startX = event.clientX
+    const startX = event.clientX, startY = event.clientY
     let dragged = false
     startPointerDrag({
       cursor: 'grabbing',
       onMove: move => {
-        if (!dragged && Math.abs(move.clientX - startX) < 5) return
+        if (!dragged && Math.hypot(move.clientX - startX, move.clientY - startY) < 5) return
         dragged = true
         clearTimers()
         stateRef.current = dragCat(stateRef.current, (move.clientX - SPRITE_PX_WIDTH / 2) / Math.max(1, widthRef.current - SPRITE_PX_WIDTH))
         publish(performance.now())
       },
       onEnd: () => {
-        const now = performance.now()
-        const pointingAt = stateRef.current.nudgeFor
-        if (!dragged && pointingAt && locatePane(pointingAt)) {
-          // "Show me": go where the cat was pointing. It purrs and hops down.
-          showPane(pointingAt)
-          stateRef.current = thankCat(stateRef.current, now, cfg)
-        } else {
-          stateRef.current = dragged ? dropCat(stateRef.current, now, rng, cfg) : petCat(stateRef.current, now, cfg)
-        }
+        if (!dragged) { activate(startX, startY); return }
+        stateRef.current = dropCat(stateRef.current, performance.now(), rng, cfg)
         schedule()
       },
     })
@@ -335,21 +363,31 @@ export function CatLayer() {
     <div ref={stripRef} className="bs-cat-strip" data-testid="charm-cat-strip" data-paused={view.paused ? 'true' : undefined}>
       {visible && (
         <div ref={spriteRef} className={`bs-cat bs-cat--${view.mode}`} data-testid="charm-cat" data-mode={view.mode} data-mood={view.mood ?? undefined}
+          data-coat={coat} role="button" tabIndex={view.paused ? -1 : 0} aria-label={nudgeTitle(view.nudgeFor)}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return
+            event.preventDefault()
+            event.stopPropagation()
+            const rect = event.currentTarget.getBoundingClientRect()
+            activate(rect.left + rect.width / 2, rect.top)
+          }}
           title={nudgeTitle(view.nudgeFor)} onPointerDown={onPointerDown} onMouseDown={event => event.preventDefault()}
           onDoubleClick={() => openNotificationPanel()}
           onContextMenu={event => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }) }}>
           {/* Mirror with the `scale` property, not `transform`: the walk, groom and
               sleep animations animate `transform`, and an animation overrides an
               inline transform, which made the cat walk left facing right. */}
-          <svg className="bs-cat__sprite" viewBox={`0 0 ${SPRITE_WIDTH} ${SPRITE_HEIGHT}`} width={SPRITE_PX_WIDTH} height={SPRITE_PX_WIDTH * SPRITE_HEIGHT / SPRITE_WIDTH} shapeRendering="crispEdges" style={{ scale: view.dir === -1 ? '-1 1' : undefined }} data-facing={view.dir === -1 ? 'left' : 'right'}>
+          <svg className="bs-cat__sprite" viewBox={`0 0 ${SPRITE_WIDTH} ${SPRITE_HEIGHT}`} width={SPRITE_PX_WIDTH} height={SPRITE_PX_HEIGHT} shapeRendering="crispEdges" style={{ scale: view.dir === -1 ? '-1 1' : undefined }} data-facing={view.dir === -1 ? 'left' : 'right'}>
             {names.map((name, index) => {
               const paths = framePaths(name)
-              // Several frames are stacked and cycled by CSS (opacity), so a resting animation needs no timer.
+              // Several frames are stacked and cycled by CSS (visibility), so a resting animation needs no timer.
               const cycled = names.length > 1
               return (
                 <g key={`${name}-${index}`} className={cycled ? 'bs-cat__f' : undefined} data-n={cycled ? names.length : undefined} data-i={cycled ? index : undefined} style={cycled ? { '--i': index, '--ft': `${ms}ms` } as React.CSSProperties : undefined}>
                   <path className="bs-cat__fur" d={paths.fur} />
-                  <path className="bs-cat__dark" d={paths.dark} />
+                  <path className="bs-cat__shade" d={paths.shade} />
+                  <path className="bs-cat__muzzle" d={paths.muzzle} />
+                  <path className="bs-cat__outline" d={paths.outline} />
                   <path className="bs-cat__eye" d={paths.eye} />
                   <path className="bs-cat__nose" d={paths.nose} />
                 </g>

@@ -1,4 +1,4 @@
-// The idle scene: after a quiet spell, a dimmed layer with an ASCII scene over
+// The idle scene: after a quiet spell, an opaque layer with an ASCII scene over
 // the whole window. It never takes input. Any key or pointer use dismisses it,
 // and that event is only observed (capture phase, never stopped or prevented),
 // so the keystroke that wakes the app still reaches the terminal.
@@ -66,6 +66,7 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
     const clear = () => { if (timer.current !== null) { window.clearTimeout(timer.current); timer.current = null } }
     const arm = () => {
       clear()
+      if (document.hidden) return
       const at = nextIdleCheck(stateRef.current, performance.now(), context())
       if (at === null) return
       timer.current = window.setTimeout(() => {
@@ -91,7 +92,14 @@ export function IdleLayer({ minutes, choice, area = 'full' }: { minutes: number;
       stateRef.current = result.state
       if (result.dismissed) { setScene(null); arm() }
     }
-    const onVisibility = () => { if (document.hidden) clear(); else arm() }
+    const onVisibility = () => {
+      if (!document.hidden) { arm(); return }
+      clear()
+      if (stateRef.current.showing) {
+        stateRef.current = idleActivity(stateRef.current, performance.now()).state
+        setScene(null)
+      }
+    }
     // Listeners observe only: no preventDefault, no stopPropagation.
     const types = ['keydown', 'pointerdown', 'pointermove', 'wheel'] as const
     for (const type of types) window.addEventListener(type, onInput, { capture: true, passive: true })

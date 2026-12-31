@@ -1,0 +1,450 @@
+Cat poses   24 x 16   facing right
+f fur   d shade   m muzzle and inner ear   e eye   n nose   # outline
+
+walk1                      walk2                      walk3                      walk4
+
+  ###        #      #         ###                        ###       #      #        ####       #      #
+ #fff#      #f#    #f#       #fff#      #      #        #fff#     #f#    #f#      #ffff#     #f#    #f#
+#ff#df#     #fm####mf#      #ff#df#    #f#    #f#      #ff#df#    #fm####mf#     #ff##df#    #fm####mf#
+#mf##d#     #fmmffmmf#      #m##df#    #fm####mf#      #m##df#    #fmmffmmf#     #m# #df#    #fmmffmmf#
+ #m##d#     #dffffffd#       # #df#    #fmmffmmf#       # #df#    #dffffffd#      # #df#     #dffffffd#
+  ##df#  ###dfffffffff#       #df#  ####dffffffd#        #df#  ###dfffffffff#      #df#   ###dfffffffff#
+  #df# ##fffffmefffmef#      #df# ##fffdfffffffff#      #df# ##fffffmefffmef#     #df#  ##fffffmefffmef#
+  #df##fffffffeefffeef#      #df##ffffdffmefffmef#      #df##fffffffeefffeef#     #df###fffffffeefffeef#
+  #dfffffffdffmmmnmmmf#      #dffffffffffeefffeef#      #dfffffffdffmmmnmmmf#      #dfffffffdffmmmnmmmf#
+   #dfffffffddfmmmmmd#        #dffffffdffmmmnmmmf#       #dfffffffddfmmmmmd#        #dfffffffddfmmmmmd#
+    ##dfddffffddmmm##          ##dfddffddfmmmmmd#         ##dfddffffddmmm##          ##dfddffffddmmm##
+     #dddfddmmmmdd##            #dddfddmmddmmm##           #dddfddmmmmdd##            #dddfddmmmmdd##
+     ##ffdd####dd#ff##          #mmmdd####ddff##            #ddff#####ffdd##           #ddff####ff#dd##
+    #mmm#ddd##ddd##mmm#          ###ddd#  ###mmm#          #dddmmm# #mmm#ddd#         #ddd#mmm#mmm##ddd#
+     ### ###  ###  ###              ###      ###            ######   ### ###           ### ### ###  ###
+
+walk5                      walk6                      sit                        groom1
+                                                                  #      #
+  ####                       ###        #      #                 #f#    #f#                #      #
+ #ffff#      #      #       #fff#      #f#    #f#                #fm####mf#               #f#    #f#
+#ff##df#    #f#    #f#     #ff#df#     #fm####mf#                #fmmffmmf#               #fm####mf#
+#m# #df#    #fm####mf#     #mf##d#     #fmmffmmf#                #dffffffd#               #fmmffmmf#
+ # #df#     #fmmffmmf#      #m##d#     #dffffffd#               #dfffffffff#              #dffffffd#
+  #df#   ####dffffffd#       ##df#  ###dfffffffff#              #ffmefffmef#             #dfffffffff#
+ #df#  ##fffdfffffffff#      #df# ##fffffmefffmef#             #fffeefffeef#             #ffffffffff#
+ #df###ffffdffmefffmef#      #df##fffffffeefffeef#             #dffmmmnmmmf#            #ffeeeffeeef#
+  #dffffffffffeefffeef#      #dfffffffdffmmmnmmmf#      ####   #fddfmmmmmd#        #### #dffmmmnmmmf#
+   #dffffffdffmmmnmmmf#       #dfffffffddfmmmmmd#      #ffff# #fffdddmmm##        #ffff# #ddfmmmmmd#
+    ##dfddffddfmmmmmd#         ##dfddffffddmmm##      #ff##ff#fffdfdfmmd#        #ff##ff#fffddmmmmd#
+     #dddfddmmddmmm##           #dddfddmmmmdd#        #df# #dfffdffdfmmd#        #df# #dfffdffdffmd#
+      #ddff#####mmm##            #ffdd####ddff##       #dd###dfddffdfmmd#         #dd###dfddffdfmmd#
+       ##mmm#   ##ddd#          #mmm#ddd#ddd#mmm#       #ddffddmmmdmmdmm#          #ddffddmmmdmmdmm#
+         ###      ###            ### ### ### ###         ###############            ###############
+
+groom2                     sleep                      sleepB                     stretch
+                                                                                   ###
+                                                                                  #fff#
+          #      #                                                               #ff#df#
+         #f#    #f#                                                              #mf##d#
+         #fm####mf#                    #      #                   #      #        #m##d#      #      #
+         #fmmffmmf#                   #f#    #f#                 #f#    #f#        ##df##### #f#    #f#
+         #dffffffd#                   #fm####mf#                 #fm####mf#        #df##ffff##fm####mf#
+        #dfffffffff#              #####fmmffmmf#             #####fmmffmmf#        #df#ffffff#fmmffmmf#
+        #ffffffffff#            ##fffffdffffffd#        #####fffffdffffffd#        #dfffffddffdffffffd#
+  #### #ffeeeffeeef#         ###ffffdddfffffffff#      #fffffffdddfffffffff#        #dffffddfdfffffffff#
+ #ffff##dffmmmnnmmf#        #fffffffddffffffffff#     #ff#fffffddffffffffff#         #dfdffffffffffffff#
+#ff##ff#fddfmmmmmd#        #fffffffffffeeeffeeef#     #dffffdfffffeeeffeeef#         #dfddffffeeeffeeef#
+#df# #dfffddddffmd#        #dfdffdfffdffmmmnmmmf#      #ddffffffdffmmmnmmmf#         #fff#dddffmmmnmmmf#
+ #dd###dfddffdfmmd#         #dddfddfffffmmmmmmd#        #ddfddfffffmmmmmmd#          #ff# ###ddfmmmmmdm#
+  #ddffddmmmdmmdmm#          #ddfddddddmmmmmm##          #ddddddddmmmmmm##          #mmm#    ##ddmmmmmmm#
+   ###############            ###############             ##############             ###       #########
+
+happy                      yawn1                      yawn2                      flick1
+            #      #                                              #      #                   #      #
+           #f#    #f#                  #      #                  #f#    #f#                 #f#    #f#
+           #fm####mf#                 #f#    #f#                 #fm####mf#         ###     #fm####mf#
+           #fmmffmmf#                 #fm####mf#                 #fmmffmmf#        #fff#    #fmmffmmf#
+           #dffffffd#                 #fmmffmmf#                 #dffffffd#       #ff#df#   #dffffffd#
+          #dfffffffff#                #dffffffd#                #dfffffffff#      #m##df#  #dfffffffff#
+          #ffeffffeff#               #dfffffffff#               #ffffffffff#       # #df#  #ffmefffmef#
+         #ffefeffefef#               #ffffffffff#              #ffeeeffeeef#        #df#  #fffeefffeef#
+         #dffmmmnmmmf#              #ffeeeffeeef#              #dffmmenemmf#       #df#   #dffmmmnmmmf#
+  ####   #fddfmmmmmd#        ####   #dffmmmnmmmf#       ####   #fddfmeeemd#        #df#   #fddfmmmmmd#
+ #ffff# #fffdddmmm##        #ffff# #ffddfmmmmmd#       #ffff# #fffdddmnn##         #dff###fffdddmmm##
+#ff##ff#fffdfdfmmd#        #ff##ff#fffdfddmmm##       #ff##ff#fffdfdfmmd#           #dffffffdfdfmmd#
+#df# #dfffdffdfmmd#        #df# #dfffdffdfmmd#        #df# #dfffdffdfmmd#            ###fffdffdfmmd#
+ #dd###dfddffdfmmd#         #dd###dfddffdfmmd#         #dd###dfddffdfmmd#              #dfddffdfmmd#
+  #ddffddmmmdmmdmm#          #ddffddmmmdmmdmm#          #ddffddmmmdmmdmm#              #ddmmmdmmdmm#
+   ###############            ###############            ###############                ###########
+
+flick2                     lookup1                    lookup2                    loaf1
+            #      #                   #      #                   #      #
+           #f#    #f#                 #f#    #f#                 #f#    #f#
+  ####     #fm####mf#                 #fm####mf#                 #fm####mf#
+ #ffff#    #fmmffmmf#                 #fmmffmmf#                 #fmmffmmf#                   #      #
+#ff##df#   #dffffffd#                 #dffffffd#                 #dffffffd#                  #f#    #f#
+#m# #df#  #dfffffffff#               #dfmeffmeff#               #dfffffffff#                 #fm####mf#
+ # #df#   #ffmefffmef#               #ffeeffeeff#               #ffffffffff#                 #fmmffmmf#
+  #df#   #fffeefffeef#              #ffffmmnmmff#              #ffeeeffeeef#            ######dffffffd#
+ #df#    #dffmmmnmmmf#              #dffmmmmmmff#              #dffmmmnmmmf#          ##fffffdfffffffff#
+ #df##   #fddfmmmmmd#        ####   #fddfmmmmmd#        ####   #fddfmmmmmd#        ###ffffddfffmefffmef#
+  #dff###fffdddmmm##        #ffff# #fffdddmmm##        #ffff# #fffdddmmm##        #fffffffddfffeefffeef#
+   #dffffffdfdfmmd#        #ff##ff#fffdfdfmmd#        #ff##ff#fffdfdfmmd#        #ffffffffffdffmmmnmmmf#
+    ###fffdffdfmmd#        #df# #dfffdffdfmmd#        #df# #dfffdffdfmmd#        #dfdffdfffffddfmmmmmd#
+      #dfddffdfmmd#         #dd###dfddffdfmmd#         #dd###dfddffdfmmd#         #dddffffmmmmmddmmm##
+      #ddmmmdmmdmm#          #ddffddmmmdmmdmm#          #ddffddmmmdmmdmm#          #ddffffffmmmmmm##
+       ###########            ###############            ###############            ##############
+
+loaf2                      chase1                     chase2                     pounce1
+                                                                                   ###
+                                        #      #                                  #fff#
+                             ###       #f#    #f#        ###       #      #      #ff#df#
+             #      #       #fff#      #fm####mf#       #fff#     #f#    #f#     #mf##d#
+            #f#    #f#     #ff#df##### #fmmffmmf#      #ff#df#### #fm####mf#      #m##d#      #      #
+            #fm####mf#     #mf##d#ffff##dffffffd#      #m##dfffff##fmmffmmf#       ##df##### #f#    #f#
+            #fmmffmmf#      #m##dffffffdmmmffmmmf#      # #dffffff#dffffffd#       #df##ffff##fm####mf#
+       ######dffffffd#       ##dffffddffmeeffmeef#       #dffffddfdmmmffmmmf#      #df#ffffff#fmmffmmf#
+     ##fffffdfffffffff#      #dfffffddffmeeffmeef#      #dfffffddffmeeffmeef#      #dfffffddffdffffffd#
+  ###ffffddfffffffffff#      #dfdfdfffdffmmmnmmmf#      #dfdfdfffffmeeffmeef#       #dffffddfdmmmffmmmf#
+ #fffffffddffeeeffeeef#      #dfdfddfffddfmmmmmd#       #dfdfddffdffmmmnmmmf#        #dfdfffffmeeffmeef#
+#ffffffffffdffmmmnmmmf#       #dfff#ddddmddmmm##         #dfff#dddddfmmmmmd#         #dfddffffmeeffmeef#
+#dfdffdfffffddfmmmmmd#        #ffff######fff#####        #ffff######ddmmm###         #fff#dddffmmmnmmmf#
+ #dddffffmmmmmddmmm##        #ff###      #ffffdmm#      #ff###      #ffffdmm#        #ff# ###ddfmmmmmdm#
+  #ddffffffmmmmmm##         #mmm#         #dddmmmm#    #mmm#         #dddmmmm#      #mmm#    ##ddmmmmmmm#
+   ##############            ###           #######      ###           #######        ###       #########
+
+pounce2                    peek                       startle                    watch1
+                                                                  #      #                    #      #
+             #      #                                            #f#    #f#                  #f#    #f#
+   ###      #f#    #f#                                  ###      #fm####mf#                  #fm####mf#
+  #fff#     #fm####mf#                                 #fff#     #fmmffmmf#                  #fmmffmmf#
+ #ff#df#### #fmmffmmf#              #      #          #ff#df#    #dffffffd#                  #dffffffd#
+ #m##dfffff##dffffffd#             #f#    #f#         #mf##d#   #dmmmffmmmf#                #dfmeffmeff#
+  # #dffffffdmmmffmmmf#            #fm####mf#          #m##d#   #fmeeffmeef#                #ffeeffeeff#
+   #dffffddffmeeffmeef#            #fmmffmmf#           ##df#  #ffmeeffmeef#               #ffffmmnmmff#
+  #dfffffddffmeeffmeef#            #dffffffd#           #df#   #dffmmmnmmmf#               #dffmmmmmmff#
+  #dfdfdfffdffmmmnmmmf#           #dmmmffmmmf#          #df#   #fddfmmmmmd#        ####   #ffddfmmmmmd#
+  #dfdfddfffddfmmmmmd#            #fmeeffmeef#          #dff###fffdddmmm##        #ffff# #fffdfddmmm##
+   #dfff#ddddmddmmm##            #ffmeeffmeef#           #dffffffdfdfmmd#        #ff##ff#fffdfdfmmd#
+   #ffff######fff#####           #dffmmmnmmmf#            ###fffdffdfmmd#        #df# #dfffdffdfmmd#
+  #ff###      #ffffdmm#         #ffmdfmmmmmff#              #dfddffdfmmd#         #dd###dfddffdfmmd#
+ #mmm#         #dddmmmm#        #mmm#ddmmmmmm#              #ddmmmdmmdmm#          #ddffddmmmdmmdmm#
+  ###           #######          ### ########                ###########            ###############
+
+watch2                     climb1                     climb2                     perch1
+             #      #                #      #                   #      #                     #      #
+            #f#    #f#              #f#    #f####              #f#    #f#                   #f#    #f#
+            #fm####mf#              #fm####mf#mmm#             #fm####mf#                   #fm####mf#
+            #fmmffmmf#              #fmmffmmf#fff#             #fmmffmmf#                   #fmmffmmf#
+            #dffffffd#         ###  #dffffffdfff#        ####  #dffffffd####                #dffffffd#
+           #dfffffffff#       #fff##dfmeffmefddf#       #ffff##dfmeffmeffmmm#              #dfffffffff#
+           #ffmefffmef#      #ff#df#ffeeffeefdd#       #ff##df#ffeeffeefffff#              #ffmefffmef#
+          #fffeefffeef#      #m##dfffffmmnmmff#        #m# #dfffffmmnmmffff#              #fffeefffeef#
+          #dffmmmnmmmf#       # #dfdffmmmmmmff#         # #df#dffmmmmmmfddf#              #dffmmmnmmmf#
+  ####   #ffddfmmmmmd#         #dfffddfmmmmmd#           #df#ffddfmmmmmddd#        ####   #fddfmmmmmd#
+ #ffff# #fffdfddmmm##         #dfffffdddmmm##           #df#ffffdddmmm####        #ffff# #fffdddmmm##
+#ff##ff#fffdfdfmmd#           #dffffddddd##             #df#fffddddfff#          #ff##ff#fffdfdfmmd#
+#df# #dfffdffdfmmd#           #dfdffdffffff#             #dfdffdfff#mmm#         #df# #dfffdffdfmmd#
+ #dd###dfddffdfmmd#            #dfddfmmm#mmm#             #dfddfmmm####           #dd###dfddffffddff#
+  #ddffddmmmdmmdmm#             ###dd### ###               ###dd###                #ddffddmmmdmmddmm#
+   ###############                 ##                         ##                    ################
+
+perch2                     sad                        paw
+            #      #                                              #      #
+           #f#    #f#                                            #f#    #f#
+           #fm####mf#                                            #fm####mf#
+           #fmmffmmf#                                            #fmmffmmf#
+           #dffffffd#                 ###    ###                 #dffffffd#
+          #dfffffffff#               #fff####fff#               #dfffffffff#
+          #ffmefffmef#                #mmffffmm#                #ffmefffmef#
+         #fffeefffeef#               #dfffffffff#              #fffeefffeef#
+  ####   #dffmmmnmmmf#               #fffefffeff#              #dffmmmnmmmf#
+ #ffff#  #fddfmmmmmd#        ####   #dffmmmnmmmf#       ####   #fddfmmmmmd##
+#ff##ff##fffdddmmm##        #ffff# #ffddfmmmmmd#       #ffff# #fffdddmmm##mm#
+#df# #d#fffdfdfmmd#        #ff##ff#fffdfddmmm##       #ff##ff#fffdfdfmmd#mmm#
+ #dd###fffdffdfmmd#        #df# #dfffdffdfmmd#        #df# #dfffdffdfmmdfff#
+  #ddffdfddffffddff#        #dd###dfddffdfmmd#         #dd###dfddffdfmmddd#
+   ####ddmmmdmmddmm#         #ddffddmmmdmmdmm#          #ddffddmmmdmmdmm##
+       ############           ###############            ###############
+
+aquarium   56 x 16   seed 17   frame 20
+
+
+                                                     O
+
+                             .-"-.        ><>
+                             /|/<)))><  <)))><  ><(((>
+
+
+
+
+
+     ( (                                            .
+    ) )                 )
+   (((      .           (                          .
+:  )))    :   (/_\) :  ) :    :    :    :   .:    :    :
+.,,.,,.,,.,,.,,.,,.,,.,,.,,.,,.,,.,,.,,.,,.,,.,,.,,.,,.,
+
+rain   56 x 16   seed 17   frame 113
+
+                         /
+      /                      /         /    /
+                                          /   /
+                       / /                            /
+         /                           /
+           /          /                  /    /
+                      / //
+                                         /      /
+               /
+                                              //
+  /                                 /
+                                      //
+                      //
+    /       _ /    ._.   /     /
+__________________________/_____/_______________________
+
+stars   56 x 16   seed 17   frame 20
+                                 . `
+                *     .
+                                            .-.
+-._          +                       +     ( ) )
+                                     `   ++ '-'
+         `                     .                     .
+                                +                  ``
+        *
+       .            +                        *   `
+  .                          * +                   `
+    +                       .
+                     .                       +
+
+
+   .            .                    .
+
+
+bonsai   56 x 16   seed 17   frame 380
+
+
+
+
+
+                           ~&~
+                            ~&~
+                            /
+                            |
+                            |
+                        ~&~~\
+                            |
+                            |
+                           |||
+                       \_________/
+                      \___________\
+
+warp   56 x 16   seed 17   frame 113
+                             *         |*
+                             |              /*
+   * \\         *\            +     +      / /* / /*
+                             +|    |+       /        - -
+                               +   /  +      *
+        *   *-               .      +/     -        -- *
+         - *   ++-       .  .      +        -*    - -*
+         *-  -       +        .. .  + -+
+                  +  +      .  ..   +-+
+        -           +     .  .
+     * -              +  +   .   +  \+\+\*
+    --                 +                            -
+  *   * //                 |                         -*
+                           +                \\*
+                                         \
+         //                               *
+
+beadrain   56 x 16   seed 17   frame 113
+               :   O                 .
+               :                     :               .
+               o                     :               .
+           .   o                     :               :
+         . .   O                     o .             :
+         . :           .   .         o .             o
+     .   . :           .   .     .   O .             o
+     .   : o           .   :     :     :             O
+     :   : o           :   :     o     :       .
+     :   : O           :   o     o     :       .
+     :   :           . :   o . . O     o       .
+     o   o           : :   O . .       o       : .     .
+     o . o           o o     : .       O       : .     .
+     O . O           o o     : :   .           : :     :
+       :     .       O O     o :   .       .   : :     :
+       .                     .               . o       .
+
+life   56 x 16   seed 17   frame 20
+:::        O: OO:::..Oo::: O   O        . :oo:  .: ...::
+O:O         O#O:.o:o#o .: O:: :ooO:#       oo  ..:. .  O
+o:::  ..     :O:.  :  O:O: :::::oO:.o               .. O
+oo..   ..     :.  Oo:: :::::::::: :OoO             .:. o
+.O                 o.::::.::.::.::O:o               : ::
+:::                :::o:  : ::: OoooO   O           O o:
+oO.              :: O        :O:::  O::o:o  . .. .:o::o:
+oO          o   :OOOo:.   O   o:::  ::.:::o  . ..:::::O:
+:.         o:o .:OooOO.  :oo    ::O  :.OoO:o  .:: :..:OO
+::.       oO::. O.:::Oo.:O.o:   O:o     .OO:o  ooO o::o:
+::o:O      :.   :#o: :o:::o:.  .O::.:   :oo:oO  ::OO::O:
+::o:o      :..  O: o:oO.:o      :::.o:  o::.oO  o#.: .::
+ O..:O     ...:  ::o OOOoO        ::.#   :::o.    :::::O
+oOo:o:oO  . o: ..: : ::oo.        Ooo    Oo:::    ::: o:
+oOO:o:#o  :o:oO OO:O ::o.O:            .    ::     ..:O:
+ OOO  :    #:oOoo:oo:: ::oo                ::      ..:O:
+
+city   56 x 16   seed 17   frame 113
+    *
+         *   +                       + ( )
+                                         .
+---+              +      ->
+...|+-----+     .                .                 +----
+|..||.....| +---+                     +            |....
+-------+..| |...|                     .            ||...
+: : # :|..| |...| +--+            +--+            +-----
+|      |..| |...| |..| +--+       |..| +-+-------+| : :
+--------+.|+----+ |..| |..|+---+------+|.| : # # ||
+# # # : |.|| : :| |..| |..||...| : # :||.|       || # :
+        |.||    | |.+------+|..|      ||.| +-------+
+: : : # |.|| # :| |.| : # +-----------+|.| | : : : |# :
+        |.||   +------+   | : # # # # ||.| |       |
+: # # # |.|| # | : : :| : |           ||.| | # : # |: #
+        |.||   |      |   | # : : : # ||.| |       |
+
+lighthouse   56 x 16   seed 17   frame 20
+                                 .
+    *    *        +                         *
+            /A\             ............................
+           [ * ]========....             .  v  v
+          '-----' +     .===================
+           | o |.        .......            ============
+           | o |                ........
+           | o |                      + ........
+           |///|                      .         .......
+           | o |                                       .
+           | o |
+------__.-/___\-._---------===~-------------~~~~--------
+    _/   /    \  \__  ~~~~             ~~~~
+~             ~~~~             ===~             ~~~~
+             ~~~~             ===~             ~~~~
+~             ~~~~             ===~             ~~~~
+
+fireflies   56 x 16   seed 17   frame 20
+
+                                         .
+
+     *             .
+            **
+
+        *        *
+               *              *
+                                                   .....
+...                                     ...........
+   ......      *                 .......
+'',/////,,|'`,`,,|'`'/////|","'",,|,"|//////"',,",|"|`,`
+/////`,`,,|'`'''""/////'",,|,"|,|"`"/////",|"|`,`'','"//
+//,|'`'''""'|",/////|,"|,|"`","',/////|`,`'','"||',/////
+''""'|","'",//////|"`","',,",|//////','"||',,|'`/////'`'
+,"'",,|,"//////,"',,",|"|`,//////||',,|'`,`,,//////""'|"
+
+orbits   56 x 16   seed 17   frame 20
+
+                    ...o.... ... ...
+                  .. ....... ...... ..
+               ... ... .......... ... ...
+               .  .  ..............  .  .
+              - 0.-.. ... ..o. ... .. .. .
+             .  . .. O.....  ...... .. .  .
+             . .  . .. .        . .. .  . .
+             . .  . .. .   (@)  . .. .  . .
+             .  . .. ......  ...... .. .  .
+              . .. .. ... .... ... .. .. .
+               .  .  .............@  .  .
+               ... ... .......... ... ...
+                  .. ...... ....... ..
+                    ... ...  ... ...
+                            .
+
+crossing   56 x 16   seed 17   frame 20
+                                 .        ( )
+    *    *
+             +                       +   .
+                  +
+        __      .
+ _ _____  _____                  _____________
+_ _      \ /   _____         ____     .       ____
+         / \        _________                     ______
+        (O o)
+ .--------|--. .-----------. .---------.        /|\
+ | [] [] [| |  | [] [] [] |  | [] [] |  \*
+-o--------|o-=-o---------o-=-o--------o-\_
+==========+-//--//--//--//-=============================
+|--|--|--||-|--|--|--|--|--|--|--|--|--|--|--|--|--|--|-
+          |       |       \
+        / |       |         \
+
+jellyfish   56 x 16   seed 17   frame 20
+
+                                              .-.
+o                                            / o \
+      .---.                  o              (~~~~~)
+     / .o. \                .-.             ( ( (
+    (_/~~~\_)              / o \            ( ( (
+       ) ) )              (~~~~~)            ( ( (
+      )o) )               ( ( (               ) ) )
+     ( ( (                ( ( (               ) ) )
+     ( ( (                 ) ) )                )
+     ( ( (  o                 )      o
+        (              o          o
+                                       o             o
+            (  (  (       (         ( (((       (
+            )  )  )       )         ) )))       )
+..o.o.o.....o...oo...oo.o....o.oo...........o.......o...
+
+rooftop   56 x 16   seed 17   frame 20
+                                 .
+    *    *        +                         *..
+             +                       +     /.         */
+                                         */
+                  +
+                .
+              ..                 .
+            //                        +
+           *   /\_/\                  .
+               (   )                      .----.
+            .- /   \    .----.      .----.| :  |
+      .----.| (_____)~- | :  |      | :  || :  |.----.
+========================================================
+____/_____/_____/_____/_____/_____/_____/_____/_____/___
+__/_____/_____/_____/_____/_____/_____/_____/_____/_____
+/_____/_____/_____/_____/_____/_____/_____/_____/_____/_
+
+mycelium   56 x 16   seed 17   frame 113
+
+         .---.            .---.           .---.
+        (_o.o_)          (_o.o_)         (_o.o_)
+          | |              | |             | |
+_,_,,___,___,,__________,,_____,,_,__,_,__,_,___,,___,__
+         .                  /\            /----\
+       ..                  / /\          /      \
+      ...    ...         /-/-  -/--------        \
+     .   ....--\..    /----   /- ---\             \
+    ..     .. /-\..  /\   ---/-\     \             ---\
+ /..  .. ..... ..\ /-----\/--   \     -\               -
+/\      . /-  .../-/..-\ /\      \      \
+  \    ./-\  /---/- \  /-/-\----\ \      -\
+   \/-.-   /------\**--\-  -\    -\\       \
+   /\//  /-/\/    -\\ *--*   -\-----\       \
+//- /\-/-//---\/--/ -*\  **---\\     -\  /-----\
+
+terminal   56 x 16   seed 17   frame 113
+
+
+      +-[ BEAD OS ]------------------------------+
+      | Purr BIOS                        /\_/\   |
+      |                                  (o.o)   |
+      | > boot yarn                              |
+      | beads online                             |
+      | packing catnip_                          |
+      |                                          |
+      |                                          |
+      |                                          |
+      |                                          |
+      | [..*]                                    |
+      +------------------------------------------+
