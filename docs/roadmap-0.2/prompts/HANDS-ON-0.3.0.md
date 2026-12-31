@@ -1,0 +1,38 @@
+# Hands-on checks for 0.3.0
+
+Install the release over the old version, then go down the list. About 15 minutes. Tick only what you saw.
+
+## First launch
+- [ ] What's new appears once. Workspaces, tabs, theme and shortcuts from 0.2.9 are still there.
+- [ ] The Claude, Codex and Gemini buttons show icons, not words (the second Mac showed words before).
+
+## Terminal
+- [ ] Right-click a pane running a shell: Copy last command output copies only that output.
+- [ ] Right-click opens the menu inside Claude Code; inside nvim, Option+right-click does (nvim keeps its own right-click).
+- [ ] `Cmd+P` then `f`: letters appear on the panes and typing one goes there. `Cmd+;` picks a path.
+- [ ] Escape works in nvim right after clicking an agent icon, with the pointer still on it.
+- [ ] Split right: text has a small margin, and nvim fills the pane without a cut-off row or column.
+- [ ] Drag the split while Claude is streaming: no repeated text.
+
+## Usage and settings
+- [ ] Hover an agent icon. The numbers match `/usage` in Claude and the status line in Codex. Gemini: Read now.
+- [ ] Right-click Claude, Configuration, change Effort. `~/.claude/settings.json` has only that key changed.
+- [ ] Edit an instruction file in place, save, and check it on disk.
+
+## Headless
+- [ ] Ask Claude to run `codex exec` on something small. Summary, Changes and Activity are readable, and the end state is right.
+
+## Designer
+- [ ] Desk shows the newest answer, today's sessions and what needs you, in a folder with and without tickets.
+- [ ] Board: drag a card, group by epic, press `s` on a ready ticket.
+
+## Look and play
+- [ ] Try Bathyscope, Fired Clay and Seal Paper: every label is readable in Terminal, Designer and Settings.
+- [ ] The cat does not sit on a button. Click it, play Cat Run: smooth, and Escape gives the keyboard back.
+- [ ] `Cmd+P` `l` `s` shows an idle scene; a key dismisses it.
+
+## Performance
+- [ ] Leave the app idle for a minute in Activity Monitor: near 0% CPU with the cat off, low with it on.
+
+## Windows and Linux, if you have one at hand
+- [ ] It installs and opens a shell. Windows opens PowerShell.

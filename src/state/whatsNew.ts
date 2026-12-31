@@ -7,6 +7,15 @@ import { persistDurableUserConfigKey } from '../lib/durableUserConfig'
 export const LAST_SEEN_VERSION_KEY = 'beads-station.last-seen-version'
 
 export const RELEASE_HIGHLIGHTS: Record<string, readonly string[]> = {
+  '0.3.0': [
+    'Right-click a terminal pane for copy, last command output, find, split, zoom, start an agent beside it and more. Cmd+P is now a full menu that names every key; press f there to jump to a pane by letter.',
+    'Point at the Claude, Codex or Gemini icon to see how much of the session and week is left. Right-click it to change its model, effort and permissions without opening a file.',
+    'Headless agents are readable: Summary, Changes and Activity, with real diffs and how it ended.',
+    'Designer opens on the Desk: the newest answer, what needs you and where to pick up. It works without tickets. The board groups by status, epic, priority or assignee.',
+    'Eight new themes with their own character (try Bathyscope, Fired Clay or Seal Paper), and readable text in all of them.',
+    'A new cat with five coats. Click it for two small games played on your own screen. Five new idle scenes.',
+    'Notifications show what each pane said. Restored panes read like a conversation, with your other ones a click away.',
+  ],
   '0.2.9': [
     'Claude on your phone (off by default): Claude sessions you start or resume here can be followed and approved in the Claude app, through Claude Code\'s own Remote Control. Your phone stays quiet while you are at the Mac. Settings > Notifications > Phone.',
     'Apple Reminders alerts (experimental, macOS, off by default): while you are away, a waiting Codex or Gemini pane or a finished long command adds a reminder, and iCloud alerts your iPhone. Alerts only: completing one approves nothing.',

@@ -96,7 +96,7 @@ export function formatDuration(ms: number): string {
   return `${hours}h ${minutes % 60}m`
 }
 
-/** Shell lines for shells the app does not set up itself (zsh panes already report). */
+/** Lines for shells the app cannot set up: bash, and fish on another machine. zsh and fish panes report already; a second `D` mark is ignored. */
 export const SHELL_SNIPPETS: Readonly<Record<'bash' | 'fish', string>> = {
   bash: String.raw`# Beads Station: report command ends (OSC 133), add to ~/.bashrc
 PS0='\[\e]133;C\a\]'"$PS0"
