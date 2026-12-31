@@ -102,6 +102,9 @@ export function terminalFontStack(family: string): string {
   return `${family}, ${NERD_FONT_FALLBACK}, monospace`
 }
 
+/** Longest a new shell waits for its pane to be measured. */
+const FIRST_SIZE_MS = 400
+
 // A drag or window resize reports many intermediate sizes. Each native resize
 // is a SIGWINCH, and Claude Code and Codex reprint their transcript on every
 // one, which leaves repeated text in scrollback. Send only the settled size.
@@ -968,6 +971,8 @@ export class TerminalSession {
       })
       if (this.closed) { exit(); return }
       this.releases.push(exit)
+      await this.firstSize()
+      if (this.closed) return
       this.settler.markSent({ cols: this.terminal.cols, rows: this.terminal.rows })
       const id = await invoke<number>('pty_spawn', { cwd, eventKey, cols: this.terminal.cols, rows: this.terminal.rows, persistKey: paneHostKey(this.paneId), cmdColor: resolveCmdColor(), phonePresence: getNotificationPreferences().phoneClaude })
       if (this.closed) { await invoke('pty_kill', { id }); return }
@@ -987,6 +992,27 @@ export class TerminalSession {
     }
   }
 
+  /**
+   * Wait until the terminal knows its real size, so the shell is born with it.
+   * A shell told 80 columns prints its greeting and prompt for 80, and a
+   * narrower pane then shows them broken. xterm can measure a letter only once
+   * it has been drawn, a frame or two after it is attached. A pane that is not
+   * on screen has nothing to measure and starts right away.
+   */
+  private async firstSize(): Promise<void> {
+    const giveUp = performance.now() + FIRST_SIZE_MS
+    while (!this.closed && performance.now() < giveUp) {
+      const box = this.attachedHost?.getBoundingClientRect()
+      if (!box || box.width <= 1 || box.height <= 1) return
+      const size = this.fit.proposeDimensions()
+      if (size && Number.isFinite(size.cols) && Number.isFinite(size.rows)) { this.resize(); return }
+      // The timer covers a window that is not drawing frames.
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, 50)
+        requestAnimationFrame(() => { clearTimeout(timer); resolve() })
+      })
+    }
+  }
   attach(host: HTMLElement) {
     const attachment = ++this.attachment
     this.attachedHost = host

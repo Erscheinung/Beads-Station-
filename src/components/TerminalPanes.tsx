@@ -84,6 +84,7 @@ function onScreen(paneId: string, screen: Parameters<typeof updatePaneScreen>[1]
 }
 
 interface RenderCtx {
+  paneCount: number
   activePaneId: string
   closingPaneId: string | null
   termFocused: boolean
@@ -92,6 +93,16 @@ interface RenderCtx {
   /** when set, this paneId fills the region; all others are hidden. */
   zoomed: string | null
   viewEpoch: string
+}
+
+/**
+ * Which pane has the keyboard. Its own layer, above the content: a shadow on
+ * the pane's wrapper is covered by whatever the pane shows. With one pane there
+ * is nothing to tell apart, so there is no line.
+ */
+function PaneRing({ active, ctx }: { active: boolean; ctx: RenderCtx }) {
+  if (!active || !ctx.termFocused || ctx.paneCount < 2 || ctx.zoomed) return null
+  return <div className="bs-pane-ring" data-testid="pane-ring" aria-hidden />
 }
 
 function ClosingPaneOverlay() {
@@ -142,12 +153,10 @@ function HeadlessPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
         inset: isZoomed ? 0 : undefined,
         zIndex: isZoomed ? 5 : undefined,
         visibility: hiddenByZoom ? 'hidden' : 'visible',
-        boxShadow: isClosing
-          ? 'inset 0 0 0 2px var(--bs-red)'
-          : isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : undefined,
       }}
     >
       {isClosing && <ClosingPaneOverlay />}
+      <PaneRing active={isActive} ctx={ctx} />
       <HeadlessAgentPane runId={leaf.headlessWatch!.runId} />
     </div>
     </PaneThemeContext.Provider>
@@ -205,16 +214,9 @@ function ShellPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
         visibility: hiddenByZoom ? 'hidden' : 'visible',
       }}
     >
-      {/* The terminal itself: the pane's focus ring sits on its direct host. */}
-      <div style={{
-        flex: '1 1 0', minWidth: 0, minHeight: 0, position: 'relative',
-        // Focus ring mirrors the sidebar's inset blue rule when this pane is
-        // the active pane AND the terminal region holds vim focus.
-        boxShadow: isClosing
-          ? 'inset 0 0 0 2px var(--bs-red)'
-          : isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : ownPalette ? 'inset 0 0 0 1px var(--bs-border)' : undefined,
-      }}>
+      <div style={{ flex: '1 1 0', minWidth: 0, minHeight: 0, position: 'relative' }}>
           {isClosing && <ClosingPaneOverlay />}
+          <PaneRing active={isActive} ctx={ctx} />
           {notification && <PaneNotificationChip notification={notification} />}
           {!leaf.restored && <SessionUsageChip paneId={paneId} />}
           {leaf.ticket && <span className="bs-pane-ticket" data-testid="pane-ticket" title={`Opened for ticket ${leaf.ticket} in ${leaf.cwd}`}>{leaf.ticket}</span>}
@@ -299,9 +301,9 @@ function AgentPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
         display: 'flex',
         flexDirection: 'column',
         visibility: hiddenByZoom ? 'hidden' : 'visible',
-        boxShadow: isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : undefined,
       }}
     >
+      <PaneRing active={isActive} ctx={ctx} />
       {notification && <PaneNotificationChip notification={notification} />}
       {/* Pane header — status at a glance (req 5), keyed by bridgeId so two
           same-project panes show independent dots. */}
@@ -360,9 +362,9 @@ function FileNavPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
         display: 'flex',
         flexDirection: 'column',
         visibility: hiddenByZoom ? 'hidden' : 'visible',
-        boxShadow: isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : undefined,
       }}
     >
+      <PaneRing active={isActive} ctx={ctx} />
       <div style={{
         height: 20, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6,
         padding: '0 8px', fontSize: 10, color: 'var(--bs-fg-muted)',
@@ -395,9 +397,9 @@ function BrowserPaneLeaf({ leaf, ctx }: { leaf: Leaf; ctx: RenderCtx }) {
         inset: isZoomed ? 0 : undefined,
         zIndex: isZoomed ? 5 : undefined,
         visibility: hiddenByZoom ? 'hidden' : 'visible',
-        boxShadow: isActive && ctx.termFocused ? 'inset 0 0 0 1px var(--bs-blue)' : undefined,
       }}
     >
+      <PaneRing active={isActive} ctx={ctx} />
       <BrowserPane paneId={leaf.paneId} url={leaf.browser!.url} active={isActive && ctx.termFocused} onClose={closeFocusedPaneNow} />
     </div>
   )
@@ -537,6 +539,7 @@ export function TerminalPanes({ termFocused, fullscreen = false }: { termFocused
   const ctx: RenderCtx = {
     activePaneId: tab.activePaneId,
     closingPaneId,
+    paneCount: leavesOf(tab.root).length,
     termFocused,
     notifications,
     insert,

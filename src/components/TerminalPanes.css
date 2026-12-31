@@ -91,6 +91,9 @@
   user-select: none;
 }
 
+/* The pane with the keyboard, drawn over its content. */
+.bs-pane-ring { position: absolute; inset: 0; z-index: 4; pointer-events: none; border: 1px solid var(--bs-blue); }
+
 /* Highlight the exact target pane while close confirmation is open. */
 .bs-pane-closing-overlay {
   position: absolute;

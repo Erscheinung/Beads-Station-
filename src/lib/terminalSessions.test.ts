@@ -56,7 +56,7 @@ vi.mock('xterm', () => ({ Terminal: class {
     return marker
   }
 } }))
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit = mock.fit } }))
+vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit = mock.fit; proposeDimensions = () => ({ cols: 80, rows: 24 }) } }))
 vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }))
 import { setTerminalAppearance, resetTerminalAppearance } from '../state/terminalAppearance'
 import { getPaneUsage } from '../state/paneUsage'

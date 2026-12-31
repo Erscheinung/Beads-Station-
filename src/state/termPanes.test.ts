@@ -41,7 +41,7 @@ import {
   paneForAgentBridge,
   setPaneAgentCli,
   activateRestoredPane,
-  takePaneStartupCommand, setPaneAgentSession, paneResumeCommand, normalizeBrowserUrl, spawnBrowser, setBrowserUrl, paneHostKey,
+  takePaneStartupCommand, roomFor, setPaneAgentSession, paneResumeCommand, normalizeBrowserUrl, spawnBrowser, setBrowserUrl, paneHostKey,
   subscribeTermPanes, updatePaneScreen, flushTermPanePersistence,
 } from './termPanes'
 import { setSessionPreferences } from './sessionPreferences'
@@ -772,5 +772,14 @@ describe('updatePaneScreen lazy persistence', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('room for a new pane', () => {
+  it('goes beside a wide pane, below a narrow one, and to a tab when neither can be read', () => {
+    expect(roomFor({ width: 1400, height: 800 })).toBe('v')
+    expect(roomFor({ width: 700, height: 800 })).toBe('h')
+    expect(roomFor({ width: 700, height: 300 })).toBe('tab')
+    expect(roomFor(null)).toBe('v')
   })
 })

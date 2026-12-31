@@ -1113,10 +1113,38 @@ function splitBeside(besidePaneId: string | null, dir: SplitDir, cwd?: string): 
   return leaf.paneId
 }
 
-/** Open a shell beside the active pane and run an agent CLI in it. Explicit intent only. */
+// Below this an agent's screen wraps so much that it cannot be read (about 55 columns, 10 lines).
+const MIN_BESIDE_WIDTH = 440
+const MIN_BELOW_HEIGHT = 200
+
+/** Where a new pane still has room next to a pane of this size: beside it, below it, or in a tab of its own. */
+export function roomFor(size: { width: number; height: number } | null): SplitDir | 'tab' {
+  // Not on screen: nothing to measure, so split as asked.
+  if (!size || size.width <= 1 || size.height <= 1) return 'v'
+  if (size.width / 2 >= MIN_BESIDE_WIDTH) return 'v'
+  return size.height / 2 >= MIN_BELOW_HEIGHT ? 'h' : 'tab'
+}
+
+/**
+ * A new pane the app places itself (an agent, a folder, a ticket's shell). The
+ * Split commands do exactly what they say; this one looks for room first.
+ */
+function openWithRoom(besidePaneId: string | null, cwd?: string): string {
+  const beside = besidePaneId ?? activeTab(state).activePaneId
+  const element = typeof document === 'undefined' ? null : document.querySelector(`[data-pane-id="${CSS.escape(beside)}"]`)
+  const place = roomFor(element?.getBoundingClientRect() ?? null)
+  if (place !== 'tab') return splitBeside(besidePaneId, place, cwd)
+  const from = findLeaf(activeTab(state).root, beside)
+  newTab()
+  const tab = activeTab(state)
+  state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, tab.activePaneId, leaf => ({ ...leaf, cwd: cwd || from?.cwd || leaf.cwd })) })
+  emit()
+  return tab.activePaneId
+}
+
+/** Open a shell where there is room for it and run an agent CLI in it. Explicit intent only. */
 export function launchInTerminalPane(command: string): void {
-  splitActive('v')
-  startupCommands.set(activeTab(state).activePaneId, command)
+  startupCommands.set(openWithRoom(null), command)
 }
 
 /**
@@ -1127,7 +1155,7 @@ export function launchInTerminalPane(command: string): void {
  * user action only.
  */
 export function openSplitInFolder(cwd: string, command?: string, submit = true, besidePaneId?: string): void {
-  const paneId = splitBeside(besidePaneId ?? null, 'v', cwd)
+  const paneId = openWithRoom(besidePaneId ?? null, cwd)
   if (!command) return
   startupCommands.set(paneId, command)
   if (!submit) typedOnlyStartups.add(paneId)
@@ -1139,7 +1167,7 @@ export function openSplitInFolder(cwd: string, command?: string, submit = true, 
  * A shell only: nothing is typed into it and no agent starts.
  */
 export function openTicketTerminal(cwd: string, ticketId: string): string {
-  const paneId = splitBeside(null, 'v', cwd)
+  const paneId = openWithRoom(null, cwd)
   const tab = state.tabs.find(t => findLeaf(t.root, paneId))
   if (tab) {
     state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({ ...existing, ticket: ticketId.slice(0, 64) })) })
@@ -1156,7 +1184,7 @@ export function openTicketTerminal(cwd: string, ticketId: string): string {
 export function launchWork(cwd: string, command: string, label: { cli: AgentCli; ticket?: string; task?: string }): string {
   let paneId: string
   if (leavesOf(activeTab(state).root).length >= 2) { newTab(); paneId = activeTab(state).activePaneId }
-  else paneId = splitBeside(null, 'v', cwd)
+  else paneId = openWithRoom(null, cwd)
   const tab = activeTab(state)
   state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({
     ...existing, cwd, agentCli: label.cli,

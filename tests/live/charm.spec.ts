@@ -198,7 +198,8 @@ test('0.2.7: right-click on the cat offers a nap, and a napping cat leaves', asy
   await open(page, { mascot: false, idle: false })
   const cat = page.getByTestId('charm-cat')
   await expect(cat).toBeVisible({ timeout: 10_000 })
-  await cat.click({ button: 'right' })
+  // It may be walking: a person clicks it anyway.
+  await cat.click({ button: 'right', force: true })
   const menu = page.getByTestId('charm-cat-menu')
   await expect(menu.getByRole('menuitem', { name: 'Show waiting panes' })).toBeVisible()
   await menu.getByRole('menuitem', { name: 'Nap for an hour' }).click()
