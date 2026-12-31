@@ -737,16 +737,8 @@ pub async fn headless_agents_for_pty(id: u32) -> Result<Vec<HeadlessAgentInfo>, 
             command_line: String,
             siblings: Vec<u32>,
         }
-        let matches: Vec<MatchMeta> = crate::proc_scan::with_all_processes(false, false, |system| {
-            let rows: Vec<ProcessRow> = system
-                .processes()
-                .iter()
-                .map(|(pid, proc)| ProcessRow {
-                    pid: pid.as_u32(),
-                    parent: proc.parent().map(|p| p.as_u32()),
-                    argv: proc.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect(),
-                })
-                .collect();
+        let matches: Vec<MatchMeta> = crate::proc_scan::with_all_processes(false, |system| {
+            let rows = crate::proc_scan::tree_rows(system, leader, usize::MAX);
             let found = find_headless_descendants(leader, &rows);
             // Working folders cost a syscall per process: read them only for the few matches.
             if !found.is_empty() {
@@ -827,7 +819,7 @@ pub async fn headless_agent_tail(
         let p = Pid::from_u32(pid);
         let want_activity = want_activity.unwrap_or(false);
         let (alive, activity) = if want_activity {
-            crate::proc_scan::with_all_processes(false, true, |system| {
+            crate::proc_scan::with_all_processes(false, |system| {
                 // Keep the watched process's own alive/cpu status fresh even between 2 s full scans.
                 system.refresh_processes_specifics(ProcessesToUpdate::Some(&[p]), true, ProcessRefreshKind::nothing().with_cpu());
                 match system.process(p) {

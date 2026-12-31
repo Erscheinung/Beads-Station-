@@ -172,7 +172,7 @@ fn ps_table() -> HashMap<u32, (u32, String)> {
 fn read_procs(fresh: bool) -> (Vec<Proc>, u32) {
     let uid = unsafe { libc::getuid() };
     let ps = ps_table();
-    let procs = crate::proc_scan::with_all_processes(fresh, false, |system| {
+    let procs = crate::proc_scan::with_all_processes(fresh, |system| {
         system
             .processes()
             .iter()

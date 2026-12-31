@@ -786,16 +786,8 @@ fn foreground_process_by_leader(leader: u32, fresh: bool) -> Option<ForegroundPr
         None if !may_launch_agent(&argv) => None,
         None => {
             // A wrapper: walk the shared process table (cached up to 2 s unless fresh).
-            let (found, agent_cwd) = crate::proc_scan::with_all_processes(fresh, false, |system| {
-                let rows: Vec<ProcessRow> = system
-                    .processes()
-                    .iter()
-                    .map(|(pid, process)| ProcessRow {
-                        pid: pid.as_u32(),
-                        parent: process.parent().map(|parent| parent.as_u32()),
-                        argv: process.cmd().iter().take(2).map(|arg| arg.to_string_lossy().into_owned()).collect(),
-                    })
-                    .collect();
+            let (found, agent_cwd) = crate::proc_scan::with_all_processes(fresh, |system| {
+                let rows = crate::proc_scan::tree_rows(system, leader, 2);
                 let found = classify_process_tree(leader, &rows);
                 let agent_cwd = found.and_then(|(_, agent_pid)| {
                     // The agent's own folder: a wrapper may have changed directory first.

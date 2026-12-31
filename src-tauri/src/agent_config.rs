@@ -122,7 +122,7 @@ fn patterns(provider: &str, root: &str) -> &'static [(&'static str, &'static str
 }
 
 fn home() -> Result<PathBuf, String> {
-    std::env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_absolute()).ok_or_else(|| "No home folder".to_string())
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).filter(|p| p.is_absolute()).ok_or_else(|| "No home folder".to_string())
 }
 
 fn display(path: &Path, home: &Path) -> String {
@@ -237,60 +237,169 @@ fn secret_key(key: &str) -> bool {
     ["token", "secret", "password", "passwd", "apikey", "api_key", "api-key", "auth", "credential", "bearer", "private_key", "client_key", "cookie", "session_key"]
         .iter()
         .any(|word| lower.contains(word))
+        || lower.ends_with("_key")
+
         // A key that only names a key binding or a keyboard, not a secret.
         && !lower.contains("keybinding")
 }
 
 /// Strings that look like provider keys, wherever they appear.
-fn looks_like_key(value: &str) -> bool {
-    let v = value.trim_matches(|c| c == '"' || c == '\'');
-    let prefixed = ["sk-", "sk_", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "AIza", "glpat-", "ya29."].iter().any(|p| v.starts_with(p));
+fn looks_like_key(v: &str) -> bool {
+    let prefixed = ["sk-", "sk_", "ghp_", "gho_", "ghs_", "github_pat_", "xoxb-", "xoxp-", "xapp-", "AIza", "glpat-", "ya29.", "npm_", "eyJ", "AKIA"].iter().any(|p| v.starts_with(p));
     prefixed && v.len() >= 16
 }
 
-/// Mask secret values in JSON/TOML/YAML-ish text, line by line. Returns the text and how many values were masked.
-pub(crate) fn mask(text: &str) -> (String, usize) {
-    let mut count = 0;
-    let mut out = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        let (body, newline) = match line.strip_suffix('\n') {
-            Some(body) => (body, "\n"),
-            None => (line, ""),
-        };
-        // `"key": "value"`, `key = "value"`, `KEY=value`, `key: value`
-        let split = body.find(['=', ':']).filter(|&i| {
-            let key = body[..i].trim().trim_matches(|c| c == '"' || c == '\'' || c == ',');
-            !key.is_empty() && !key.contains(' ') && secret_key(key)
-        });
-        if let Some(i) = split {
-            let value = body[i + 1..].trim();
-            // Leave structure (objects, arrays, booleans, empty) alone; mask scalars.
-            let scalar = !(value.is_empty() || value.starts_with('{') || value.starts_with('[') || value == "true" || value == "false" || value == "true," || value == "false," || value == "null" || value == "null,");
-            if scalar {
-                let comma = if value.ends_with(',') { "," } else { "" };
-                out.push_str(&body[..=i]);
-                out.push_str(" \"••••\"");
-                out.push_str(comma);
-                out.push_str(newline);
-                count += 1;
-                continue;
-            }
-        }
-        // Key-looking strings anywhere else on the line.
-        let mut masked_line = String::new();
-        let mut changed = false;
-        for word in body.split(|c: char| c == ' ' || c == '"' || c == '\'' || c == '=' || c == ',') {
-            if looks_like_key(word) {
-                changed = true;
-                count += 1;
-                masked_line = if masked_line.is_empty() { body.replace(word, "••••") } else { masked_line.replace(word, "••••") };
-            }
-        }
-        out.push_str(if changed { &masked_line } else { body });
-        out.push_str(newline);
+/// `true`, a number of tokens, or a reference to a variable: nothing to hide.
+fn harmless(key: &str, value: &str) -> bool {
+    let v = value.trim();
+    v.is_empty()
+        || matches!(v, "true" | "false" | "null")
+        || (key.to_ascii_lowercase().contains("tokens") && v.chars().all(|c| c.is_ascii_digit() || c == '_'))
+        || (v.starts_with("${") && v.ends_with('}') && !v.contains(":-"))
+        || v.strip_prefix('$').is_some_and(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+}
+
+/// The end of the quoted string that starts at `i`, and where its content is. None when it does not close on its line.
+fn quoted(b: &[u8], i: usize) -> Option<(usize, usize, usize)> {
+    let quote = b[i];
+    if b[i..].starts_with(&[quote; 3]) {
+        let from = i + 3;
+        let close = (from..b.len().saturating_sub(2)).find(|&k| b[k..].starts_with(&[quote; 3]))?;
+        return Some((from, close, close + 3));
     }
+    let mut k = i + 1;
+    while k < b.len() && b[k] != b'\n' {
+        if b[k] == b'\\' && quote == b'"' {
+            k += 2;
+            continue;
+        }
+        if b[k] == quote {
+            return Some((i + 1, k, k + 1));
+        }
+        k += 1;
+    }
+    None
+}
+
+/// Mask secret values in JSON, TOML, YAML or shell-like text. Returns the text and how many values were masked.
+///
+/// Every `key: value` and `key = value` pair is looked at, not just the first
+/// on a line: inline tables, one-line JSON and `--token x` arguments count too.
+/// It hides too much rather than too little; `prose` (Markdown) only treats
+/// quoted values and `KEY=value` as values, so sentences stay readable.
+pub(crate) fn mask_as(text: &str, prose: bool) -> (String, usize) {
+    let b = text.as_bytes();
+    let mut hide: Vec<(usize, usize)> = Vec::new();
+    let mut last: Option<(usize, usize)> = None;
+    // Set after an argument such as "--api-key": the next string is its value.
+    let mut flag = false;
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        // An apostrophe inside a word is not a quote.
+        let opens = c == b'"' || (c == b'\'' && (i == 0 || !b[i - 1].is_ascii_alphanumeric()));
+        if let Some((from, to, after)) = opens.then(|| quoted(b, i)).flatten() {
+            let content = &text[from..to];
+            if flag && !content.starts_with('-') {
+                hide.push((from, to));
+            } else if let Some(at) = content.find([':', '=']).filter(|&at| {
+                let key = &content[..at];
+                !key.is_empty() && !key.contains(char::is_whitespace) && secret_key(key) && !content[at..].starts_with("://") && !harmless(key, &content[at + 1..])
+            }) {
+                // "Authorization: Bearer x", "--token=x"
+                hide.push((from + at + 1, to));
+            }
+            flag = false;
+            last = Some((from, to));
+            i = after;
+            continue;
+        }
+        match c {
+            b'=' | b':' => {
+                let key = last.take().map(|(from, to)| &text[from..to]).unwrap_or("");
+                i += 1;
+                if key.contains(char::is_whitespace) || !secret_key(key) || (c == b':' && b[i..].starts_with(b"//")) {
+                    continue;
+                }
+                let mut at = i;
+                while at < b.len() && (b[at] == b' ' || b[at] == b'\t') { at += 1 }
+                if at >= b.len() || b[at] == b'\n' || b[at] == b'\r' || b[at] == b'{' { i = at; continue }
+                if b[at] == b'"' || b[at] == b'\'' {
+                    if let Some((from, to, after)) = quoted(b, at) {
+                        if !harmless(key, &text[from..to]) { hide.push((from, to)) }
+                        i = after;
+                        continue;
+                    }
+                }
+                if b[at] == b'[' {
+                    // A list of secrets: hide each string in it.
+                    let mut k = at + 1;
+                    while k < b.len() && b[k] != b']' {
+                        match (b[k] == b'"' || b[k] == b'\'').then(|| quoted(b, k)).flatten() {
+                            Some((from, to, after)) => { if !harmless(key, &text[from..to]) { hide.push((from, to)) } k = after }
+                            None => k += 1,
+                        }
+                    }
+                    i = k;
+                    continue;
+                }
+                // A bare value runs to the end of the line, or of the string it is in.
+                let end = (at..b.len()).find(|&k| matches!(b[k], b'\n' | b'\r' | b'"' | b'\'')).unwrap_or(b.len());
+                let first = (at..end).find(|&k| matches!(b[k], b',' | b'}' | b' ')).unwrap_or(end);
+                if harmless(key, &text[at..first]) { i = first; continue }
+                let shell_like = c == b'=' && at == i;
+                if prose && !shell_like { continue }
+                let value = text[at..if prose { first } else { end }].trim_end().trim_end_matches(',');
+                hide.push((at, at + value.len()));
+                i = at + value.len().max(1);
+            }
+            b',' => {
+                flag = last.take().is_some_and(|(from, to)| text[from..to].starts_with('-') && secret_key(&text[from..to]));
+                i += 1;
+            }
+            b'\n' => { last = None; i += 1 }
+            c if c.is_ascii_whitespace() => i += 1,
+            c if c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.') || c >= 0x80 => {
+                let from = i;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || matches!(b[i], b'_' | b'-' | b'.') || b[i] >= 0x80) { i += 1 }
+                last = Some((from, i));
+            }
+            _ => { last = None; i += 1 }
+        }
+    }
+    // Whatever it is filed under: strings shaped like a key, and the password in a URL.
+    let mut from = 0;
+    for (at, c) in text.char_indices().chain([(text.len(), ' ')]) {
+        if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') { continue }
+        if looks_like_key(&text[from..at]) { hide.push((from, at)) }
+        from = at + c.len_utf8();
+    }
+    for (at, _) in text.match_indices("://") {
+        let start = at + 3;
+        let authority = &text[start..start + text[start..].find(|c: char| c.is_whitespace() || matches!(c, '/' | '"' | '\'' | '?' | '#')).unwrap_or(text.len() - start)];
+        let Some(user) = authority.rfind('@').map(|end| &authority[..end]) else { continue };
+        if let Some(colon) = user.find(':').filter(|&colon| !harmless("", &user[colon + 1..])) { hide.push((start + colon + 1, start + user.len())) }
+    }
+    hide.retain(|(from, to)| from < to);
+    hide.sort_unstable();
+    let mut out = String::with_capacity(text.len());
+    let (mut done, mut count) = (0, 0);
+    for (from, to) in hide {
+        if from < done {
+            // Overlaps the one before: hide the longer of the two.
+            done = done.max(to);
+            continue;
+        }
+        out.push_str(&text[done..from]);
+        out.push_str("••••");
+        done = to;
+        count += 1;
+    }
+    out.push_str(&text[done..]);
     (out, count)
 }
+
+pub(crate) fn mask(rel: &str, text: &str) -> (String, usize) { mask_as(text, rel.ends_with(".md")) }
 
 #[tauri::command]
 pub async fn agent_config_list(provider: String, workspace: Option<String>) -> Result<Vec<ConfigEntry>, String> {
@@ -317,7 +426,7 @@ pub async fn agent_config_read(provider: String, root: String, rel: String, work
         use std::io::Read;
         fs::File::open(&real).and_then(|f| f.take(MAX_READ).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
         let revision = revision(&bytes);
-        let (text, masked) = mask(&String::from_utf8_lossy(&bytes));
+        let (text, masked) = mask(&rel, &String::from_utf8_lossy(&bytes));
         Ok(ConfigFile { display: display(&path, &home), path: path.to_string_lossy().into_owned(), text, truncated: size > MAX_READ, masked, revision })
     })
     .await
@@ -366,19 +475,31 @@ fn check_syntax(rel: &str, text: &str) -> Result<(), String> {
     }
 }
 
+/// One change at a time: two controls changed together would otherwise each
+/// read the old file, and the second would undo the first.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn writing() -> std::sync::MutexGuard<'static, ()> { WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) }
+
+/// A new file only its owner can read: settings may hold a key.
+fn create_private(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
 /// Keep the old text, then replace the file in one step with its permissions intact.
 fn replace_file(target: &Path, old: Option<&[u8]>, text: &str, backups: &Path) -> Result<(), String> {
     use std::io::Write;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    // Sorts by age, and two in the same millisecond differ.
+    let stamp = format!("{millis}-{:04}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 10_000);
     if let Some(old) = old {
-        fs::create_dir_all(backups).map_err(|e| format!("Not saved: no backup could be made. {e}"))?;
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        // A settings file may hold a key: only its owner can read the copy.
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options.open(backups.join(format!("{stamp}-{name}"))).and_then(|mut f| f.write_all(old)).map_err(|e| format!("Not saved: no backup could be made. {e}"))?;
+        let kept = fs::create_dir_all(backups).and_then(|_| create_private(&backups.join(format!("{stamp}-{name}")))).and_then(|mut f| f.write_all(old));
+        kept.map_err(|e| format!("Not saved: no backup could be made. {e}"))?;
         // The newest forty are enough to get back from a mistake.
         let mut kept: Vec<PathBuf> = fs::read_dir(backups).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
         kept.sort();
@@ -387,15 +508,16 @@ fn replace_file(target: &Path, old: Option<&[u8]>, text: &str, backups: &Path) -
         }
     }
     let temporary = target.with_file_name(format!(".{name}.{}.{stamp}.tmp", std::process::id()));
-    let written = fs::OpenOptions::new().write(true).create_new(true).open(&temporary).and_then(|mut file| {
-        file.write_all(text.as_bytes())?;
+    let mut file = create_private(&temporary).map_err(|e| format!("Not saved: {e}"))?;
+    let written = file.write_all(text.as_bytes()).and_then(|_| {
         if let Ok(meta) = fs::metadata(target) {
             file.set_permissions(meta.permissions())?;
         }
-        file.sync_all()?;
-        fs::rename(&temporary, target)
+        file.sync_all()
     });
-    written.map_err(|e| {
+    // Windows cannot rename a file that is still open.
+    drop(file);
+    written.and_then(|_| fs::rename(&temporary, target)).map_err(|e| {
         let _ = fs::remove_file(&temporary);
         format!("Not saved: {e}")
     })
@@ -407,12 +529,13 @@ pub(crate) fn save(base: &Path, root: &str, rel: &str, text: &str, shown: &str, 
         return Err("Not saved: the file would be longer than 256 KB.".into());
     }
     check_syntax(rel, text)?;
+    let _one = writing();
     let target = write_target(base, rel, root)?;
     let old = fs::read(&target).map_err(|e| format!("Not saved: {e}"))?;
     if revision(&old) != shown {
         return Err("Not saved: the file has changed since you opened it. Reload it first.".into());
     }
-    if mask(&String::from_utf8_lossy(&old)).1 > 0 {
+    if mask(rel, &String::from_utf8_lossy(&old)).1 > 0 {
         return Err("Not saved: this file holds hidden secret values. Edit it in your editor.".into());
     }
     replace_file(&target, Some(&old), text, backups)?;
@@ -464,6 +587,7 @@ pub(crate) fn write_setting(provider: &str, root: &str, base: &Path, key: &str, 
     if provider == "gemini" && root != "global" {
         return Err("Gemini has no per-workspace settings here".into());
     }
+    let _one = writing();
     let target = write_target(base, rel, root)?;
     let old = fs::read(&target).ok();
     let text = String::from_utf8(old.clone().unwrap_or_default()).map_err(|_| "Not saved: the file is not plain text".to_string())?;
@@ -584,18 +708,62 @@ mod tests {
     #[test]
     fn masks_secret_values_and_key_shaped_strings() {
         let text = "{\n  \"env\": {\n    \"ANTHROPIC_API_KEY\": \"sk-ant-abcdefghijklmnop\",\n    \"DEBUG\": \"1\"\n  },\n  \"apiKeyHelper\": \"~/bin/key.sh\",\n  \"model\": \"opus\"\n}\n";
-        let (masked, count) = mask(text);
+        let (masked, count) = mask("a.json", text);
         assert!(!masked.contains("sk-ant-abcdefghijklmnop"), "{masked}");
         assert!(masked.contains("\"DEBUG\": \"1\""));
         assert!(masked.contains("\"model\": \"opus\""));
         assert!(count >= 2);
-        let (toml, _) = mask("bearer_token = \"abc\"\nmodel = \"gpt\"\n");
+        let (toml, _) = mask("a.toml", "bearer_token = \"abc\"\nmodel = \"gpt\"\n");
         assert_eq!(toml, "bearer_token = \"••••\"\nmodel = \"gpt\"\n");
-        let (inline, n) = mask("args = [\"--key\", \"ghp_0123456789abcdefghij\"]\n");
+        let (inline, n) = mask("a.toml", "args = [\"--key\", \"ghp_0123456789abcdefghij\"]\n");
         assert!(!inline.contains("ghp_0123456789abcdefghij") && n == 1, "{inline}");
         // Structure is kept: an object under a secret-sounding key is not replaced.
-        let (nested, _) = mask("\"auth\": {\n");
+        let (nested, _) = mask("a.json", "\"auth\": {\n");
         assert_eq!(nested, "\"auth\": {\n");
+    }
+
+    #[test]
+    fn masks_every_pair_on_a_line_and_leaves_harmless_values() {
+        for (text, gone) in [
+            ("env = { GITHUB_TOKEN = \"internal_tok_1234\", MODE = \"dev\" }", "internal_tok_1234"),
+            ("http_headers = { Authorization = \"Bearer abc.def\" }", "abc.def"),
+            ("{\"model\":\"opus\",\"env\":{\"MY_API_KEY\":\"hush\",\"A\":\"1\"}}", "hush"),
+            ("url = \"https://user:p4ss@example.com/o/r\"", "p4ss"),
+            ("args = [\"--api-key\", \"hush\"]", "hush"),
+            ("\"args\": [\n  \"--token\",\n  \"hush\"\n]", "hush"),
+            ("args = [\"--token=hush\"]", "hush"),
+            ("args = [\"-H\", \"Authorization: Bearer hush\"]", "hush"),
+            ("tokens = [\"hush\", \"b\"]", "hush"),
+            ("password: hush, now", "now"),
+            ("password = \"\"\"\nhush\n\"\"\"", "hush"),
+            ("x = \"eyJhbGciOiJIUzI1NiJ9.e30.abc\"", "eyJhbG"),
+            ("export API_KEY=hush", "hush"),
+        ] {
+            let (masked, count) = mask_as(text, false);
+            assert!(!masked.contains(gone) && count > 0, "{masked}");
+        }
+        for text in ["max_output_tokens = 4096", "{\"env\":{\"MAX_TOKENS\":\"64000\"}}", "token = \"${GITHUB_TOKEN}\"", "auth: true", "url = \"https://example.com/a:b@c\"", "model = \"gpt\" # the author's choice"] {
+            assert_eq!(mask_as(text, false), (text.to_string(), 0));
+        }
+        // Sentences are not settings, but a key in them is still hidden.
+        assert_eq!(mask("CLAUDE.md", "Auth: use the CLI's login. Don't log tokens: they leak.").1, 0);
+        assert_eq!(mask("CLAUDE.md", "Set API_KEY=hush and go.").0, "Set API_KEY=•••• and go.");
+        assert_eq!(mask("CLAUDE.md", "Set `password: \"hush\"`").0, "Set `password: \"••••\"`");
+    }
+
+    #[test]
+    fn two_changes_at_once_both_stay() {
+        let home = scratch("both");
+        let backups = home.join("backups");
+        write(&home, ".claude/settings.json", "{}");
+        std::thread::scope(|scope| {
+            for (key, value) in [("model", "opus"), ("effortLevel", "high"), ("permissions.defaultMode", "plan")] {
+                let (home, backups) = (&home, &backups);
+                scope.spawn(move || write_setting("claude", "global", home, key, &value.into(), backups).unwrap());
+            }
+        });
+        assert_eq!(read_settings("claude", &home).unwrap().len(), 3);
+        assert_eq!(fs::read_dir(&backups).unwrap().count(), 3);
     }
 
     #[test]

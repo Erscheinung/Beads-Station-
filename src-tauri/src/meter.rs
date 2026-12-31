@@ -190,11 +190,14 @@ pub(crate) fn build(claude_home: &Path, codex_home: &Path, today: NaiveDate) -> 
     let rollouts = codex_rollouts(codex_home);
     // The scan stops at the newest files; if even the oldest of those is recent, older days may be missing some.
     if rollouts.len() >= crate::transcripts::MAX_CODEX_SCAN && rollouts.iter().all(|(_, modified)| *modified >= oldest_ms) { incomplete = true }
+    // Each file is read once: its limits come out of the same text.
+    let mut limits = std::collections::HashMap::new();
     for (path, modified) in &rollouts {
         if *modified < oldest_ms { continue }
         if let Ok((text, cut)) = read_window(path, MAX_FILE_READ, true) {
             incomplete |= cut;
             add_codex_usage(&text, &mut codex_by_day);
+            limits.insert(path.clone(), last_codex_limits(&text));
         }
     }
 
@@ -204,7 +207,10 @@ pub(crate) fn build(claude_home: &Path, codex_home: &Path, today: NaiveDate) -> 
     let codex = recent
         .into_iter()
         .take(6)
-        .filter_map(|(path, _)| read_window(&path, CODEX_TAIL, true).ok().and_then(|(text, _)| last_codex_limits(&text)))
+        .filter_map(|(path, _)| match limits.remove(&path) {
+            Some(known) => known,
+            None => read_window(&path, CODEX_TAIL, true).ok().and_then(|(text, _)| last_codex_limits(&text)),
+        })
         .max_by(|a, b| a.observed_at.cmp(&b.observed_at));
     Meter { codex, claude_days: days.into_values().collect(), codex_days: codex_by_day.into_values().collect(), incomplete }
 }
@@ -219,8 +225,10 @@ fn parse_agy_usage(text: &str) -> GeminiUsage {
         let [group, name, left, reset, ..] = fields[..] else { continue };
         if !group.starts_with("Gemini") { continue }
         let Some(left) = left.strip_suffix('%').and_then(|n| n.trim().parse::<f64>().ok()) else { continue };
-        let Ok(reset) = chrono::DateTime::parse_from_rfc3339(reset) else { continue };
-        let window = |minutes| Some(LimitWindow { used_percent: (100.0 - left).clamp(0.0, 100.0), window_minutes: minutes, resets_at: reset.timestamp().max(0) as u64 });
+        let reset = chrono::DateTime::parse_from_rfc3339(reset).ok().map(|at| at.timestamp().max(0) as u64);
+        // An untouched window has no reset time: it starts with the first request.
+        if reset.is_none() && left < 99.5 { continue }
+        let window = |minutes: u64| Some(LimitWindow { used_percent: (100.0 - left).clamp(0.0, 100.0), window_minutes: minutes as _, resets_at: reset.unwrap_or_else(|| chrono::Utc::now().timestamp().max(0) as u64 + minutes * 60) });
         if name.starts_with("Weekly") { found.weekly = window(10_080) } else if name.starts_with("Five Hour") { found.five_hour = window(300) }
     }
     found
@@ -336,6 +344,10 @@ mod tests {
         let found = parse_agy_usage("Gemini Models\tWeekly Limit Remaining\t84%\t2027-01-05T14:06:05Z\nGemini Models\tFive Hour Limit Remaining\t86%\t2026-12-31T19:33:35Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t\n");
         assert_eq!(found.weekly.as_ref().map(|w| w.used_percent), Some(16.0));
         assert_eq!(found.five_hour.as_ref().map(|w| w.window_minutes), Some(300));
+        // Untouched: 100% left and no reset time yet.
+        let full = parse_agy_usage("Gemini Models\tFive Hour Limit Remaining\t100%\t\nGemini Models\tWeekly Limit Remaining\t60%\t\n");
+        assert_eq!(full.five_hour.map(|w| w.used_percent), Some(0.0));
+        assert!(full.weekly.is_none());
         assert!(parse_agy_usage("Error: not signed in").weekly.is_none());
     }
 }
