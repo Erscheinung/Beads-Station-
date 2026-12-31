@@ -198,8 +198,15 @@ test('0.2.7: right-click on the cat offers a nap, and a napping cat leaves', asy
   await open(page, { mascot: false, idle: false })
   const cat = page.getByTestId('charm-cat')
   await expect(cat).toBeVisible({ timeout: 10_000 })
-  // It may be walking: a person clicks it anyway.
-  await cat.click({ button: 'right', force: true })
+  // It may still be off the edge, or peeking with only its ears out: click once its middle can be hit.
+  const middle = () => cat.evaluate(node => {
+    const box = node.getBoundingClientRect()
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    return node.contains(document.elementFromPoint(at.x, at.y)) ? at : null
+  })
+  await expect.poll(middle, { timeout: 15_000 }).not.toBeNull()
+  const at = (await middle())!
+  await page.mouse.click(at.x, at.y, { button: 'right' })
   const menu = page.getByTestId('charm-cat-menu')
   await expect(menu.getByRole('menuitem', { name: 'Show waiting panes' })).toBeVisible()
   await menu.getByRole('menuitem', { name: 'Nap for an hour' }).click()

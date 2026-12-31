@@ -15,7 +15,8 @@
     "tauri:build": "tauri build",
     "test": "./scripts/with-fd-limit.sh vitest run",
     "test:watch": "./scripts/with-fd-limit.sh vitest",
-    "test:live": "./scripts/with-fd-limit.sh playwright test"
+    "test:live": "./scripts/with-fd-limit.sh playwright test",
+    "test:webkit": "BS_WEBKIT=1 ./scripts/with-fd-limit.sh playwright test --project=webkit"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
