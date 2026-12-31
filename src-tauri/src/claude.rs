@@ -359,8 +359,7 @@ pub struct NativeProviderAvailability {
     detail: String,
 }
 
-#[tauri::command]
-pub fn native_provider_status(cwd: Option<String>) -> Vec<NativeProviderAvailability> {
+fn native_provider_status_sync(cwd: Option<String>) -> Vec<NativeProviderAvailability> {
     let mut providers: Vec<NativeProviderAvailability> = ["claude", "codex"]
         .into_iter()
         .map(|provider| match crate::binresolve::resolve_bin(provider) {
@@ -425,6 +424,13 @@ pub fn native_provider_status(cwd: Option<String>) -> Vec<NativeProviderAvailabi
         },
     });
     providers
+}
+
+#[tauri::command]
+pub async fn native_provider_status(cwd: Option<String>) -> Vec<NativeProviderAvailability> {
+    tauri::async_runtime::spawn_blocking(move || native_provider_status_sync(cwd))
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]

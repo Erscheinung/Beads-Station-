@@ -124,11 +124,7 @@ fn api_get<T: for<'de> Deserialize<'de>>(base: &str, path: &str, token: &str) ->
         .map_err(|e| format!("parse {path}: {e}"))
 }
 
-/// Fetch the gateway daily/monthly spend aggregate. Never errors to the FE:
-/// on any failure (no token, expired, network, non-200) it resolves to an
-/// `available: false` value so the CostMeter row is simply omitted.
-#[tauri::command]
-pub fn gateway_spending() -> GatewaySpend {
+fn gateway_spending_sync() -> GatewaySpend {
     if !crate::envloader::gateway_enabled() {
         return GatewaySpend::unavailable("native CLI login; gateway spending disabled");
     }
@@ -167,4 +163,14 @@ pub fn gateway_spending() -> GatewaySpend {
         plan: caps.plan_display.or(caps.plan).unwrap_or_default(),
         reason: None,
     }
+}
+
+/// Fetch the gateway daily/monthly spend aggregate. Never errors to the FE:
+/// on any failure (no token, expired, network, non-200) it resolves to an
+/// `available: false` value so the CostMeter row is simply omitted.
+#[tauri::command]
+pub async fn gateway_spending() -> GatewaySpend {
+    tauri::async_runtime::spawn_blocking(gateway_spending_sync)
+        .await
+        .unwrap_or_else(|_| GatewaySpend::unavailable("gateway spend task failed"))
 }

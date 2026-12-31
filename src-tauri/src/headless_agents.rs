@@ -724,61 +724,72 @@ fn summarize_tool_input(input: Option<&Value>) -> String {
 #[tauri::command]
 pub async fn headless_agents_for_pty(id: u32) -> Result<Vec<HeadlessAgentInfo>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
         let Some(leader) = pty_leader_pid(id) else {
             return Ok(Vec::new());
         };
-        let mut system = System::new();
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
-        );
-        let rows: Vec<ProcessRow> = system
-            .processes()
-            .iter()
-            .map(|(pid, proc)| ProcessRow {
-                pid: pid.as_u32(),
-                parent: proc.parent().map(|p| p.as_u32()),
-                argv: proc.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect(),
-            })
-            .collect();
-        let found = find_headless_descendants(leader, &rows);
-        // Working folders cost a syscall per process: read them only for the few matches.
-        if !found.is_empty() {
-            let pids: Vec<Pid> = found.iter().map(|(pid, _, _)| Pid::from_u32(*pid)).collect();
-            system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), false, ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always));
+        struct MatchMeta {
+            pid: u32,
+            provider: &'static str,
+            command_summary: String,
+            cwd: Option<String>,
+            started_at_ms: Option<u64>,
+            command_line: String,
+            siblings: Vec<u32>,
         }
-        let mut out = Vec::new();
-        for (pid, provider, command_summary) in found {
-            let parent = rows.iter().find(|r| r.pid == pid).and_then(|r| r.parent);
-            let siblings: Vec<u32> = parent
-                .map(|pp| rows.iter().filter(|r| r.parent == Some(pp)).map(|r| r.pid).collect())
-                .unwrap_or_default();
-            let proc = system.process(Pid::from_u32(pid));
-            let cwd = proc.and_then(|p| p.cwd()).map(|c| c.to_string_lossy().into_owned());
-            let started_at_ms = proc.map(|p| p.start_time().saturating_mul(1000)).filter(|ms| *ms > 0);
-            let command_line = rows
+        let matches: Vec<MatchMeta> = crate::proc_scan::with_all_processes(false, false, |system| {
+            let rows: Vec<ProcessRow> = system
+                .processes()
                 .iter()
-                .find(|r| r.pid == pid)
-                .map(|r| clip(&r.argv.join(" "), 2000))
-                .unwrap_or_default();
-            let (mut log_path, mut session_id) = discover_log_for_pid(pid, &siblings);
+                .map(|(pid, proc)| ProcessRow {
+                    pid: pid.as_u32(),
+                    parent: proc.parent().map(|p| p.as_u32()),
+                    argv: proc.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect(),
+                })
+                .collect();
+            let found = find_headless_descendants(leader, &rows);
+            // Working folders cost a syscall per process: read them only for the few matches.
+            if !found.is_empty() {
+                let pids: Vec<Pid> = found.iter().map(|(pid, _, _)| Pid::from_u32(*pid)).collect();
+                system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), false, ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always));
+            }
+            found
+                .into_iter()
+                .map(|(pid, provider, command_summary)| {
+                    let parent = rows.iter().find(|r| r.pid == pid).and_then(|r| r.parent);
+                    let siblings: Vec<u32> = parent
+                        .map(|pp| rows.iter().filter(|r| r.parent == Some(pp)).map(|r| r.pid).collect())
+                        .unwrap_or_default();
+                    let proc = system.process(Pid::from_u32(pid));
+                    let cwd = proc.and_then(|p| p.cwd()).map(|c| c.to_string_lossy().into_owned());
+                    let started_at_ms = proc.map(|p| p.start_time().saturating_mul(1000)).filter(|ms| *ms > 0);
+                    let command_line = rows
+                        .iter()
+                        .find(|r| r.pid == pid)
+                        .map(|r| clip(&r.argv.join(" "), 2000))
+                        .unwrap_or_default();
+                    MatchMeta { pid, provider, command_summary, cwd, started_at_ms, command_line, siblings }
+                })
+                .collect()
+        });
+        let mut out = Vec::new();
+        for item in matches {
+            let (mut log_path, mut session_id) = discover_log_for_pid(item.pid, &item.siblings);
             if log_path.is_none() {
-                let folder = cwd.clone().unwrap_or_default();
-                let (fallback_path, fallback_sid) = recent_session_for_cwd(provider, &folder, started_at_ms);
+                let folder = item.cwd.clone().unwrap_or_default();
+                let (fallback_path, fallback_sid) = recent_session_for_cwd(item.provider, &folder, item.started_at_ms);
                 log_path = fallback_path;
                 session_id = session_id.or(fallback_sid);
             }
             out.push(HeadlessAgentInfo {
-                pid,
-                provider: provider.to_string(),
-                cwd,
-                command_summary,
+                pid: item.pid,
+                provider: item.provider.to_string(),
+                cwd: item.cwd,
+                command_summary: item.command_summary,
                 log_path,
                 session_id,
-                started_at_ms,
-                command_line,
+                started_at_ms: item.started_at_ms,
+                command_line: item.command_line,
             });
         }
         Ok(out)
@@ -812,41 +823,45 @@ pub async fn headless_agent_tail(
     want_activity: Option<bool>,
 ) -> Result<HeadlessTailChunk, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
-        let mut system = System::new();
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate};
         let p = Pid::from_u32(pid);
         let want_activity = want_activity.unwrap_or(false);
-        if want_activity {
-            system.refresh_processes_specifics(
-                ProcessesToUpdate::All,
-                true,
-                ProcessRefreshKind::nothing().with_cpu().with_cmd(UpdateKind::OnlyIfNotSet),
-            );
+        let (alive, activity) = if want_activity {
+            crate::proc_scan::with_all_processes(false, true, |system| {
+                // Keep the watched process's own alive/cpu status fresh even between 2 s full scans.
+                system.refresh_processes_specifics(ProcessesToUpdate::Some(&[p]), true, ProcessRefreshKind::nothing().with_cpu());
+                match system.process(p) {
+                    Some(proc) => {
+                        let zombie = matches!(proc.status(), ProcessStatus::Zombie | ProcessStatus::Dead);
+                        let alive = same_live_process(zombie, proc.start_time(), started_at_ms);
+                        let activity = alive.then(|| HeadlessActivity {
+                            cpu_ms: proc.accumulated_cpu_time(),
+                            zombie,
+                            children: system
+                                .processes()
+                                .values()
+                                .filter(|c| c.parent() == Some(p))
+                                .take(8)
+                                .map(|c| HeadlessChild {
+                                    pid: c.pid().as_u32(),
+                                    name: c.name().to_string_lossy().into_owned(),
+                                    command: clip(&c.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" "), 160),
+                                })
+                                .collect(),
+                        });
+                        (alive, activity)
+                    }
+                    None => (false, None),
+                }
+            })
         } else {
-            system.refresh_processes_specifics(ProcessesToUpdate::Some(&[p]), true, ProcessRefreshKind::nothing());
-        }
-        let (alive, activity) = match system.process(p) {
-            Some(proc) => {
-                let zombie = matches!(proc.status(), ProcessStatus::Zombie | ProcessStatus::Dead);
-                let alive = same_live_process(zombie, proc.start_time(), started_at_ms);
-                let activity = (want_activity && alive).then(|| HeadlessActivity {
-                    cpu_ms: proc.accumulated_cpu_time(),
-                    zombie,
-                    children: system
-                        .processes()
-                        .values()
-                        .filter(|c| c.parent() == Some(p))
-                        .take(8)
-                        .map(|c| HeadlessChild {
-                            pid: c.pid().as_u32(),
-                            name: c.name().to_string_lossy().into_owned(),
-                            command: clip(&c.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" "), 160),
-                        })
-                        .collect(),
+            crate::proc_scan::with_some_processes(&[pid], ProcessRefreshKind::nothing(), |system| {
+                let alive = system.process(p).is_some_and(|proc| {
+                    let zombie = matches!(proc.status(), ProcessStatus::Zombie | ProcessStatus::Dead);
+                    same_live_process(zombie, proc.start_time(), started_at_ms)
                 });
-                (alive, activity)
-            }
-            None => (false, None),
+                (alive, None)
+            })
         };
 
         let mut resolved = log_path;

@@ -363,27 +363,33 @@ fn status(app: &tauri::AppHandle) -> Result<AgentHooksStatus, String> {
 }
 
 #[tauri::command]
-pub fn agent_hooks_status(app: tauri::AppHandle) -> Result<AgentHooksStatus, String> {
-    status(&app)
+pub async fn agent_hooks_status(app: tauri::AppHandle) -> Result<AgentHooksStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || status(&app))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// Add (or remove) the hooks in `~/.claude/settings.json`, or with `provider`
 /// "gemini" the status line wrapper in Antigravity's settings. Only ever called from a button.
 #[tauri::command]
-pub fn agent_hooks_set_installed(app: tauri::AppHandle, installed: bool, provider: Option<String>) -> Result<AgentHooksStatus, String> {
-    let gemini = provider.as_deref() == Some("gemini");
-    let path = if gemini { gemini_settings_path()? } else { user_settings_path()? };
-    let current = read_settings(&path)?;
-    let next = match (gemini, installed) {
-        (true, true) => gemini_with_hooks(current.clone())?,
-        (true, false) => gemini_without_hooks(current.clone()),
-        (false, true) => with_hooks(current.clone())?,
-        (false, false) => without_hooks(current.clone()),
-    };
-    if next != current {
-        write_settings(&path, &next)?;
-    }
-    status(&app)
+pub async fn agent_hooks_set_installed(app: tauri::AppHandle, installed: bool, provider: Option<String>) -> Result<AgentHooksStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let gemini = provider.as_deref() == Some("gemini");
+        let path = if gemini { gemini_settings_path()? } else { user_settings_path()? };
+        let current = read_settings(&path)?;
+        let next = match (gemini, installed) {
+            (true, true) => gemini_with_hooks(current.clone())?,
+            (true, false) => gemini_without_hooks(current.clone()),
+            (false, true) => with_hooks(current.clone())?,
+            (false, false) => without_hooks(current.clone()),
+        };
+        if next != current {
+            write_settings(&path, &next)?;
+        }
+        status(&app)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]

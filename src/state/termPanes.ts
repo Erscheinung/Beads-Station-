@@ -291,6 +291,13 @@ PROJECTS.set(BOOT_PROJECT, state)
 
 const PERSIST_KEY = 'beads-station.termPanes'
 const PERSIST_VERSION = 2
+const PERSIST_MS = 150
+const SCREEN_PERSIST_MS = 2_000
+
+// Cache serialized JSON per immutable TermPanesState so updating one workspace
+// (e.g. a pane screen checkpoint) does not re-sanitize or stringify every
+// unchanged workspace.
+const serializedProjectCache = new WeakMap<TermPanesState, string>()
 
 /** Deep-copy a node, resetting every leaf's ptyId to null (stale after reload). */
 function sanitizeNode(node: Node): Node {
@@ -338,18 +345,27 @@ function sanitizeState(s: TermPanesState): TermPanesState {
   }
 }
 
+function serializeOneProject(s: TermPanesState): string {
+  let cached = serializedProjectCache.get(s)
+  if (cached === undefined) {
+    cached = JSON.stringify(sanitizeState(s))
+    serializedProjectCache.set(s, cached)
+  }
+  return cached
+}
+
 export function serializeProjects(): string {
   // Snapshot every project surface EXCEPT the boot scratch. The live `state`
   // is the active project's surface; the stashed copy in PROJECTS may be stale,
   // so overwrite the active entry with `state` before reading the map.
-  const map: Record<string, TermPanesState> = {}
   const snapshot = new Map(PROJECTS)
   if (activeProjectId !== BOOT_PROJECT) snapshot.set(activeProjectId, state)
+  const parts: string[] = []
   for (const [pid, s] of snapshot) {
     if (pid === BOOT_PROJECT) continue
-    map[pid] = sanitizeState(s)
+    parts.push(`${JSON.stringify(pid)}:${serializeOneProject(s)}`)
   }
-  return JSON.stringify({ v: PERSIST_VERSION, projects: map })
+  return `{"v":${PERSIST_VERSION},"projects":{${parts.join(',')}}}`
 }
 
 export function restoreProjects(json: string | null): void {
@@ -370,16 +386,45 @@ export function restoreProjects(json: string | null): void {
 }
 
 let _persistTimer: ReturnType<typeof setTimeout> | null = null
-function schedulePersist(): void {
-  if (_persistTimer !== null) return
-  _persistTimer = setTimeout(() => {
+let _persistDueAt = 0
+let _persistDirty = false
+
+function writePersistedProjects(): void {
+  if (_persistTimer !== null) {
+    clearTimeout(_persistTimer)
     _persistTimer = null
-    try {
-      localStorage.setItem(PERSIST_KEY, serializeProjects())
-    } catch {
-      /* quota / non-browser — ignore */
-    }
-  }, 150)
+  }
+  _persistDueAt = 0
+  _persistDirty = false
+  try {
+    localStorage.setItem(PERSIST_KEY, serializeProjects())
+  } catch {
+    /* quota / non-browser — ignore */
+  }
+}
+
+function schedulePersist(delayMs = PERSIST_MS): void {
+  _persistDirty = true
+  const dueAt = Date.now() + delayMs
+  if (_persistTimer !== null && _persistDueAt <= dueAt) return
+  if (_persistTimer !== null) clearTimeout(_persistTimer)
+  _persistDueAt = dueAt
+  _persistTimer = setTimeout(writePersistedProjects, delayMs)
+}
+
+try {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && _persistDirty) flushTermPanePersistence()
+    })
+  }
+  if (typeof window !== 'undefined') {
+    const flushIfDirty = () => { if (_persistDirty) flushTermPanePersistence() }
+    window.addEventListener('pagehide', flushIfDirty)
+    window.addEventListener('beforeunload', flushIfDirty)
+  }
+} catch {
+  /* non-browser — ignore */
 }
 
 // Rehydrate persisted surfaces BEFORE any project switch. restore only fills
@@ -784,7 +829,7 @@ export function registerPty(paneId: string, ptyId: number): void {
   emit()
 }
 
-/** Store a bounded display snapshot without treating it as a live attachment. */
+/** Store a bounded display snapshot without notifying React subscribers. */
 export function updatePaneScreen(paneId: string, savedScreen: SavedTerminalScreen): void {
   const update = (source: TermPanesState): TermPanesState => {
     const tab = source.tabs.find(candidate => findLeaf(candidate.root, paneId))
@@ -796,14 +841,20 @@ export function updatePaneScreen(paneId: string, savedScreen: SavedTerminalScree
   }
   const before = state
   state = update(state)
+  if (state !== before) {
+    PROJECTS.set(activeProjectId, state)
+    schedulePersist(SCREEN_PERSIST_MS)
+    return
+  }
   for (const [projectId, project] of PROJECTS) {
-    if (project === before && state !== before) PROJECTS.set(projectId, state)
-    else {
-      const next = update(project)
-      if (next !== project) PROJECTS.set(projectId, next)
+    if (projectId === activeProjectId) continue
+    const next = update(project)
+    if (next !== project) {
+      PROJECTS.set(projectId, next)
+      schedulePersist(SCREEN_PERSIST_MS)
+      return
     }
   }
-  if (state !== before) emit()
 }
 
 /** Record which agent CLI, if any, owns the foreground of a shell pane. */
@@ -973,11 +1024,7 @@ export function claimedAgentSessions(): Set<string> {
 
 /** Synchronous close/crash checkpoint; localStorage is the atomic browser-owned value. */
 export function flushTermPanePersistence(): void {
-  if (_persistTimer !== null) {
-    clearTimeout(_persistTimer)
-    _persistTimer = null
-  }
-  try { localStorage.setItem(PERSIST_KEY, serializeProjects()) } catch { /* optional */ }
+  writePersistedProjects()
 }
 
 // ---- mutations ---------------------------------------------------------

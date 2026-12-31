@@ -136,12 +136,19 @@ pub(crate) fn guard_event_dispatch() {
     event_dispatch::install();
 }
 
-/// The tail of the crash log, for Settings → About. None when there is none.
-#[tauri::command]
-pub fn app_last_crash() -> Option<String> {
+fn app_last_crash_sync() -> Option<String> {
     let text = std::fs::read_to_string(log_path()?).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     Some(lines[lines.len().saturating_sub(20)..].join("\n")).filter(|tail| !tail.is_empty())
+}
+
+/// The tail of the crash log, for Settings → About. None when there is none.
+#[tauri::command]
+pub async fn app_last_crash() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(app_last_crash_sync)
+        .await
+        .ok()
+        .flatten()
 }
 
 #[cfg(test)]

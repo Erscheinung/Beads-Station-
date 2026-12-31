@@ -37,15 +37,30 @@ describe('durable user configuration', () => {
     expect(saved.values['beads-station.termPanes']).toBeUndefined()
   })
 
-  it('hydrates installed browser storage from native values and keeps later changes durable', async () => {
+  it('hydrates installed browser storage from native values without rewriting unchanged native data', async () => {
     mocks.data.config = { schemaVersion: 1, values: { 'beads-station.skin': 'designer' } }
     await hydrateDurableUserConfig()
     expect(localStorage.getItem('beads-station.skin')).toBe('designer')
+    expect(mocks.store.set).not.toHaveBeenCalled()
+    expect(mocks.store.save).not.toHaveBeenCalled()
 
     localStorage.setItem('beads-station.skin', 'terminal')
     persistDurableUserConfigKey('beads-station.skin')
     await new Promise(resolve => setTimeout(resolve, 0))
     const saved = mocks.data.config as { values: Record<string, string> }
     expect(saved.values['beads-station.skin']).toBe('terminal')
+  })
+
+  it('skips set and save when both stores already match or are both empty', async () => {
+    await hydrateDurableUserConfig()
+    expect(mocks.store.set).not.toHaveBeenCalled()
+    expect(mocks.store.save).not.toHaveBeenCalled()
+
+    __resetDurableUserConfigForTest()
+    localStorage.setItem('beads-station.skin', 'designer')
+    mocks.data.config = { schemaVersion: 1, values: { 'beads-station.skin': 'designer' } }
+    await hydrateDurableUserConfig()
+    expect(mocks.store.set).not.toHaveBeenCalled()
+    expect(mocks.store.save).not.toHaveBeenCalled()
   })
 })

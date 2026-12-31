@@ -152,13 +152,17 @@ pub fn append_section(
 /// `dir_override` is exposed so a test harness (or a future per-vault setting)
 /// can redirect the write; the FE passes `None`/omits it for the real vault.
 #[tauri::command]
-pub fn daily_append(
+pub async fn daily_append(
     title: String,
     body: String,
     dir_override: Option<String>,
 ) -> Result<DailyWrite, String> {
-    let dir = dir_override.map(PathBuf::from);
-    append_section(&title, &body, dir.as_deref())
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = dir_override.map(PathBuf::from);
+        append_section(&title, &body, dir.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

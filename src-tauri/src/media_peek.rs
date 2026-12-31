@@ -63,8 +63,10 @@ pub(crate) fn validate(raw: &str) -> Result<(PathBuf, MediaInfo), String> {
 }
 
 #[tauri::command]
-pub fn media_peek_allow(app: tauri::AppHandle, path: String) -> Result<MediaInfo, String> {
-    let (file, info) = validate(&path)?;
+pub async fn media_peek_allow(app: tauri::AppHandle, path: String) -> Result<MediaInfo, String> {
+    let (file, info) = tauri::async_runtime::spawn_blocking(move || validate(&path))
+        .await
+        .map_err(|e| e.to_string())??;
     app.asset_protocol_scope().allow_file(&file).map_err(|e| e.to_string())?;
     Ok(info)
 }
@@ -73,14 +75,18 @@ pub fn media_peek_allow(app: tauri::AppHandle, path: String) -> Result<MediaInfo
 /// macOS runs fixed programs; Linux uses `xdg-open`; Windows uses `explorer`.
 /// The path is always one argument, never a shell string.
 #[tauri::command]
-pub fn media_open(path: String, action: String) -> Result<(), String> {
-    let (file, info) = validate(&path)?;
-    let mut command = open_command(&file, &action, info.kind)?;
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
-    // Reap in the background; qlmanage stays up until its window closes.
-    std::thread::spawn(move || { let _ = child.wait(); });
-    Ok(())
+pub async fn media_open(path: String, action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (file, info) = validate(&path)?;
+        let mut command = open_command(&file, &action, info.kind)?;
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let mut child = command.spawn().map_err(|e| e.to_string())?;
+        // Reap in the background; qlmanage stays up until its window closes.
+        std::thread::spawn(move || { let _ = child.wait(); });
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(target_os = "macos")]
@@ -141,9 +147,13 @@ pub(crate) fn siblings(file: &Path) -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn media_siblings(path: String) -> Result<Vec<String>, String> {
-    let (file, _) = validate(&path)?;
-    Ok(siblings(&file))
+pub async fn media_siblings(path: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (file, _) = validate(&path)?;
+        Ok(siblings(&file))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -171,21 +181,27 @@ pub(crate) fn head_bytes(file: &Path) -> Option<Vec<u8>> {
 /// Write the HEAD version of an image to a temp file, allow just that file in
 /// the asset scope, and describe it. Images only.
 #[tauri::command]
-pub fn media_head_version(app: tauri::AppHandle, path: String) -> Result<Option<HeadVersion>, String> {
-    let (file, info) = validate(&path)?;
-    if info.kind != "image" { return Ok(None) }
-    let Some(bytes) = head_bytes(&file) else { return Ok(None) };
-    let unchanged = std::fs::read(&file).map(|now| now == bytes).unwrap_or(false);
-    let dir = std::env::temp_dir().join("beads-station-peek-head");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("img").to_ascii_lowercase();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(&file, &mut hasher);
-    let out = dir.join(format!("{:016x}.{ext}", std::hash::Hasher::finish(&hasher)));
-    std::fs::write(&out, &bytes).map_err(|e| e.to_string())?;
+pub async fn media_head_version(app: tauri::AppHandle, path: String) -> Result<Option<HeadVersion>, String> {
+    let prepared = tauri::async_runtime::spawn_blocking(move || -> Result<Option<(PathBuf, HeadVersion)>, String> {
+        let (file, info) = validate(&path)?;
+        if info.kind != "image" { return Ok(None) }
+        let Some(bytes) = head_bytes(&file) else { return Ok(None) };
+        let unchanged = std::fs::read(&file).map(|now| now == bytes).unwrap_or(false);
+        let dir = std::env::temp_dir().join("beads-station-peek-head");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("img").to_ascii_lowercase();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&file, &mut hasher);
+        let out = dir.join(format!("{:016x}.{ext}", std::hash::Hasher::finish(&hasher)));
+        std::fs::write(&out, &bytes).map_err(|e| e.to_string())?;
+        let info = MediaInfo { path: out.to_string_lossy().into_owned(), bytes: bytes.len() as u64, kind: "image" };
+        Ok(Some((out, HeadVersion { info, unchanged })))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let Some((out, head)) = prepared else { return Ok(None) };
     app.asset_protocol_scope().allow_file(&out).map_err(|e| e.to_string())?;
-    let info = MediaInfo { path: out.to_string_lossy().into_owned(), bytes: bytes.len() as u64, kind: "image" };
-    Ok(Some(HeadVersion { info, unchanged }))
+    Ok(Some(head))
 }
 
 #[cfg(test)]

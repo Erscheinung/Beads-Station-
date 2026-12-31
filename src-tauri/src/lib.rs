@@ -37,6 +37,7 @@ mod conversation_changes;
 mod media_peek;
 mod meter;
 mod presence;
+mod proc_scan;
 mod projects;
 mod pty;
 mod external_agents;

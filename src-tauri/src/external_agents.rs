@@ -169,52 +169,53 @@ fn ps_table() -> HashMap<u32, (u32, String)> {
 }
 
 #[cfg(unix)]
-fn read_procs() -> (Vec<Proc>, u32) {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+fn read_procs(fresh: bool) -> (Vec<Proc>, u32) {
     let uid = unsafe { libc::getuid() };
     let ps = ps_table();
-    let mut system = System::new();
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cmd(UpdateKind::OnlyIfNotSet));
-    let procs = system
-        .processes()
-        .iter()
-        .map(|(pid, process)| {
-            let pid = pid.as_u32();
-            let (proc_uid, tty) = match ps.get(&pid) {
-                Some((uid, tty)) => (Some(*uid), Some(tty.clone()).filter(|tty| !tty.is_empty() && tty != "??")),
-                None => (None, None),
-            };
-            Proc {
-                pid,
-                parent: process.parent().map(|parent| parent.as_u32()),
-                argv: process.cmd().iter().map(|arg| arg.to_string_lossy().into_owned()).collect(),
-                uid: proc_uid,
-                tty,
-                cwd: None,
-                marked_ours: false,
-            }
-        })
-        .collect();
+    let procs = crate::proc_scan::with_all_processes(fresh, false, |system| {
+        system
+            .processes()
+            .iter()
+            .map(|(pid, process)| {
+                let pid = pid.as_u32();
+                let (proc_uid, tty) = match ps.get(&pid) {
+                    Some((uid, tty)) => (Some(*uid), Some(tty.clone()).filter(|tty| !tty.is_empty() && tty != "??")),
+                    None => (None, None),
+                };
+                Proc {
+                    pid,
+                    parent: process.parent().map(|parent| parent.as_u32()),
+                    argv: process.cmd().iter().map(|arg| arg.to_string_lossy().into_owned()).collect(),
+                    uid: proc_uid,
+                    tty,
+                    cwd: None,
+                    marked_ours: false,
+                }
+            })
+            .collect()
+    });
     (procs, uid)
 }
 
 /// Folder and "started by this app" marker for the few candidate processes.
 #[cfg(unix)]
 fn enrich(procs: &mut [Proc], pids: &[u32]) {
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let ids: Vec<Pid> = pids.iter().map(|pid| Pid::from_u32(*pid)).collect();
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&ids),
-        true,
-        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).with_environ(UpdateKind::Always),
-    );
-    for proc in procs.iter_mut().filter(|proc| pids.contains(&proc.pid)) {
-        if let Some(process) = system.process(Pid::from_u32(proc.pid)) {
-            proc.cwd = process.cwd().map(|cwd| cwd.to_string_lossy().into_owned());
-            proc.marked_ours = process.environ().iter().any(|entry| entry.to_string_lossy() == "BEADS_STATION_PANE=1");
-        }
+    if pids.is_empty() {
+        return;
     }
+    use sysinfo::{Pid, ProcessRefreshKind, UpdateKind};
+    crate::proc_scan::with_some_processes(
+        pids,
+        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).with_environ(UpdateKind::Always),
+        |system| {
+            for proc in procs.iter_mut().filter(|proc| pids.contains(&proc.pid)) {
+                if let Some(process) = system.process(Pid::from_u32(proc.pid)) {
+                    proc.cwd = process.cwd().map(|cwd| cwd.to_string_lossy().into_owned());
+                    proc.marked_ours = process.environ().iter().any(|entry| entry.to_string_lossy() == "BEADS_STATION_PANE=1");
+                }
+            }
+        },
+    );
 }
 
 #[cfg(unix)]
@@ -246,8 +247,8 @@ fn session_for(cli: &str, pid: u32, cwd: Option<&str>) -> Option<String> {
 }
 
 #[cfg(unix)]
-fn list_external() -> (Vec<Found>, Vec<Proc>) {
-    let (mut procs, uid) = read_procs();
+fn list_external(fresh: bool) -> (Vec<Found>, Vec<Proc>) {
+    let (mut procs, uid) = read_procs(fresh);
     let mut found = find_external(&procs, std::process::id(), uid);
     let pids: Vec<u32> = found.iter().map(|entry| entry.pid).collect();
     enrich(&mut procs, &pids);
@@ -264,7 +265,7 @@ pub async fn external_agents() -> Result<Vec<ExternalAgent>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         #[cfg(unix)]
         {
-            let (found, procs) = list_external();
+            let (found, procs) = list_external(false);
             let tmux = found.iter().any(|entry| entry.in_tmux).then(tmux_listing).flatten();
             let mut agents: Vec<ExternalAgent> = found
                 .into_iter()
@@ -354,7 +355,8 @@ pub async fn external_agent_stop(pid: u32) -> Result<StopResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(unix)]
         {
-            let (found, _) = list_external();
+            // Force a fresh scan before signaling so a reused pid cannot be targeted.
+            let (found, _) = list_external(true);
             let target = stop_target(pid, &found)?.clone();
             let session = session_for(target.cli, pid, None);
             let file = session_file(target.cli, session.as_deref());
@@ -481,7 +483,7 @@ mod tests {
     fn the_real_listing_runs_and_never_includes_this_test_process() {
         #[cfg(unix)]
         {
-            let (found, _) = list_external();
+            let (found, _) = list_external(false);
             assert!(found.iter().all(|entry| entry.pid != std::process::id()));
         }
     }
