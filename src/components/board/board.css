@@ -1157,22 +1157,30 @@
 .bs-board-search-input { padding-block: 5px; }
 .bs-segmented-btn, .bs-board-toggle { padding: 4px 11px; }
 .bs-segmented, .bs-board-toggle, .bs-board-search-input { border-radius: 7px; }
-.bs-next-up { background: transparent; border-bottom: 0; }
+.bs-next-up {
+  background: var(--bs-bg-float);
+  border-block: 1px solid var(--bs-border);
+}
 .bs-next-up-head, .bs-column-title { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--bs-fg); }
 .bs-next-up-head .codicon { display: none; }
-.bs-next-up-item { border: 1px solid var(--bs-border); border-radius: 9px; padding: 9px 12px; }
+.bs-next-up-item { background: var(--bs-bg); border: 1px solid var(--bs-border); border-radius: 9px; padding: 9px 12px; }
 .bs-next-up-title-btn { font-size: 14px; font-weight: 600; }
 .bs-next-up-reason { font-size: 12px; color: var(--bs-fg-muted); }
 .bs-next-up-start { padding: 3px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--bs-accent); border-color: var(--bs-accent); color: var(--bs-on-accent); }
 .bs-next-up-start:hover { filter: brightness(1.08); color: var(--bs-on-accent); background: var(--bs-accent); }
 .bs-column { border: 0; background: transparent; }
-.bs-column-header { background: transparent; border-bottom: 0; padding-inline: 4px; }
-.bs-column-count { font-size: 13px; }
+.bs-column-header { min-height: 32px; background: transparent; border-bottom: 0; padding-inline: 4px; }
+.bs-column-title { font-weight: 650; }
+.bs-column-count { color: var(--bs-fg-muted); font-size: 13px; font-weight: 600; }
 .bs-column-body { padding: 2px 0 8px; gap: 8px; }
 .bs-column--over { border-radius: 9px; }
 .bs-card { border: 1px solid var(--bs-border); border-radius: 9px; padding: 11px 13px; box-shadow: none; }
 .bs-card:hover { border-color: var(--bs-fg-faint); }
-.bs-card--focused { border-color: var(--bs-accent); box-shadow: 0 0 0 1px var(--bs-accent); }
+.bs-card:focus-visible,
+.bs-card--focused {
+  outline-offset: -3px;
+}
+.bs-card--focused { border-color: var(--bs-accent); box-shadow: inset 0 0 0 1px var(--bs-accent); }
 .bs-card--compact { padding: 7px 11px; }
 .bs-card-title { font-size: 14px; line-height: 1.4; font-weight: 550; }
 .bs-card--compact .bs-card-title { font-size: 13px; }

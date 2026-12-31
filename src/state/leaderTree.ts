@@ -8,6 +8,7 @@
 import { COMMANDS, dispatchCommand, type CommandId } from './commands'
 import { openDesignerView, type DesignerView } from './designerNav'
 import { getSkin, setSkin } from './skin'
+import { getUiPreferences, setUiPreferences } from './uiPreferences'
 import { setFocused } from './vim'
 import {
   activeTerminalPaneId, canRestoreSplit, cyclePane, equalizeSplits, focusLastPane, leavesOf, activeTabRoot, movePaneToNewTab, rotateSplit,
@@ -40,6 +41,14 @@ function inTerminal(action: () => void): () => void {
   return () => { setSkin('terminal'); setFocused('terminal'); action() }
 }
 
+/** Focus means nothing in a hidden list, so show it first. */
+function showExplorer(): void {
+  const { view } = getUiPreferences()
+  setSkin('terminal')
+  setUiPreferences({ view: view === 'board' || view === 'both' ? 'both' : 'explorer', sidebarCollapsed: false })
+  setFocused('sidebar')
+}
+
 const go = (view: DesignerView) => () => openDesignerView(view)
 export function goToTerminal(): void {
   setSkin('terminal'); setFocused('terminal'); typeIntoActiveShell()
@@ -55,8 +64,8 @@ const GO: readonly LeaderNode[] = [
   { key: 'a', label: 'Agents', group: 'Go to', run: go('agents'), moves: true },
   { key: 'l', label: 'Timeline', group: 'Go to', run: go('timeline'), moves: true },
   { key: 'p', label: 'Pinned', group: 'Go to', run: go('shelf'), moves: true },
-  { key: 'b', label: 'Board', group: 'Beads', run: () => { command('showBoard')(); setFocused('board') }, moves: true },
-  { key: 'e', label: 'Explorer', group: 'Beads', run: () => { setSkin('terminal'); setFocused('sidebar') }, moves: true },
+  { key: 'b', label: 'Board', group: 'Beads', run: () => { setSkin('terminal'); command('showBoard')(); setFocused('board') }, moves: true },
+  { key: 'e', label: 'Explorer', group: 'Beads', run: showExplorer, moves: true },
   { key: 'w', label: 'Next workspace', group: 'Workspaces', run: command('workspaceNext'), repeat: true },
   { key: 'W', label: 'Previous workspace', group: 'Workspaces', run: command('workspacePrevious'), repeat: true },
   { key: 'o', label: 'Open a folder', group: 'Workspaces', run: command('workspace'), moves: true },

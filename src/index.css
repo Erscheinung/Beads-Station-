@@ -152,23 +152,12 @@ body {
 .bs-tabstrip::-webkit-scrollbar-track { background: transparent; }
 .bs-tabstrip::-webkit-scrollbar-thumb { background: var(--bs-border); border-radius: 2px; }
 .bs-tab:hover:not(.bs-tab--active) { background: color-mix(in srgb, var(--bs-bg-elev) 50%, transparent); }
-
-/* Diagonal hairline separator between adjacent bufferline tabs. The right
- * edge of every tab carries a 1px slash skewed -12deg; the trailing tab
- * suppresses it so the strip doesn't dead-end with a visual edge. */
-.bs-tab { position: relative; }
-.bs-tab::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 1px;
-  background: var(--bs-border);
-  transform: skewX(-12deg);
-  pointer-events: none;
-}
-.bs-tab:last-child::after { display: none; }
+.bs-tab-item { display: flex; flex-shrink: 0; background: transparent; border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+.bs-tab-item--active { background: var(--bs-bg-elev); border-color: var(--bs-blue); }
+.bs-tab { position: relative; background: transparent; color: var(--bs-fg-muted); }
+.bs-tab--active { color: var(--bs-fg); }
+.bs-tab-close { color: var(--bs-fg-muted); }
+.bs-tab-item--active .bs-tab-close { color: var(--bs-fg); }
 
 /* Phase 3 board styles — tokyonight tokens only. The card's inline boxShadow
  * holds the per-priority inset bar; on hover we compose a 1px hairline lift
@@ -736,7 +725,7 @@ body {
 .bs-chat-act { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--bs-fg-muted); cursor: pointer; }
 .bs-chat-act:hover { background: var(--bs-bg-dark); color: var(--bs-fg); }
 .bs-chat-act--on { color: var(--bs-orange); }
-.bs-chat-thinking { color: var(--bs-fg-faint, var(--bs-fg-muted)); opacity: 0.75; font-style: italic; font-size: 11.5px; }
+.bs-chat-thinking { color: var(--bs-fg-faint, var(--bs-fg-muted)); font-style: italic; font-size: 11.5px; }
 .bs-chat-tool { align-self: flex-start; max-width: 100%; min-width: 0; }
 .bs-chat-tool > summary { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; box-sizing: border-box; cursor: pointer; list-style: none; padding: 1px 9px 1px 7px; border: 1px solid var(--bs-border); border-radius: 999px; background: var(--bs-bg-dark); color: var(--bs-fg-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bs-chat-tool > summary:hover { border-color: var(--bs-fg-faint, var(--bs-fg-muted)); }

@@ -89,6 +89,7 @@ export function notifyPane(paneId: string, source: PaneNotificationSource, messa
     if (preferences.phoneReminders) seenOnScreen.set(paneId, notification)
     return
   }
+  wake(paneId) // Newer than whatever was snoozed.
   const next = new Map(notifications)
   next.set(paneId, notification)
   notifications = next
@@ -146,6 +147,7 @@ export function clearPaneNotification(paneId: string): void {
 
 /** Clear everything, or with `tone` only that kind ("clear what is finished"). */
 export function clearAllPaneNotifications(tone?: NotificationTone): void {
+  if (!tone) for (const paneId of [...snoozes.keys()]) wake(paneId)
   const next = new Map(notifications)
   for (const [paneId, notification] of notifications) {
     if (tone && notificationTone(notification) !== tone) continue

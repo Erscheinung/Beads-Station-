@@ -1237,7 +1237,8 @@ export class TerminalSession {
   /** Paths, links and commits on screen with their position in the window, top to bottom. The same text is listed once, at its lowest place. */
   screenTokens(ticketPrefix?: string): ScreenToken[] {
     const screen = this.element.querySelector('.xterm-screen')?.getBoundingClientRect()
-    if (!screen || screen.width === 0) return []
+    // Parked while another view shows: it has a size there, but no place on screen.
+    if (!screen || screen.width === 0 || !this.attachedHost) return []
     const cellWidth = screen.width / this.terminal.cols
     const cellHeight = screen.height / this.terminal.rows
     const byText = new Map<string, ScreenToken>()

@@ -67,7 +67,6 @@ export function isInterrupt(exitCode: number | null): boolean {
 
 // Programs that use exit status 1 for "no match" or "they differ".
 const ANSWERS_WITH_ONE = /^(?:[efz]?grep|rg|ag|ack|pgrep|diff|cmp|colordiff|test|\[|\[\[|expr|which)$/
-const RUNS_TESTS = /^(?:npm|pnpm|yarn|bun|deno|cargo|go|make|just|mix|swift|zig|dotnet|mvn|gradle|node)$/
 
 /**
  * True when exit status 1 from this command line is an answer, not a failure.
@@ -75,9 +74,13 @@ const RUNS_TESTS = /^(?:npm|pnpm|yarn|bun|deno|cargo|go|make|just|mix|swift|zig|
  * last command of a pipeline decides the status.
  */
 export function answersWithExitOne(commandLine: string): boolean {
-  const words = (commandLine.split(/\|\|?|&&|;/).pop() ?? '').trim().split(/\s+/)
-  return words.some((word, index) => ANSWERS_WITH_ONE.test(word) && !(word === 'test' && RUNS_TESTS.test(words[index - 1] ?? '')))
-    || /\bgit\s+(?:diff|grep)\b/.test(words.join(' '))
+  // Up to the first prompt sign is the prompt; without one, the line starts with the command.
+  const typed = commandLine.replace(/^[^$%>#\u276f\u279c\u03bb]*[$%>#\u276f\u279c\u03bb]\s+/, '')
+  const words = (typed.split(/\|\|?|&&|;/).pop() ?? '').trim().split(/\s+/)
+  // The program itself, not its arguments: `npm run test` and `pytest test` do fail with 1.
+  while (words.length > 1 && (/^\w+=/.test(words[0]) || /^(?:sudo|env|command|time|nice|nohup)$/.test(words[0]))) words.shift()
+  const program = (words[0] ?? '').split('/').pop() ?? ''
+  return ANSWERS_WITH_ONE.test(program) || (program === 'git' && /^(?:diff|grep)$/.test(words.slice(1).find(word => !word.startsWith('-')) ?? ''))
 }
 
 export function isFailure(end: CommandEnd, commandLine = ''): boolean {

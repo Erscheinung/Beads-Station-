@@ -89,6 +89,8 @@ export function setLeaderPath(path: readonly string[]): void {
   emit()
 }
 
+export function getLeaderActive(): boolean { return state.leaderActive }
+
 export function getLeaderPath(): readonly string[] {
   return state.leaderPath
 }

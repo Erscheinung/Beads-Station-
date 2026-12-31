@@ -53,6 +53,8 @@ export function hintLabels(count: number, keys = HINT_KEYS): string[] {
 function onKey(event: KeyboardEvent): void {
   if (!mode) return
   if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return
+  // A shortcut is not an answer to the mode: close it and let the shortcut through.
+  if (event.metaKey || event.ctrlKey || event.altKey) { closeKeyMode(); return }
   event.preventDefault()
   event.stopImmediatePropagation()
   if (event.key === 'Escape') { closeKeyMode(); return }
@@ -88,7 +90,15 @@ export function closeKeyMode(returnToShell = true): void {
 
 const paneElement = (paneId: string) => document.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(paneId)}"]`)
 
-export function startPaneHints(): void {
+/** Coming from the Designer, the panes are only in the page a frame or two later. */
+function whenShown(run: () => void, tries = 20): void {
+  const element = paneElement(activeTerminalPaneId())
+  if (element || tries === 0) run()
+  else requestAnimationFrame(() => whenShown(run, tries - 1))
+}
+
+export function startPaneHints(): void { whenShown(showPaneHints) }
+function showPaneHints(): void {
   const leaves = leavesOf(activeTabRoot())
   if (leaves.length < 2) { showKeyNotice('Only one pane in this tab'); typeIntoActiveShell(); return }
   const labels = hintLabels(leaves.length)
@@ -96,6 +106,7 @@ export function startPaneHints(): void {
     const rect = paneElement(leaf.paneId)?.getBoundingClientRect()
     return rect ? [{ paneId: leaf.paneId, label: labels[index], left: rect.left, top: rect.top, width: rect.width, height: rect.height }] : []
   })
+  if (hints.length < 2) return
   open({ kind: 'panes', hints })
 }
 
@@ -109,7 +120,8 @@ function paneKey(current: Extract<KeyMode, { kind: 'panes' }>, key: string): voi
 
 // ---- quick select -------------------------------------------------------
 
-export function startQuickSelect(): void {
+export function startQuickSelect(): void { whenShown(showQuickSelect) }
+function showQuickSelect(): void {
   const paneId = activeTerminalPaneId()
   const tokens = findTerminalSession(paneId)?.screenTokens() ?? []
   if (tokens.length === 0) { showKeyNotice('No path, link or commit on screen'); typeIntoActiveShell(); return }

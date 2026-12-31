@@ -508,12 +508,14 @@ function computeSig(): string {
 }
 
 // The pane that was active before the current one, for "back to the last pane".
-let currentPaneId: string | null = null
-let lastPaneId: string | null = null
+// Kept per workspace: a visit to another one is not a pane change in this one.
+const currentPane = new Map<string, string | null>()
+const lastPane = new Map<string, string | null>()
 
 function emit(): void {
   const nowActive = activeTab(state)?.activePaneId ?? null
-  if (nowActive !== currentPaneId) { lastPaneId = currentPaneId; currentPaneId = nowActive }
+  const before = currentPane.get(activeProjectId) ?? null
+  if (nowActive !== before) { lastPane.set(activeProjectId, before); currentPane.set(activeProjectId, nowActive) }
   if (_zoomed && _zoomed !== activeTab(state).activePaneId) {
     _zoomed = null
     zoomListeners.forEach(l => l())
@@ -1690,7 +1692,7 @@ export function movePaneToNewTab(paneId: string): boolean {
 
 /** Alt-Tab for panes: the one that was active before this one, in this workspace. */
 export function focusLastPane(): boolean {
-  const target = lastPaneId
+  const target = lastPane.get(activeProjectId) ?? null
   const tab = target ? state.tabs.find(t => findLeaf(t.root, target)) : undefined
   if (!target || !tab) return false
   state = { ...replaceTab(state, tab.id, { ...tab, activePaneId: target }), activeTabId: tab.id }

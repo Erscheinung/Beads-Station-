@@ -166,6 +166,7 @@
 }
 
 .bs-tree-epic-bar-fill {
+  display: block;
   height: 100%;
   background: var(--bs-green);
 }
@@ -347,7 +348,7 @@
  * appears on the row you point at, and only urgent priorities carry colour. */
 
 .bs-explorer-controls, .bs-explorer-controls :is(button, input, select), .bs-explorer-peek, .bs-explorer-peek button, .bs-tree { font-family: var(--bs-font-ui); }
-.bs-explorer-search-input { font-size: 13px; padding-block: 5px; border-radius: 7px; }
+.bs-explorer-search-input { font-size: 13px; padding-block: 5px; padding-inline: 28px; border-radius: 7px; }
 .bs-explorer-chip { font-size: 12px; padding: 2px 8px; border-radius: 6px; border-color: transparent; background: transparent; }
 .bs-explorer-chip--active { background: var(--bs-accent); }
 .bs-explorer-sort, .bs-explorer-sort-row { font-size: 12px; }

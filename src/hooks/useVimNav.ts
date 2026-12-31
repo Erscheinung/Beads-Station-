@@ -31,7 +31,7 @@
 // scrolling on Space, Tab focus-traversal, etc.
 
 import { useEffect } from 'react'
-import { getLeaderPath, setFocused, setLeaderActive, setLeaderPath } from '../state/vim'
+import { getLeaderActive, getLeaderPath, setFocused, setLeaderActive, setLeaderPath } from '../state/vim'
 import { pressLeaderKey } from '../state/leaderTree'
 import { matchedCommand, dispatchCommand } from '../state/commands'
 import {
@@ -144,6 +144,8 @@ export function useVimNav(): void {
       // leader (a tested, documented binding) — Cmd+K is the cmdk convention.
       const command = matchedCommand(event)
       if (command) {
+        // A shortcut ends an open leader menu; the next letter is the user's again.
+        if (getLeaderActive()) cancelLeader()
         // Modal surfaces take focus themselves. Keep xterm focused for view
         // and pane commands so fullscreen/zoom/resize do not erase the cursor
         // merely because their shortcut was routed through the app.
@@ -543,8 +545,13 @@ export function useVimNav(): void {
       }
     }
 
+    // A click ends an open leader menu, wherever it lands. Left armed, the menu
+    // would read the next letters typed into an editor as commands.
+    const onPointerDown = () => { if (getLeaderActive()) { setLeaderActive(false); returnToShell = false } }
+    window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('keydown', onKeyDown)
     return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [])
