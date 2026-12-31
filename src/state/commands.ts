@@ -132,6 +132,11 @@ const RETIRED_DEFAULTS = new Set([
 ])
 const RECIPE_KEY = 'beads-station.recipe-bindings.v1'
 const defaults: Record<string, string> = Object.fromEntries(COMMANDS.map(c => [c.id, ('binding' in c ? c.binding : '') || '']))
+// Off macOS, Mod is Control, so Control+Shift+arrow already moves between
+// panes. Resizing is Leader w r there, or any shortcut the user records.
+if (typeof navigator !== 'undefined' && navigator.platform && !/Mac|iPhone|iPad/.test(navigator.platform) && /Win|Linux/.test(navigator.platform)) {
+  for (const id of ['resizeLeft', 'resizeRight', 'resizeUp', 'resizeDown']) defaults[id] = ''
+}
 let bindings = { ...defaults }
 let recipeBindings: Record<string, { label: string; binding: string }> = {}
 // Commands with no saved entry are new since the user last changed a shortcut.

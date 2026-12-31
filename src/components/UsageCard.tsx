@@ -74,8 +74,11 @@ export function UsageCardHost() {
       const icon = document.querySelector(`.bs-topbar__launcher--${provider}`)
       if (icon) openUsageCard(provider, icon, { paneId: own ? paneId : null, pinned: true })
     }
+    // A right click asks for a menu, so a card that was about to open must not.
+    const onMenu = () => { window.clearTimeout(hoverTimer); closeUsageCard() }
     window.addEventListener('usage:open', onOpen)
-    return () => window.removeEventListener('usage:open', onOpen)
+    window.addEventListener('contextmenu', onMenu, true)
+    return () => { window.removeEventListener('usage:open', onOpen); window.removeEventListener('contextmenu', onMenu, true) }
   }, [])
   return card ? <Card card={card} /> : null
 }

@@ -2,7 +2,7 @@
 // say what was found. Pure; the component asks git (read-only) and the shadow
 // snapshot store for what falls inside the window.
 
-export interface ConversationCommit { hash: string; short: string; atMs: number; subject: string }
+export interface ConversationCommit { hash: string; short: string; atMs: number; subject: string; /** Set when the commit is on another local branch than the current one. */ branch?: string }
 export interface SnapshotEntry { id: string; label: string; at: number; folded?: boolean }
 
 /** A little slack after the last write: a commit often lands just after the agent's final turn. */

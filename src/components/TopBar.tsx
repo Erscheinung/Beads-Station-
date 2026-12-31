@@ -10,9 +10,9 @@ import { AwayChip } from './AwayChip'
 // any of them is one click (or one palette entry, or one shortcut) from
 // anywhere. The launchers start a CLI in a new terminal pane, on a click only.
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ProviderMarkPath } from './ProviderMark'
-import { getDesignerView, openDesignerView, useDesignerView, visibleDesignerViews } from '../state/designerNav'
+import { getDesignerView, openDesignerView, useDesignerView, visibleDesignerViews, type DesignerView } from '../state/designerNav'
 import { setLocalQwenDockOpen, showLocalQwenDesignerTab, showLocalQwenShortcut, toggleLocalQwenDock, useLocalQwenDockOpen, useLocalQwenPreferences } from '../state/localQwen'
 import { setSkin, type Skin } from '../state/skin'
 import { LAUNCHERS, useSessionPreferences, type LauncherId } from '../state/sessionPreferences'
@@ -98,6 +98,31 @@ export interface LauncherOverride {
   onStart?: () => void
 }
 
+/** True while the list of views does not fit. It measures, because the room left depends on the sidebar, the workspace's controls and the text size. */
+function useCrowded(places: { current: HTMLElement | null }): boolean {
+  const [crowded, setCrowded] = useState(false)
+  const needed = useRef(0)
+  useLayoutEffect(() => {
+    const strip = places.current
+    const bar = strip?.parentElement
+    if (!strip || !bar || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      bar.toggleAttribute('data-tight', bar.clientWidth < 620)
+      const spare = bar.querySelector('.bs-topbar__spacer')?.clientWidth ?? 0
+      if (!strip.hasAttribute('data-crowded')) {
+        if (strip.scrollWidth <= strip.clientWidth + 1) return
+        needed.current = strip.scrollWidth
+        setCrowded(true)
+      } else if (strip.offsetWidth + spare > needed.current + 12) setCrowded(false)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  })
+  return crowded
+}
+
 export function TopBar({ skin, context, status, launchers }: {
   skin: Skin
   /** Controls that belong to the current skin (layout picker, tier toggle). */
@@ -113,6 +138,8 @@ export function TopBar({ skin, context, status, launchers }: {
   const hint = (id: string) => bindings[id] ? ` (${shortcutLabel(bindings[id])})` : ''
   const [menu, setMenu] = useState<{ id: LauncherId; x: number; y: number } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
+  const places = useRef<HTMLElement>(null)
+  const crowded = useCrowded(places)
   const localQwenPrefs = useLocalQwenPreferences()
   const qwenDockOpen = useLocalQwenDockOpen()
   const designerViews = visibleDesignerViews(showLocalQwenDesignerTab(localQwenPrefs))
@@ -126,13 +153,17 @@ export function TopBar({ skin, context, status, launchers }: {
 
   return <header className="bs-toolbar bs-topbar bs-app-chrome" data-skin={skin}>
     <span className="bs-topbar__mark" title="Beads Station" aria-hidden />
-    <nav className="bs-topbar__places" aria-label="Views">
-      <button className="bs-topbar__place" aria-pressed={skin === 'terminal'} onClick={() => setSkin('terminal')} title={`Terminal${hint('toggleSkin')}`}>
-        <span className="codicon codicon-terminal" aria-hidden /> Terminal
+    <nav ref={places} className="bs-topbar__places" aria-label="Views" data-crowded={crowded || undefined}>
+      <button className="bs-topbar__place" aria-pressed={skin === 'terminal'} onClick={() => setSkin('terminal')} aria-label="Terminal" title={`Terminal${hint('toggleSkin')}`}>
+        <span className="codicon codicon-terminal" aria-hidden /><span className="bs-topbar__word">Terminal</span>
       </button>
       <span className="bs-topbar__sep" aria-hidden />
-      <button className="bs-topbar__place bs-topbar__place--group" aria-pressed={skin === 'designer'} onClick={() => openDesignerView(getDesignerView())} title={`Designer: back to the view you last used${hint('toggleSkin')}`}>Designer</button>
-      {designerViews.map((item, index) => {
+      {crowded && <select className="bs-topbar__viewpick" aria-label="Designer view" data-active={skin === 'designer' || undefined} value={skin === 'designer' ? view : ''} onChange={event => openDesignerView(event.target.value as DesignerView)}>
+        {skin !== 'designer' && <option value="" disabled>Designer</option>}
+        {designerViews.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>}
+      {!crowded && <button className="bs-topbar__place bs-topbar__place--group" aria-pressed={skin === 'designer'} onClick={() => openDesignerView(getDesignerView())} title={`Designer: back to the view you last used${hint('toggleSkin')}`}>Designer</button>}
+      {!crowded && designerViews.map((item, index) => {
         const prev = index > 0 ? designerViews[index - 1] : null
         const divider = prev && prev.group !== item.group
         return <span key={item.id} className="bs-topbar__view-slot">
@@ -178,7 +209,7 @@ export function TopBar({ skin, context, status, launchers }: {
     {skin === 'terminal' && <NeedsYouChip />}
     {status}
     <button className="bs-topbar__icon" aria-label="Commands" title="Open command palette" onClick={openPalette}><span className="codicon codicon-search" aria-hidden /><kbd>{shortcutLabel(bindings.palette)}</kbd></button>
-    <button className="bs-topbar__icon" aria-label="Shortcut cheat sheet" title={`Every keyboard shortcut on one screen${hint("shortcuts")}`} onClick={() => window.dispatchEvent(new Event('shortcuts:open'))}><span className="codicon codicon-keyboard" aria-hidden /></button>
+    <button className="bs-topbar__icon bs-topbar__icon--extra" aria-label="Shortcut cheat sheet" title={`Every keyboard shortcut on one screen${hint("shortcuts")}`} onClick={() => window.dispatchEvent(new Event('shortcuts:open'))}><span className="codicon codicon-keyboard" aria-hidden /></button>
     <button className="bs-topbar__icon" aria-label="Settings" title="Open settings" onClick={() => openSettings()}><span className="codicon codicon-settings-gear" aria-hidden /></button>
   </header>
 }

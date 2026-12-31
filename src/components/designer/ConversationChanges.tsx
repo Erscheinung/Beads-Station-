@@ -43,7 +43,7 @@ export function ConversationChanges({ workspacePath, summary }: { workspacePath:
     {open && <ul className="du-conv-changes__list">
       {commits.map(commit => <li key={commit.hash}>
         <button type="button" className="du-link-btn" onClick={() => showDiff(commit.hash)} aria-expanded={diff?.hash === commit.hash}>
-          <code>{commit.short}</code> {commit.subject}
+          <code>{commit.short}</code> {commit.subject}{commit.branch && <span className="du-conv-changes__branch"> on {commit.branch}</span>}
         </button>
         {diff?.hash === commit.hash && <DiffViewer diff={diff.text} workspacePath={workspacePath} />}
       </li>)}

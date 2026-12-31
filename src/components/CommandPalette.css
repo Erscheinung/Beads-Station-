@@ -129,6 +129,15 @@
 .bs-topbar__view-slot { display: inline-flex; align-items: center; }
 .bs-topbar__cluster-sep { width: 1px; height: 12px; background: var(--bs-border); opacity: 0.65; margin: 0 3px; flex-shrink: 0; }
 .bs-topbar__context { display: flex; align-items: center; gap: 4px; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--bs-border); flex-shrink: 0; }
+.bs-toolbar .bs-topbar__viewpick { border-color: transparent; background: transparent; border-radius: 6px; padding: 3px 4px; max-width: 130px; }
+.bs-toolbar .bs-topbar__viewpick[data-active] { background: var(--bs-bg-elev); color: var(--bs-fg); font-weight: 600; }
+.bs-topbar__places[data-crowded] { flex-shrink: 0; }
+/* A narrow window beside an open sidebar: words give way to icons. */
+.bs-topbar[data-tight] :is(.bs-topbar__word, .bs-topbar__mark, .bs-topbar__icon--extra, .bs-topbar__places .bs-topbar__sep) { display: none; }
+.bs-topbar[data-tight] { gap: 2px; }
+.bs-topbar[data-tight] .bs-topbar__viewpick, .bs-topbar[data-tight] .bs-topbar__context select { max-width: 74px; }
+.bs-topbar[data-tight] .bs-topbar__context { margin-left: 2px; padding-left: 4px; }
+.bs-toolbar[data-tight] .bs-topbar__launcher { padding: 3px 5px; }
 .bs-topbar__spacer { flex: 1; min-width: 4px; }
 .bs-topbar__launchers { display: flex; align-items: center; gap: 2px; flex-shrink: 0; position: relative; }
 .bs-launcher-problem { position: absolute; top: 100%; right: 0; z-index: 30; width: 320px; margin-top: 6px; padding: 10px 12px; background: var(--bs-bg-elev); border: 1px solid var(--bs-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 12px; color: var(--bs-fg); }
@@ -206,7 +215,7 @@
 .bs-agentconfig__tabs button { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .bs-agentconfig__tabs button[aria-pressed="true"] { background: var(--bs-bg); color: var(--bs-fg); font-weight: 600; }
 .bs-agentconfig__tree button { font-size: 13px; }
-.bs-agentconfig__tree h4 { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--bs-fg); margin-top: 14px; }
+.bs-agentconfig .bs-agentconfig__tree h4 { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--bs-fg); margin-top: 14px; }
 .bs-agentconfig__tree h5 { font-weight: 400; font-size: 12px; }
 .bs-agentconfig button:disabled { opacity: .5; cursor: default; }
 .bs-agentconfig__filebar code { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
