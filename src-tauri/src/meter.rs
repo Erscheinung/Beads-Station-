@@ -210,6 +210,38 @@ pub(crate) fn build(claude_home: &Path, codex_home: &Path, today: NaiveDate) -> 
 }
 
 /// Local usage numbers from the agents' own files. Reads files only.
+/// The two Gemini windows out of `agy usage`, which prints one tab-separated
+/// line per window: group, name, percent left, and the reset time in ISO form.
+fn parse_agy_usage(text: &str) -> GeminiUsage {
+    let mut found = GeminiUsage { five_hour: None, weekly: None };
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split('\t').map(str::trim).collect();
+        let [group, name, left, reset, ..] = fields[..] else { continue };
+        if !group.starts_with("Gemini") { continue }
+        let Some(left) = left.strip_suffix('%').and_then(|n| n.trim().parse::<f64>().ok()) else { continue };
+        let Ok(reset) = chrono::DateTime::parse_from_rfc3339(reset) else { continue };
+        let window = |minutes| Some(LimitWindow { used_percent: (100.0 - left).clamp(0.0, 100.0), window_minutes: minutes, resets_at: reset.timestamp().max(0) as u64 });
+        if name.starts_with("Weekly") { found.weekly = window(10_080) } else if name.starts_with("Five Hour") { found.five_hour = window(300) }
+    }
+    found
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiUsage { five_hour: Option<LimitWindow>, weekly: Option<LimitWindow> }
+
+/// Asks Antigravity for its limits. Only the "Read now" button calls this: it
+/// starts the CLI's own usage command, which prints numbers and exits.
+#[tauri::command]
+pub async fn gemini_usage() -> Result<GeminiUsage, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let text = crate::command_probe::login_shell_output("agy usage", std::time::Duration::from_secs(15))?;
+        let found = parse_agy_usage(&text);
+        if found.five_hour.is_none() && found.weekly.is_none() { return Err("agy did not report any limits".into()) }
+        Ok(found)
+    }).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn meter_summary() -> Result<Meter, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -297,5 +329,13 @@ mod tests {
         assert_eq!(meter.codex_days.len(), 7);
         assert!(!meter.incomplete);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reads_the_gemini_windows_and_skips_the_other_models() {
+        let found = parse_agy_usage("Gemini Models\tWeekly Limit Remaining\t84%\t2027-01-05T14:06:05Z\nGemini Models\tFive Hour Limit Remaining\t86%\t2026-12-31T19:33:35Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t\n");
+        assert_eq!(found.weekly.as_ref().map(|w| w.used_percent), Some(16.0));
+        assert_eq!(found.five_hour.as_ref().map(|w| w.window_minutes), Some(300));
+        assert!(parse_agy_usage("Error: not signed in").weekly.is_none());
     }
 }

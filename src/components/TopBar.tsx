@@ -1,4 +1,6 @@
 // One top bar for both skins.
+import { LimitUnderline, UsageCardHost, usageHover } from './UsageCard'
+import { closeUsageCard } from '../state/usageCard'
 import { NeedsYouChip } from './NeedsYouChip'
 import { AwayChip } from './AwayChip'
 //
@@ -13,7 +15,7 @@ import { ProviderMarkPath } from './ProviderMark'
 import { getDesignerView, openDesignerView, useDesignerView, visibleDesignerViews } from '../state/designerNav'
 import { setLocalQwenDockOpen, showLocalQwenDesignerTab, showLocalQwenShortcut, toggleLocalQwenDock, useLocalQwenDockOpen, useLocalQwenPreferences } from '../state/localQwen'
 import { setSkin, type Skin } from '../state/skin'
-import { LAUNCHERS, agentLaunchCommand, useSessionPreferences, type LauncherId } from '../state/sessionPreferences'
+import { LAUNCHERS, useSessionPreferences, type LauncherId } from '../state/sessionPreferences'
 import { agentStartCommand, geminiStartCommand } from '../state/agentHooks'
 import { dismissLauncherProblem, preflightLauncher, useLauncherAlternative, useLauncherProblem, launcherLabel } from '../state/commandProbe'
 import { launchInTerminalPane, typeIntoActiveShell } from '../state/termPanes'
@@ -155,11 +157,13 @@ export function TopBar({ skin, context, status, launchers }: {
           key={id}
           className={`bs-topbar__launcher bs-topbar__launcher--${id}`}
           aria-label={override?.label ?? `Start ${label} chat`}
-          title={override?.title ?? `Start ${label} in a new pane: ${agentLaunchCommand(id)}. Right-click for its configuration.`}
+          // The card says more than a tooltip can; a disabled button gets no hover, so it keeps one.
+          title={override?.title}
+          {...usageHover(id, null, menu !== null)}
           disabled={override?.disabled}
-          onClick={override?.onStart ?? (() => startLauncher(id))}
-          onContextMenu={event => { event.preventDefault(); setMenu({ id, x: Math.min(event.clientX, window.innerWidth - 240), y: event.clientY + 6 }) }}
-        ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id={id} /></svg></button>
+          onClick={() => { closeUsageCard(); (override?.onStart ?? (() => startLauncher(id)))() }}
+          onContextMenu={event => { event.preventDefault(); closeUsageCard(); setMenu({ id, x: Math.min(event.clientX, window.innerWidth - 240), y: event.clientY + 6 }) }}
+        ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id={id} /></svg><LimitUnderline provider={id} /></button>
       })}
       {showLocalQwenShortcut(localQwenPrefs) && <button
         className={`bs-topbar__launcher bs-topbar__launcher--qwen${skin === 'terminal' && qwenDockOpen ? ' bs-topbar__launcher--active' : ''}`}
@@ -169,6 +173,7 @@ export function TopBar({ skin, context, status, launchers }: {
         onClick={onLocalQwen}
       ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id="qwen" /></svg></button>}
     </div>
+    <UsageCardHost />
     <AwayChip />
     {skin === 'terminal' && <NeedsYouChip />}
     {status}

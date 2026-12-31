@@ -139,7 +139,7 @@
 .bs-launcher-problem li code { flex-shrink: 0; }
 .bs-launcher-problem li button { margin-left: auto; flex-shrink: 0; }
 .bs-launcher-problem__actions { display: flex; gap: 6px; justify-content: flex-end; }
-.bs-toolbar .bs-topbar__launcher { display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+.bs-toolbar .bs-topbar__launcher { display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; padding: 4px 8px; white-space: nowrap; position: relative; }
 .bs-toolbar .bs-topbar__launcher:disabled { opacity: .5; cursor: default; }
 .bs-topbar__glyph { flex-shrink: 0; }
 .bs-topbar__launcher--claude .bs-topbar__glyph { color: var(--bs-orange); }

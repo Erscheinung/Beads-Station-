@@ -233,6 +233,7 @@ pub fn run() {
             conductors::codex_thread_activity,
             transcripts::transcripts_list,
             meter::meter_summary,
+            meter::gemini_usage,
             session_usage::session_usage,
             transcripts::transcript_read,
             transcripts::transcript_stamp,

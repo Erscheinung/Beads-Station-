@@ -145,8 +145,30 @@ function quotaWindow(value: unknown, windowMinutes: number): LimitWindow | null 
 // ---------- store ----------
 
 const usages = new Map<string, PaneUsage>()
+export interface AccountLimits { fiveHour: LimitWindow | null; weekly: LimitWindow | null; limitsAt: number | null; reported: boolean }
 /** Account-wide limits shared across splits of the same provider (context & tokens stay per-pane). */
-const providerLimits = new Map<UsageProvider, { fiveHour: LimitWindow | null; weekly: LimitWindow | null; limitsAt: number | null; reported: boolean }>()
+const LIMITS_KEY = 'beads-station.account-limits.v1'
+const providerLimits = loadLimits()
+
+/** The last reading survives a restart, always shown with its age. */
+function loadLimits(): Map<UsageProvider, AccountLimits> {
+  const found = new Map<UsageProvider, AccountLimits>()
+  try {
+    const saved = JSON.parse(localStorage.getItem(LIMITS_KEY) || '{}') as Record<string, Partial<AccountLimits>>
+    const window = (value: unknown): LimitWindow | null => {
+      const w = value as LimitWindow | null | undefined
+      return w && [w.usedPercent, w.windowMinutes, w.resetsAt].every(Number.isFinite) ? w : null
+    }
+    for (const provider of ['claude', 'codex', 'gemini'] as const) {
+      const entry = saved[provider]
+      if (entry && typeof entry.limitsAt === 'number') found.set(provider, { fiveHour: window(entry.fiveHour), weekly: window(entry.weekly), limitsAt: entry.limitsAt, reported: false })
+    }
+  } catch { /* start with nothing known */ }
+  return found
+}
+function saveLimits(): void {
+  try { localStorage.setItem(LIMITS_KEY, JSON.stringify(Object.fromEntries(providerLimits))) } catch { /* optional */ }
+}
 const listeners = new Set<() => void>()
 function emit() { listeners.forEach(listener => listener()) }
 
@@ -161,6 +183,7 @@ function rememberProviderLimits(provider: UsageProvider, fiveHour: LimitWindow |
       reported: reported || Boolean(prev?.reported),
     }
     providerLimits.set(provider, nextLimits)
+    saveLimits()
     // Backfill sibling splits of the same provider (keeps each pane's own ctx/tokens untouched,
     // and keeps getPaneUsage returning stable cached refs for useSyncExternalStore).
     for (const [id, existing] of usages) {
@@ -175,6 +198,15 @@ function rememberProviderLimits(provider: UsageProvider, fiveHour: LimitWindow |
       })
     }
   }
+}
+
+/** What is known of an account's limits, whichever pane or file it came from. */
+export function accountLimits(provider: UsageProvider): AccountLimits | null { return providerLimits.get(provider) ?? null }
+
+/** A reading that belongs to no pane: Codex's newest session file, or `agy usage`. */
+export function applyAccountLimits(provider: UsageProvider, limits: { fiveHour: LimitWindow | null; weekly: LimitWindow | null; limitsAt: number }): void {
+  rememberProviderLimits(provider, limits.fiveHour, limits.weekly, limits.limitsAt, false)
+  emit()
 }
 
 export function getPaneUsage(paneId: string): PaneUsage | null {
