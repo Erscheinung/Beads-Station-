@@ -762,7 +762,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   tierBtnActive: {
     background: 'var(--bs-orange)',
-    color: '#ffffff',
+    color: 'var(--bs-on-orange)',
     fontWeight: 600,
   },
   body: {
@@ -885,7 +885,7 @@ const styles: Record<string, React.CSSProperties> = {
   runBarMeta: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontVariantNumeric: 'tabular-nums' },
   worktreeToggle: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--bs-fg-muted)', cursor: 'pointer', userSelect: 'none' },
   runActions: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  primaryBtn: { padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: '#fff', fontWeight: 600, cursor: 'pointer' },
+  primaryBtn: { padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: 'var(--bs-on-orange)', fontWeight: 600, cursor: 'pointer' },
   runOutput: { minHeight: 160, maxHeight: 360, overflow: 'auto', padding: 16, borderRadius: 10, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg-muted)', whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.55 },
   reviewBox: { display: 'flex', flexDirection: 'column', gap: 10, padding: 16, borderRadius: 10, border: '1px solid var(--bs-yellow)', color: 'var(--bs-fg)' },
   feedback: { minHeight: 72, padding: 10, borderRadius: 7, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)', fontFamily: 'var(--du-font-sans)', resize: 'vertical' },
@@ -920,7 +920,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   rail: { borderLeft: '1px solid var(--bs-border)', background: 'var(--bs-bg-dark)', display: 'flex', justifyContent: 'center', paddingTop: 8 },
   railButton: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, border: 'none', background: 'transparent', color: 'var(--bs-fg-muted)', cursor: 'pointer', padding: '4px 0', fontSize: 11 },
-  railBadge: { minWidth: 16, height: 16, padding: '0 4px', borderRadius: 999, background: 'var(--bs-orange)', color: '#fff', fontSize: 10, fontWeight: 700, fontVariantNumeric: 'tabular-nums', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
+  railBadge: { minWidth: 16, height: 16, padding: '0 4px', borderRadius: 999, background: 'var(--bs-orange)', color: 'var(--bs-on-orange)', fontSize: 10, fontWeight: 700, fontVariantNumeric: 'tabular-nums', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
   railText: { writingMode: 'vertical-rl', letterSpacing: '.08em' },
   railHide: { position: 'absolute', top: 4, right: 6, border: 'none', background: 'transparent', color: 'var(--bs-fg-muted)', cursor: 'pointer', fontSize: 14, zIndex: 1 },
   waitingDot: { display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: 'var(--bs-orange)', marginLeft: 6, verticalAlign: 'middle' },

@@ -8,15 +8,11 @@ interface CardProps {
   onOpen: (issue: Issue) => void
 }
 
-/* tokyonight: --bs-red / --bs-yellow / --bs-blue.
- * These literals are kept as concrete hex values because a static map is
- * cheaper than a getComputedStyle round-trip per render. They are tokyonight
- * Storm syntax accents (priority pills are syntax-construct usage). If the
- * palette ever changes, update this map AND src/index.css together. */
+/* Priority marks use the theme's status tokens, which keep their meaning in every theme. */
 const PRIORITY_COLORS: Record<number, string> = {
-  1: '#f7768e', // P1 — --bs-red
-  2: '#e0af68', // P2 — --bs-yellow
-  3: '#7aa2f7', // P3 — --bs-blue
+  1: 'var(--bs-red)',
+  2: 'var(--bs-yellow)',
+  3: 'var(--bs-info)',
 }
 
 /**

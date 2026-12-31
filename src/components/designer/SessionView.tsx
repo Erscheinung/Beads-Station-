@@ -398,7 +398,7 @@ const styles: Record<string, React.CSSProperties> = {
   ticket: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '10px 12px', border: '1px solid var(--bs-border)', borderRadius: 10, background: 'var(--bs-bg)' },
   ticketTitle: { margin: '2px 0 0', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   actions: { display: 'flex', gap: 8, flexWrap: 'wrap' },
-  primary: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: '#fff', fontWeight: 600, cursor: 'pointer' },
+  primary: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: 'var(--bs-on-orange)', fontWeight: 600, cursor: 'pointer' },
   quiet: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)', cursor: 'pointer' },
   // The terminal keeps its own dark palette; the frame gives it a paper edge.
   terminal: { flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', borderRadius: 10, border: '1px solid var(--bs-border)', background: 'var(--bs-terminal-bg, #1f2335)' },

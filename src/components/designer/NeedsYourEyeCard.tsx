@@ -99,7 +99,7 @@ const cardStyles: Record<string, React.CSSProperties> = {
     borderRadius: 999,
     lineHeight: 1.4,
   },
-  pillActive: { background: 'var(--bs-orange)', color: '#fff' },
+  pillActive: { background: 'var(--bs-orange)', color: 'var(--bs-on-orange)' },
   pillQuiet: { background: 'var(--bs-bg-elev)', color: 'var(--bs-fg-faint)' },
   empty: { margin: '2px 0 0', fontSize: 11.5, color: 'var(--bs-fg-muted)', lineHeight: 1.4 },
   list: { listStyle: 'none', margin: '4px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 2 },

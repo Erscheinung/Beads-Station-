@@ -159,7 +159,7 @@ export function TopBar({ skin, context, status, launchers }: {
           disabled={override?.disabled}
           onClick={override?.onStart ?? (() => startLauncher(id))}
           onContextMenu={event => { event.preventDefault(); setMenu({ id, x: Math.min(event.clientX, window.innerWidth - 240), y: event.clientY + 6 }) }}
-        ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id={id} /></svg><span className="bs-topbar__launcher-name" aria-hidden>{label}</span></button>
+        ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id={id} /></svg></button>
       })}
       {showLocalQwenShortcut(localQwenPrefs) && <button
         className={`bs-topbar__launcher bs-topbar__launcher--qwen${skin === 'terminal' && qwenDockOpen ? ' bs-topbar__launcher--active' : ''}`}
@@ -167,7 +167,7 @@ export function TopBar({ skin, context, status, launchers }: {
         aria-pressed={skin === 'terminal' ? qwenDockOpen : view === 'qwen'}
         title={`Local Qwen (KC AI) at ${localQwenPrefs.url}. Opens the page from your own server; starts nothing.`}
         onClick={onLocalQwen}
-      ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id="qwen" /></svg><span className="bs-topbar__launcher-name" aria-hidden>Qwen</span></button>}
+      ><svg className="bs-topbar__glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden><ProviderMarkPath id="qwen" /></svg></button>}
     </div>
     <AwayChip />
     {skin === 'terminal' && <NeedsYouChip />}

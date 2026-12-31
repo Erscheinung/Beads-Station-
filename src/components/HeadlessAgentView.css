@@ -29,7 +29,7 @@
 
 .bs-hw-card--claude { --hw-accent: var(--bs-orange); }
 .bs-hw-card--codex { --hw-accent: var(--bs-blue); }
-.bs-hw-card--gemini { --hw-accent: var(--bs-magenta, #bb9af7); }
+.bs-hw-card--gemini { --hw-accent: var(--bs-gemini); }
 
 .bs-hw-head {
   display: flex;
@@ -306,7 +306,7 @@
 
 .bs-hw-pill--claude svg { color: var(--bs-orange); }
 .bs-hw-pill--codex svg { color: var(--bs-blue); }
-.bs-hw-pill--gemini svg { color: var(--bs-magenta, #bb9af7); }
+.bs-hw-pill--gemini svg { color: var(--bs-gemini); }
 
 .bs-hw-pill__pulse {
   width: 7px;

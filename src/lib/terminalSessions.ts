@@ -8,7 +8,7 @@ import type { FindOptions } from './find'
 import { invoke } from '@tauri-apps/api/core'
 import { safeListen as listen } from './listenerRegistry'
 import { resolvePanePalette, subscribeTheme } from '../state/theme'
-import { getTerminalAppearance, resolveCmdColor, subscribeTerminalAppearance } from '../state/terminalAppearance'
+import { getTerminalAppearance, resolveCmdColor, TEXT_CONTRAST_RATIO, subscribeTerminalAppearance } from '../state/terminalAppearance'
 import { matchedCommand } from '../state/commands'
 import { notifyPane } from '../state/paneNotifications'
 import { getNotificationPreferences } from '../state/notificationPreferences'
@@ -1052,6 +1052,7 @@ export class TerminalSession {
     this.terminal.options.cursorStyle = appearance.cursorStyle
     this.terminal.options.cursorBlink = appearance.cursorBlink
     this.terminal.options.scrollback = appearance.scrollback
+    this.terminal.options.minimumContrastRatio = TEXT_CONTRAST_RATIO[appearance.textContrast]
     // Detached sessions sit in a deliberately tiny parking host. Updating
     // options there must not fit xterm or resize the native PTY to 2x1; the
     // active host's ResizeObserver will fit it when it is visible again.

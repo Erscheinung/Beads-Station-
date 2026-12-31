@@ -3,6 +3,7 @@
 // interface accent and warm highlight are chosen per theme instead of being
 // guessed from ANSI blue and yellow. Light or dark comes from the background.
 import { parseGhosttyTheme, type ThemePalette } from '../lib/themeImport'
+import { SIGNATURE_THEMES } from './signature'
 
 const RAW_THEMES: Array<{ id: string; source: string }> = [
   {
@@ -1159,7 +1160,8 @@ bs-orange = #bc5215
   },
 ]
 
-export const BUNDLED_THEMES: ThemePalette[] = RAW_THEMES.map(({ id, source }) =>
+/** Beads Station's own themes come first: they are the ones made for it. */
+export const BUNDLED_THEMES: ThemePalette[] = [...SIGNATURE_THEMES, ...RAW_THEMES].map(({ id, source }) =>
   parseGhosttyTheme(id, source),
 )
 

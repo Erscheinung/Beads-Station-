@@ -5,6 +5,13 @@ const KEY = 'beads-station.terminal-appearance'
 export const TERMINAL_FONTS = ['JetBrains Mono', 'Menlo', 'Monaco', 'monospace']
 /** Typed shell commands: the theme's own colour, a custom hex, or left alone. */
 export type CmdColorMode = 'theme' | 'custom' | 'off'
+/**
+ * Lowest contrast a program's text may have against the pane, enforced by
+ * xterm. `off` shows exactly what the program asked for. Box drawing and
+ * Powerline shapes are exempt, so editor indent guides stay faint.
+ */
+export type TextContrast = 'off' | 'readable' | 'high'
+export const TEXT_CONTRAST_RATIO: Record<TextContrast, number> = { off: 1, readable: 3, high: 4.5 }
 export const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 export interface TerminalAppearance {
   fontFamily: string
@@ -20,6 +27,7 @@ export interface TerminalAppearance {
   /** Colour of the command you type at the prompt, to tell it from output. Applies to new shells. */
   cmdColorMode: CmdColorMode
   cmdColorCustom: string
+  textContrast: TextContrast
 }
 export const DEFAULT_TERMINAL_APPEARANCE: TerminalAppearance = {
   fontFamily: 'JetBrains Mono', fontSize: 13, lineHeight: 1.2,
@@ -27,6 +35,7 @@ export const DEFAULT_TERMINAL_APPEARANCE: TerminalAppearance = {
   macEditingKeys: true,
   copyOnSelect: true,
   cmdColorMode: 'theme', cmdColorCustom: '#fd9f4d',
+  textContrast: 'readable',
 }
 function validated(next: Partial<TerminalAppearance>, base: TerminalAppearance): TerminalAppearance {
   const result = { ...base }
@@ -39,6 +48,7 @@ function validated(next: Partial<TerminalAppearance>, base: TerminalAppearance):
   if (typeof next.macEditingKeys === 'boolean') result.macEditingKeys = next.macEditingKeys
   if (typeof next.copyOnSelect === 'boolean') result.copyOnSelect = next.copyOnSelect
   if (['theme', 'custom', 'off'].includes(next.cmdColorMode!)) result.cmdColorMode = next.cmdColorMode!
+  if (next.textContrast && next.textContrast in TEXT_CONTRAST_RATIO) result.textContrast = next.textContrast
   if (typeof next.cmdColorCustom === 'string' && HEX_COLOR.test(next.cmdColorCustom)) result.cmdColorCustom = next.cmdColorCustom.toLowerCase()
   return result
 }

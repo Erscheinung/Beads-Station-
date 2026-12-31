@@ -138,8 +138,8 @@
 .bs-restored { height: 100%; display: flex; flex-direction: column; background: var(--bs-bg); min-height: 0; }
 .bs-restored__head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--bs-border); font-size: 12px; min-width: 0; }
 .bs-restored__badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--bs-bg); background: var(--bs-orange); flex-shrink: 0; }
-.bs-restored__badge--codex { background: var(--bs-blue); }
-.bs-restored__badge--gemini { background: var(--bs-magenta, #bb9af7); }
+.bs-restored__badge--codex { background: var(--bs-codex); }
+.bs-restored__badge--gemini { background: var(--bs-gemini); }
 .bs-restored__title { color: var(--bs-fg); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .bs-restored__meta { color: var(--bs-fg-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 2; }
 .bs-restored__spacer { flex: 1; }
