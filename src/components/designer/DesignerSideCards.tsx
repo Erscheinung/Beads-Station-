@@ -43,7 +43,7 @@ export function UsageCard({ style, labelStyle }: { style: React.CSSProperties; l
         const percent = contextPercent(usage)
         return <p key={usage.provider} style={{ margin: '2px 0', fontSize: 12 }} title={limits?.stale ? 'An old reading; it updates when the agent next reports.' : undefined}>
           <strong>{USAGE_PROVIDER_LABEL[usage.provider]}</strong>{' '}
-          <span style={{ color: 'var(--bs-fg-muted)', opacity: limits?.stale ? 0.6 : 1 }}>{[limits?.text, percent !== null ? `ctx ${Math.round(percent)}%` : null].filter(Boolean).join(' · ')}</span>
+          <span style={{ color: 'var(--bs-fg-muted)' }}>{[limits?.text, percent !== null ? `ctx ${Math.round(percent)}%` : null].filter(Boolean).join(' · ')}</span>
         </p>
       })}
   </div>
@@ -147,7 +147,7 @@ const glancePill: React.CSSProperties = {
 export const RIGHT_RAIL_KEY = 'beads-station.designer-right-rail.v1'
 
 /** Wide analytical views fold the right rail by default so diffs, prose and the graph have room. */
-export const DEFAULT_COLLAPSED_VIEWS: ReadonlySet<DesignerView> = new Set(['session', 'history', 'graph'])
+export const DEFAULT_COLLAPSED_VIEWS: ReadonlySet<DesignerView> = new Set(['desk', 'session', 'history', 'graph'])
 
 type RailOverrides = Partial<Record<DesignerView, boolean>>
 

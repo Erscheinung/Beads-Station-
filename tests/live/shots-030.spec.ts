@@ -102,3 +102,26 @@ for (const theme of themes) {
     await page.screenshot({ path: `${out}/${theme}-restored.png` })
   })
 }
+
+for (const theme of themes) {
+  test(`look at the Desk in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await seedConfirmed(page)
+    await page.addInitScript(theme => {
+      localStorage.setItem('beads-station.themePaletteId', theme)
+      const at = (h: number) => Date.now() - h * 3_600_000
+      ;(window as any).__bsMockOverride = { transcripts_list: [
+        { id: 'aaaa1111-0000-4000-8000-000000000001', provider: 'claude', title: 'Build the responsive pricing table', firstPrompt: 'Build the responsive pricing table so the three plans stack on narrow screens.', modifiedMs: at(1), bytes: 4200 },
+        { id: 'bbbb2222-0000-4000-8000-000000000002', provider: 'codex', title: 'Compress the hero image', firstPrompt: 'Compress the hero image and keep it sharp on retina screens.', modifiedMs: at(5), bytes: 900 },
+        { id: 'cccc3333-0000-4000-8000-000000000003', provider: 'claude', title: 'Draft the welcome checklist', firstPrompt: 'Draft the welcome checklist (Code-aaa) for people who open the app for the first time.', modifiedMs: at(27), bytes: 1200 },
+      ] }
+    }, theme)
+    await page.goto('/?ui=designer')
+    await expect(page.getByTestId('designer-desk')).toBeVisible()
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `${out}/${theme}-desk.png` })
+    await page.getByTestId('designer-desk').getByRole('button', { name: /src\/app.ts/ }).click()
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${out}/${theme}-desk-diff.png` })
+  })
+}

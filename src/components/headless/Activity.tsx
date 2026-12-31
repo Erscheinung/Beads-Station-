@@ -1,3 +1,4 @@
+import { plainText } from '../../lib/plainMarkdown'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { AnsiLine } from '../../lib/ansiScreen'
 import { MarkdownText } from '../LazyMarkdown'
@@ -108,7 +109,7 @@ const Row = memo(function Row({ node, ...ctx }: Context & { node: TimelineNode }
         <Icon name={thinking ? 'lightbulb' : type === 'ansi' ? 'terminal' : 'comment'} />
         <strong>{label}</strong>
         <span className={`bs-hw-target${thinking ? ' bs-hw-thinking-preview' : ''}`}>
-          {type === 'ansi' ? <AnsiLine text={event.text} /> : event.text}
+          {type === 'ansi' ? <AnsiLine text={event.text} /> : plainText(event.text)}
         </span>
         <Time at={event.at} />
         <Icon name={open ? 'chevron-down' : 'chevron-right'} />

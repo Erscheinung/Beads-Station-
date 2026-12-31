@@ -117,7 +117,7 @@
 
 /* Shared top bar (both skins): places on the left, launchers and icons on the right. */
 .bs-topbar { gap: 4px; overflow: hidden; }
-.bs-topbar__mark { width: 9px; height: 9px; border-radius: 50%; background: var(--bs-orange); flex-shrink: 0; margin: 0 6px 0 2px; }
+.bs-topbar__mark { width: 9px; height: 9px; border-radius: 50%; background: var(--bs-accent); flex-shrink: 0; margin: 0 6px 0 2px; }
 .bs-topbar__places { display: flex; align-items: center; gap: 1px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .bs-topbar__places::-webkit-scrollbar { display: none; }
 .bs-toolbar .bs-topbar__place { border-color: transparent; background: transparent; border-radius: 6px; padding: 4px 9px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
@@ -197,7 +197,7 @@
 .bs-agentconfig__tree h4 { margin: 8px 0 4px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-fg-muted); }
 .bs-agentconfig__tree h5 { margin: 6px 0 2px; font-size: 11px; font-weight: 600; color: var(--bs-fg-muted); }
 .bs-agentconfig__tree button { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 5px; padding: 3px 8px; font-size: 12px; color: var(--bs-fg); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bs-agentconfig__tree button[aria-current="true"] { background: var(--bs-bg); box-shadow: inset 2px 0 0 var(--bs-orange); }
+.bs-agentconfig__tree button[aria-current="true"] { background: var(--bs-bg); box-shadow: inset 2px 0 0 var(--bs-accent); }
 .bs-agentconfig__view { min-width: 0; display: flex; flex-direction: column; }
 .bs-agentconfig__filebar { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--bs-border); font-size: 12px; }
 .bs-agentconfig__view pre { flex: 1; margin: 8px 0 0; overflow: auto; font-family: var(--bs-font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
@@ -215,19 +215,19 @@
 .du-modal__backdrop { position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, 0.52); display: grid; place-items: center; padding: 16px; }
 .du-modal__sheet { width: min(540px, 94vw); display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; border-radius: 12px; border: 1px solid var(--bs-border); background: var(--bs-bg); color: var(--bs-fg); box-shadow: var(--bs-shadow-modal, 0 20px 60px rgba(0, 0, 0, 0.45)); font-family: var(--du-font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); }
 .du-modal__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.du-modal__eyebrow { margin: 0; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: var(--bs-orange); }
+.du-modal__eyebrow { margin: 0; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: var(--bs-accent); }
 .du-modal__title { margin: 2px 0 0; font-size: 18px; font-weight: 600; color: var(--bs-fg); }
 .du-modal__field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--bs-fg-muted); }
 .du-modal__field > span { font-weight: 600; color: var(--bs-fg); }
 .du-modal__input, .du-modal__textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--bs-border); background: var(--bs-bg-dark, var(--bs-bg-elev)); color: var(--bs-fg); font: inherit; font-size: 13px; }
 .du-modal__textarea { min-height: 92px; resize: vertical; line-height: 1.5; }
-.du-modal__input:focus, .du-modal__textarea:focus { outline: 2px solid color-mix(in srgb, var(--bs-orange) 45%, transparent); outline-offset: 0; }
+.du-modal__input:focus, .du-modal__textarea:focus { outline: 2px solid color-mix(in srgb, var(--bs-accent) 45%, transparent); outline-offset: 0; }
 .du-modal__row { display: flex; gap: 12px; flex-wrap: wrap; }
 .du-modal__actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .du-modal__error { margin: 0; font-size: 12px; color: var(--bs-red); }
 .du-modal__sheet .du-btn { padding: 6px 12px; border: 1px solid var(--bs-border); border-radius: 8px; background: transparent; color: var(--bs-fg-muted); font-size: 13px; cursor: pointer; }
 .du-modal__sheet .du-btn:hover { background: var(--bs-bg-elev); color: var(--bs-fg); }
-.du-modal__sheet .du-btn--primary { border-color: transparent; background: var(--bs-orange); color: var(--bs-on-orange); font-weight: 600; }
+.du-modal__sheet .du-btn--primary { border-color: transparent; background: var(--bs-accent); color: var(--bs-on-accent); font-weight: 600; }
 .du-modal__sheet .du-btn--primary:disabled, .du-modal__sheet .du-btn:disabled { opacity: 0.45; cursor: default; }
 .bs-shortcuts section { break-inside: avoid; margin-bottom: 12px; }
 .bs-shortcuts h4 { margin: 0 0 6px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-fg-muted); }
@@ -244,14 +244,14 @@
 .bs-sessionsearch__meta { font-size: 11px; color: var(--bs-fg-muted); }
 .bs-sessionsearch__hits strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bs-sessionsearch__snippet { font-size: 12px; color: var(--bs-fg-muted); }
-.bs-sessionsearch__snippet mark { background: color-mix(in srgb, var(--bs-orange) 35%, transparent); color: var(--bs-fg); border-radius: 2px; }
+.bs-sessionsearch__snippet mark { background: color-mix(in srgb, var(--bs-accent) 35%, transparent); color: var(--bs-fg); border-radius: 2px; }
 
 .du-modal__templates { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 8px; }
 
 /* 0.2.7: Session changed-files filter and "new since capture" dot. */
 .du-session-filter { display: flex; gap: 6px; align-items: center; margin: 0 0 8px; }
 .du-session-filter input { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--bs-border); background: var(--bs-bg); color: var(--bs-fg); font: inherit; font-size: 12px; }
-.du-new-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--bs-orange, #ff9e64); vertical-align: middle; }
+.du-new-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--bs-accent); vertical-align: middle; }
 
 /* 0.2.7: what a History conversation changed. */
 .du-conv-changes { margin-top: 4px; }

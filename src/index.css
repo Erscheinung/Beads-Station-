@@ -273,7 +273,7 @@ body {
 .bs-modal-sub           { font-size: 11px; color: var(--bs-fg-muted); margin: 0 0 16px 0; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; word-break: break-all; }
 .bs-modal-actions       { display: flex; gap: 8px; justify-content: flex-end; }
 .bs-modal-btn           { padding: 6px 14px; border: 1px solid var(--bs-border); font-family: inherit; font-size: 12px; cursor: pointer; }
-.bs-modal-btn--primary  { background: var(--bs-blue); color: var(--bs-on-accent); border-color: var(--bs-blue); }
+.bs-modal-btn--primary  { background: var(--bs-accent); color: var(--bs-on-accent); border-color: var(--bs-accent); }
 .bs-modal-btn--ghost    { background: var(--bs-bg-elev); color: var(--bs-fg); }
 
 /* Tab status dot — second 6px circle to the right of the existing
@@ -829,7 +829,7 @@ body {
   --bs-fg: #35322e; --bs-fg-muted: #6b665e; --bs-fg-faint: #958f84;
   --bs-border: #e0d7c6; --bs-border-faint: #ebe4d6;
   --bs-orange: #c2410c; --bs-blue: #1d4ed8; --bs-green: #15803d; --bs-red: #b91c1c; --bs-yellow: #a16207; --bs-cyan: #0e7490; --bs-magenta: #a21caf; --bs-purple: #6d28d9; --bs-info: #1d4ed8; --bs-bg-sunken: #f1ebdf;
-  --bs-on-accent: #ffffff; --bs-on-orange: #ffffff; --bs-on-red: #ffffff; --bs-on-green: #ffffff; --bs-claude: #a8482a; --bs-codex: #0b6e54; --bs-gemini: #2f5fc4; --bs-qwen: #6d28d9;
+  --bs-accent: var(--bs-orange); --bs-on-accent: #ffffff; --bs-on-orange: #ffffff; --bs-on-red: #ffffff; --bs-on-green: #ffffff; --bs-claude: #a8482a; --bs-codex: #0b6e54; --bs-gemini: #2f5fc4; --bs-qwen: #6d28d9;
   --bs-shadow-modal: 0 2px 6px rgba(53, 50, 46, .10);
   color: var(--bs-fg);
   background-color: var(--bs-bg);

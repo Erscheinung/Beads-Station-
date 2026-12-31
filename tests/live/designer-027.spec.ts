@@ -9,6 +9,7 @@ async function designer(page: import('@playwright/test').Page) {
   })
   await page.goto('/?ui=designer')
   await page.waitForFunction(() => (window as any).__bsMockReady === true)
+  await page.getByRole('button', { name: 'Requests', exact: true }).click()
   await expect(page.locator('.du-card').first()).toBeVisible()
 }
 

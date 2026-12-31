@@ -34,6 +34,8 @@ import { LocalQwenEmbed } from '../LocalQwenEmbed'
 import { dispatchSemanticCommand } from '../../state/recipeIntegration'
 import { abbreviatePath } from '../../lib/abbreviatePath'
 import { SessionView, requestSessionStart, sessionIsRunning, sessionTicket } from './SessionView'
+import { Desk } from './desk/Desk'
+import { SessionDraft } from './desk/DeskNotes'
 import { HistoryView } from './HistoryView'
 import { listTranscripts, mentionsBead, relativeTime, requestHistoryFocus, type TranscriptSummary } from './transcripts'
 import { ShelfView } from './ShelfView'
@@ -71,6 +73,7 @@ const TIER_META = {
 export function DesignerShell() {
   const [tier, setTier] = useState<Tier>('everyday')
   const nav = useDesignerView()
+  const desk = nav === 'desk'
   const setNav = setDesignerView
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null)
   // The ticket handed to the live session; starting anything on it is a separate click there.
@@ -186,17 +189,25 @@ export function DesignerShell() {
       />
 
       {/* ── Body: sidebar + main + right ── */}
-      <div style={{ ...styles.body, gridTemplateColumns: `${layout.left}px 1fr ${railCollapsed ? RAIL_WIDTH : layout.right}px` }}>
+      <div
+        className={desk ? 'desk-layout' : undefined}
+        style={{ ...styles.body, gridTemplateColumns: `${layout.left}px ${desk ? 'minmax(0, 1fr)' : '1fr'} ${railCollapsed ? RAIL_WIDTH : layout.right}px` }}
+        onKeyDown={event => {
+          // Let buttons handle activation before the window's Vim shortcuts.
+          if (desk && !event.ctrlKey && !event.metaKey && !event.altKey && (event.key === 'Enter' || event.key === ' ')) event.stopPropagation()
+        }}
+      >
         {/* Left sidebar */}
         <aside style={styles.sidebar}>
-          <NeedsYourEyeCard
+          {nav === 'session' && activeProject && <SessionDraft key={activeProject.id} workspaceId={activeProject.id} />}
+          {!desk && <NeedsYourEyeCard
             gates={gates}
             activeWorkspaceId={activeProject?.id ?? null}
             onOpenGate={() => setRightRailCollapsed(false, nav)}
             onOpenTicket={openTicketById}
             style={{ ...styles.tierCard, marginTop: 0, marginBottom: 14 }}
             labelStyle={styles.tierCardLabel}
-          />
+          />}
           {/* The views live in the top bar; this column says where you are. */}
           <nav style={styles.nav} aria-label="Workspaces">
             <p style={styles.navGroup}>WORKSPACE</p>
@@ -215,7 +226,7 @@ export function DesignerShell() {
           </nav>
 
           {/* The tier is in the top bar; this column shows what needs you instead. */}
-          {(() => {
+          {!desk && (() => {
             const ticket = activeId ? sessionTicket(activeId) : null
             return ticket && <div style={styles.tierCard} data-testid="designer-session-card">
               <p style={styles.tierCardLabel}>IN SESSION</p>
@@ -223,11 +234,11 @@ export function DesignerShell() {
               <p style={styles.tierCardHint}>{ticket.title}</p>
             </div>
           })()}
-          <GlanceStrip repoPath={activeRepoPath} onNewRequest={openNewRequestModal} style={styles.tierCard} labelStyle={styles.tierCardLabel} />
-          <UsageCard style={styles.tierCard} labelStyle={styles.tierCardLabel} />
+          {!desk && <GlanceStrip repoPath={activeRepoPath} onNewRequest={openNewRequestModal} style={styles.tierCard} labelStyle={styles.tierCardLabel} />}
+          {!desk && <UsageCard style={styles.tierCard} labelStyle={styles.tierCardLabel} />}
         </aside>
 
-        <div style={{ ...styles.resizerSlot, left: layout.left - 3 }}>
+        <div className={desk ? 'desk-resizer' : undefined} style={{ ...styles.resizerSlot, left: layout.left - 3 }}>
           <ColumnResizer
             side="left"
             width={layout.left}
@@ -236,7 +247,7 @@ export function DesignerShell() {
             onCommit={width => commitColumn('left', width)}
           />
         </div>
-        {!railCollapsed && <div style={{ ...styles.resizerSlot, right: layout.right - 3 }}>
+        {!railCollapsed && <div className={desk ? 'desk-resizer' : undefined} style={{ ...styles.resizerSlot, right: layout.right - 3 }}>
           <ColumnResizer
             side="right"
             width={layout.right}
@@ -247,19 +258,21 @@ export function DesignerShell() {
         </div>}
 
         {/* Center — main view */}
-        <main style={styles.main}>
-          <p style={styles.purpose} data-testid="designer-purpose"><strong style={{ color: 'var(--bs-fg)' }}>{designerViewInfo(nav).label}</strong> {designerViewInfo(nav).purpose}</p>
+        <main style={desk ? { ...styles.main, background: 'var(--bs-bg-sunken)' } : styles.main}>
+          {!desk && <p style={styles.purpose} data-testid="designer-purpose"><strong style={{ color: 'var(--bs-fg)' }}>{designerViewInfo(nav).label}</strong> {designerViewInfo(nav).purpose}</p>}
           <PaneBoundary paneId="designer-center">
-            <CenterView nav={nav} selectedIssue={selectedIssue} onSelectIssue={setSelectedIssue} sessionIssue={sessionIssue} onSessionIssue={setSessionIssue} onOpenSession={openSession} onNavigate={setNav} />
+            {desk
+              ? activeProject && <Desk key={activeProject.id} project={activeProject} onSelectIssue={setSelectedIssue} />
+              : <CenterView nav={nav} selectedIssue={selectedIssue} onSelectIssue={setSelectedIssue} sessionIssue={sessionIssue} onSessionIssue={setSessionIssue} onOpenSession={openSession} onNavigate={setNav} />}
           </PaneBoundary>
         </main>
 
         {/* Right — gate cockpit (RV5.0) + sensors (RV5.1) + conductor (Code-9ud) + agents placeholder (DU3) */}
         {railCollapsed
-          ? <aside style={styles.rail} data-testid="designer-right-rail">
+          ? <aside className={desk ? 'desk-rail' : undefined} style={styles.rail} data-testid="designer-right-rail">
             <button style={styles.railButton} onClick={() => setRightRailCollapsed(false, nav)} aria-label="Show gates and agents" title="Show gates, sensors, conductor and agents">
               <span aria-hidden>‹</span>
-              {railBadgeCount > 0 && <span style={styles.railBadge} data-testid="designer-rail-badge" aria-label={`${railBadgeCount} active`}>{railBadgeCount}</span>}
+              {!desk && railBadgeCount > 0 && <span style={styles.railBadge} data-testid="designer-rail-badge" aria-label={`${railBadgeCount} active`}>{railBadgeCount}</span>}
               <span style={styles.railText}>Gates · Agents</span>
             </button>
           </aside>
@@ -559,7 +572,7 @@ function TicketRun({ issue: summary, onBack, onOpenSession, onSelectIssue, onRea
         return <div style={styles.runBar} data-testid="designer-run-bar">
           <div style={styles.runBarTop}>
             <div style={styles.providerRow}>
-              <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden style={{ color: markId === 'codex' ? 'var(--bs-green)' : 'var(--bs-orange)', flexShrink: 0 }}>
+              <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden style={{ color: `var(--bs-${markId})`, flexShrink: 0 }}>
                 <ProviderMarkPath id={markId} />
               </svg>
               <label htmlFor="designer-provider" style={{ fontSize: 12, fontWeight: 600 }}>Run with</label>
@@ -718,7 +731,7 @@ const styles: Record<string, React.CSSProperties> = {
     width: 12,
     height: 12,
     borderRadius: '50%',
-    background: 'var(--bs-orange)',
+    background: 'var(--bs-accent)',
     flexShrink: 0,
   },
   wordmarkText: {
@@ -761,7 +774,7 @@ const styles: Record<string, React.CSSProperties> = {
     transition: 'background 120ms ease, color 120ms ease',
   },
   tierBtnActive: {
-    background: 'var(--bs-orange)',
+    background: 'var(--bs-accent)',
     color: 'var(--bs-on-orange)',
     fontWeight: 600,
   },
@@ -817,8 +830,8 @@ const styles: Record<string, React.CSSProperties> = {
     transition: 'background 100ms ease, color 100ms ease',
   },
   navItemActive: {
-    background: 'color-mix(in srgb, var(--bs-orange) 10%, var(--bs-bg-dark))',
-    color: 'var(--bs-orange)',
+    background: 'color-mix(in srgb, var(--bs-accent) 10%, var(--bs-bg-dark))',
+    color: 'var(--bs-accent)',
     fontWeight: 600,
   },
   tierCard: {
@@ -874,7 +887,7 @@ const styles: Record<string, React.CSSProperties> = {
   requestDetail: { display: 'flex', flexDirection: 'column', gap: 20, padding: 28, maxWidth: 900, width: '100%', margin: '0 auto', boxSizing: 'border-box' },
   requestBrowser: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' },
   requestBrowserHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '16px 24px 8px', flexShrink: 0, position: 'relative', zIndex: 1, minWidth: 0 },
-  requestEyebrow: { fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', color: 'var(--bs-orange)' },
+  requestEyebrow: { fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', color: 'var(--bs-accent)' },
   requestTitle: { margin: 0, fontSize: 24, color: 'var(--bs-fg)' },
   requestBody: { margin: '10px 0 0', whiteSpace: 'pre-wrap', lineHeight: 1.6, color: 'var(--bs-fg-muted)' },
   requestMeta: { fontSize: 12, color: 'var(--bs-fg-muted)' },
@@ -885,7 +898,7 @@ const styles: Record<string, React.CSSProperties> = {
   runBarMeta: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontVariantNumeric: 'tabular-nums' },
   worktreeToggle: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--bs-fg-muted)', cursor: 'pointer', userSelect: 'none' },
   runActions: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  primaryBtn: { padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-orange)', color: 'var(--bs-on-orange)', fontWeight: 600, cursor: 'pointer' },
+  primaryBtn: { padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--bs-accent)', color: 'var(--bs-on-accent)', fontWeight: 600, cursor: 'pointer' },
   runOutput: { minHeight: 160, maxHeight: 360, overflow: 'auto', padding: 16, borderRadius: 10, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg-muted)', whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.55 },
   reviewBox: { display: 'flex', flexDirection: 'column', gap: 10, padding: 16, borderRadius: 10, border: '1px solid var(--bs-yellow)', color: 'var(--bs-fg)' },
   feedback: { minHeight: 72, padding: 10, borderRadius: 7, border: '1px solid var(--bs-border)', background: 'var(--bs-bg)', color: 'var(--bs-fg)', fontFamily: 'var(--du-font-sans)', resize: 'vertical' },
