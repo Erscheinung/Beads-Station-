@@ -496,6 +496,8 @@ function renderNode(node: Node, ctx: RenderCtx): React.ReactNode {
           alignSelf: 'stretch',
           cursor: isRow ? 'col-resize' : 'row-resize',
           background: 'var(--bs-border)',
+          // Only the hairline is painted; the padding below is the grab area.
+          backgroundClip: 'content-box',
           position: 'relative',
           zIndex: 6,
           // Widen the hit area beyond the 1px hairline without shifting layout.

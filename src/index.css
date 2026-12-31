@@ -783,7 +783,8 @@ body {
  * cursor and grow rightwards while text is composed. Clipping them to the
  * terminal keeps the browser from scrolling the whole window sideways before the
  * line wraps. */
-.xterm { overflow: hidden; contain: paint; }
+/* Room on the left so a split's seam never touches the first letter. FitAddon subtracts this padding when it counts columns. */
+.xterm { overflow: hidden; contain: paint; box-sizing: border-box; padding: 4px 2px 0 8px; }
 .xterm .composition-view { max-width: 100%; overflow: hidden; }
 .xterm .xterm-helper-textarea { overflow: hidden; resize: none; }
 [data-terminal-pane] { overflow: hidden; }

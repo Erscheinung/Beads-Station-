@@ -212,3 +212,77 @@ for (const theme of themes) {
     await page.screenshot({ path: `${out}/${theme}-agent-settings.png` })
   })
 }
+
+// The picture at the top of the README: tickets, two busy panes, the cat on the split.
+const claudePane = [
+  '\u001b[1m> \u001b[0mBuild the responsive pricing table so the plans stack on narrow screens.', '',
+  '\u001b[32m*\u001b[0m I will read the current table first.', '',
+  '\u001b[32m*\u001b[0m \u001b[1mRead\u001b[0m(src/PricingTable.tsx)', '  \u001b[2m84 lines\u001b[0m',
+  '\u001b[32m*\u001b[0m \u001b[1mEdit\u001b[0m(src/pricing.css)', '  \u001b[2mAdded 6 lines, removed 2\u001b[0m',
+  '    \u001b[31m- .plans { grid-template-columns: repeat(3, 1fr); }\u001b[0m',
+  '    \u001b[32m+ .plans { grid-template-columns: repeat(auto-fit,\u001b[0m', '    \u001b[32m+   minmax(220px, 1fr)); }\u001b[0m', '',
+  '\u001b[32m*\u001b[0m \u001b[1mBash\u001b[0m(npm test -- pricing)', '  \u001b[32m14 passed\u001b[0m in 1.2s', '',
+  'The plans stack below 640px and the recommended', 'plan stays first.', '', '\u001b[1m> \u001b[0m']
+const shellPane = [
+  '\u001b[36m~/sample-project\u001b[0m \u001b[35mmain\u001b[0m $ git log --oneline -6',
+  '\u001b[33ma1c9f02\u001b[0m Stack the pricing plans on narrow screens', '\u001b[33m88be310\u001b[0m Keep the highlight on the recommended plan',
+  '\u001b[33m5dd0e71\u001b[0m Compress the hero image', '\u001b[33m19fa6b4\u001b[0m Add the welcome checklist', '\u001b[33m7c02d1e\u001b[0m Round receipt totals once', '\u001b[33me04b9aa\u001b[0m Remember the last country', '',
+  '\u001b[36m~/sample-project\u001b[0m \u001b[35mmain\u001b[0m $ npm run build',
+  '\u001b[32mok\u001b[0m 214 modules in \u001b[1m1.4s\u001b[0m', '  dist/index.html      0.8 kB', '  dist/assets/app.js  84.2 kB', '',
+  '\u001b[36m~/sample-project\u001b[0m \u001b[35mmain\u001b[0m $ ']
+for (const theme of themes) {
+  test(`look at the workspace in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await seedConfirmed(page)
+    await page.addInitScript(theme => {
+      localStorage.setItem('beads-station.themePaletteId', theme)
+      localStorage.setItem('beads-station.charm-preferences', JSON.stringify({ cat: true, idle: false, mascot: true }))
+      ;(window as any).__bsCharmTimeScale = 200
+      const issue = (id: string, title: string, status: string, priority: number, extra = {}) => ({ id, title, status, priority, issue_type: 'task', created_at: '2026-12-20T09:00:00Z', updated_at: new Date().toISOString(), labels: [], dependencies: [], ...extra })
+      const child = (id: string, parent: string) => ({ issue_id: id, depends_on_id: parent, type: 'parent-child' })
+      const all = [
+        issue('Shop-1', 'Launch the pricing page', 'open', 1, { issue_type: 'epic' }), issue('Shop-2', 'First-run checklist', 'open', 2, { issue_type: 'epic' }),
+        issue('Shop-1.1', 'Write the plan copy', 'closed', 2, { dependencies: [child('Shop-1.1', 'Shop-1')] }),
+        issue('Shop-1.2', 'Stack plans on phones', 'in_progress', 0, { dependencies: [child('Shop-1.2', 'Shop-1')] }),
+        issue('Shop-1.3', 'Annual billing toggle', 'open', 1, { dependencies: [child('Shop-1.3', 'Shop-1')] }),
+        issue('Shop-2.1', 'Map the first steps', 'closed', 2, { dependencies: [child('Shop-2.1', 'Shop-2')] }),
+        issue('Shop-2.2', 'Import contacts', 'open', 2, { dependencies: [child('Shop-2.2', 'Shop-2')] }),
+        issue('Shop-3', 'Receipt rounds twice', 'open', 1, { issue_type: 'bug' }),
+      ]
+      ;(window as any).__bsMockOverride = { bd_snapshot: { ready: all.filter(i => i.status === 'open' && i.issue_type !== 'epic'), all, no_db: false } }
+    }, theme)
+    await page.goto('/')
+    await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Split right', exact: true }).click()
+    await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(2)
+    const spawns = (await invokeLog(page)).filter(e => e.cmd === 'pty_spawn')
+    for (const [i, text] of [claudePane, shellPane].entries()) await emitUntil(page, [[`pty_data:${spawns[i].args!.eventKey}`, { id: i + 1, data: text.join('\r\n') }]], async () => { await page.waitForTimeout(150) })
+    await page.mouse.move(700, 700)
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: `${out}/${theme}-workspace.png` })
+    await page.keyboard.press('Meta+p')
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${out}/${theme}-workspace-leader.png` })
+    await page.keyboard.press('Escape')
+    await page.locator('.xterm-screen').first().click({ button: 'right', position: { x: 160, y: 90 } })
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: `${out}/${theme}-workspace-menu.png` })
+  })
+}
+
+for (const scene of ['city', 'lighthouse', 'crossing', 'jellyfish', 'rooftop', 'mycelium', 'terminal']) {
+  test(`look at the ${scene} scene`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await seedConfirmed(page)
+    await page.addInitScript(([theme, scene]) => {
+      localStorage.setItem('beads-station.themePaletteId', theme)
+      localStorage.setItem('beads-station.charm-preferences', JSON.stringify({ cat: false, mascot: false, idle: true, scene }))
+    }, [themes[0], scene])
+    await page.goto('/')
+    await expect(page.locator('[data-terminal-phase="running"]')).toHaveCount(1)
+    await page.evaluate(() => window.dispatchEvent(new Event('charm:scene')))
+    await expect(page.getByTestId('charm-idle')).toBeVisible()
+    await page.waitForTimeout(2500)
+    await page.screenshot({ path: `${out}/scene-${scene}.png` })
+  })
+}
