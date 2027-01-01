@@ -116,7 +116,8 @@
 .bs-designer { --du-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; --du-font-mono: 'JetBrains Mono', monospace; font-family: var(--du-font-sans); }
 
 /* Shared top bar (both skins): places on the left, launchers and icons on the right. */
-.bs-topbar { gap: 4px; overflow: hidden; }
+.bs-topbar { gap: 4px; overflow-x: auto; overflow-y: hidden; }
+.bs-topbar > button { flex-shrink: 0; white-space: nowrap; }
 .bs-topbar__mark { width: 9px; height: 9px; border-radius: 50%; background: var(--bs-accent); flex-shrink: 0; margin: 0 6px 0 2px; }
 .bs-topbar__places { display: flex; align-items: center; gap: 1px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .bs-topbar__places::-webkit-scrollbar { display: none; }
@@ -133,11 +134,19 @@
 .bs-toolbar .bs-topbar__viewpick[data-active] { background: var(--bs-bg-elev); color: var(--bs-fg); font-weight: 600; }
 .bs-topbar__places[data-crowded] { flex-shrink: 0; }
 /* A narrow window beside an open sidebar: words give way to icons. */
-.bs-topbar[data-tight] :is(.bs-topbar__word, .bs-topbar__mark, .bs-topbar__icon--extra, .bs-topbar__places .bs-topbar__sep) { display: none; }
-.bs-topbar[data-tight] { gap: 2px; }
-.bs-topbar[data-tight] .bs-topbar__viewpick, .bs-topbar[data-tight] .bs-topbar__context select { max-width: 74px; }
+.bs-topbar[data-tight] :is(.bs-topbar__word, .bs-topbar__mark, .bs-topbar__places .bs-topbar__sep) { display: none; }
+.bs-topbar[data-tight] { gap: 2px; padding-inline: 4px; }
+.bs-topbar[data-tight] .bs-topbar__icon { padding-inline: 4px; }
 .bs-topbar[data-tight] .bs-topbar__context { margin-left: 2px; padding-left: 4px; }
 .bs-toolbar[data-tight] .bs-topbar__launcher { padding: 3px 5px; }
+.bs-topbar__picker { display: inline-grid; flex: none; align-items: center; justify-items: center; }
+.bs-topbar .bs-topbar__picker > .codicon { display: none; }
+/* Keep the native select as the entire hit target, including its keyboard behavior. */
+.bs-topbar[data-compact-pickers] .bs-topbar__picker { position: relative; width: 32px; height: 28px; border-radius: 5px; overflow: hidden; }
+.bs-topbar[data-compact-pickers] .bs-topbar__picker > .codicon { display: inline-block; }
+.bs-topbar[data-compact-pickers] .bs-topbar__picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.bs-topbar[data-compact-pickers] .bs-topbar__picker:is(:hover, :focus-within, :has([data-active])) { background: var(--bs-bg-elev); color: var(--bs-fg); box-shadow: inset 0 0 0 1px var(--bs-border); }
+.bs-topbar[data-compact-pickers] .bs-topbar__picker:focus-within { outline: 2px solid var(--bs-accent); outline-offset: -2px; }
 .bs-topbar__spacer { flex: 1; min-width: 4px; }
 .bs-topbar__launchers { display: flex; align-items: center; gap: 2px; flex-shrink: 0; position: relative; }
 .bs-launcher-problem { position: absolute; top: 100%; right: 0; z-index: 30; width: 320px; margin-top: 6px; padding: 10px 12px; background: var(--bs-bg-elev); border: 1px solid var(--bs-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 12px; color: var(--bs-fg); }
@@ -232,7 +241,6 @@
 .bs-quickset__row :is(select, input):focus-visible { outline: 2px solid var(--bs-accent); outline-offset: -1px; }
 .bs-quickset__failed { color: var(--bs-red); font-size: 13px; }
 .bs-agentconfig__muted { color: var(--bs-fg-muted); font-size: 12px; }
-@media (max-width: 900px) { .bs-topbar__place--group, .bs-topbar__place .codicon { display: none; } }
 
 /* Keyboard cheat sheet. */
 .bs-shortcuts__overlay { position: fixed; inset: 0; z-index: 9998; background: color-mix(in srgb, var(--bs-bg-dark) 60%, transparent); display: grid; place-items: center; }

@@ -100,7 +100,7 @@ test('directional tiling chords focus adjacent panes and resize their split', as
   await expect(page.locator('[data-bs-split-seam]')).toHaveCount(1)
 
   const activePaneId = () => page.locator('[data-terminal-pane]').evaluateAll(nodes => {
-    const active = nodes.find(node => (node.parentElement as HTMLElement | null)?.style.boxShadow)
+    const active = nodes.find(node => node.parentElement?.closest('[data-pane-id]')?.querySelector('.bs-pane-ring'))
     return active?.getAttribute('data-terminal-pane') ?? null
   })
   const paneIds = await page.locator('[data-terminal-pane]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-terminal-pane')))

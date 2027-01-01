@@ -109,6 +109,7 @@ function useCrowded(places: { current: HTMLElement | null }): boolean {
     if (!strip || !bar) return
     const measure = () => {
       bar.toggleAttribute('data-tight', bar.clientWidth < 620)
+      bar.toggleAttribute('data-compact-pickers', bar.clientWidth < 480)
       const spare = bar.querySelector('.bs-topbar__spacer')?.clientWidth ?? 0
       if (!strip.hasAttribute('data-crowded')) {
         if (strip.scrollWidth <= strip.clientWidth + 1) return
@@ -164,10 +165,18 @@ export function TopBar({ skin, context, status, launchers }: {
         <span className="codicon codicon-terminal" aria-hidden /><span className="bs-topbar__word">Terminal</span>
       </button>
       <span className="bs-topbar__sep" aria-hidden />
-      {crowded && <select className="bs-topbar__viewpick" aria-label="Designer view" data-active={skin === 'designer' || undefined} value={skin === 'designer' ? view : ''} onChange={event => openDesignerView(event.target.value as DesignerView)}>
-        {skin !== 'designer' && <option value="" disabled>Designer</option>}
-        {designerViews.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select>}
+      {crowded && <span className="bs-topbar__picker">
+        <span className="codicon codicon-project" aria-hidden />
+        <select
+          className="bs-topbar__viewpick" aria-label="Designer view"
+          title={skin === 'designer' ? `Designer view: ${designerViews.find(item => item.id === view)?.label ?? view}` : 'Designer view'}
+          data-active={skin === 'designer' || undefined} value={skin === 'designer' ? view : ''}
+          onChange={event => openDesignerView(event.target.value as DesignerView)}
+        >
+          {skin !== 'designer' && <option value="" disabled>Designer</option>}
+          {designerViews.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </span>}
       {!crowded && <button className="bs-topbar__place bs-topbar__place--group" aria-pressed={skin === 'designer'} onClick={() => openDesignerView(getDesignerView())} title={`Designer: back to the view you last used${hint('toggleSkin')}`}>Designer</button>}
       {!crowded && designerViews.map((item, index) => {
         const prev = index > 0 ? designerViews[index - 1] : null

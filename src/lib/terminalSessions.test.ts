@@ -5,7 +5,7 @@ const mock = vi.hoisted(() => ({
   scrollToBottom: vi.fn(), scrollToLine: vi.fn(), markerDispose: vi.fn(), paste: vi.fn(),
   onScroll: null as null | (() => void), onWriteParsed: null as null | (() => void), onData: null as null | ((data: string) => void),
   onBell: null as null | (() => void), keyHandler: null as null | ((event: KeyboardEvent) => boolean),
-  osc: new Map<number, (data: string) => boolean>(), scrollToTop: vi.fn(), notifyPane: vi.fn(), setPaneAgentCli: vi.fn(), setPaneAgentSession: vi.fn(), showInBrowserPane: vi.fn(() => true), openUrlInBrowserTab: vi.fn(() => true), spawnFileNavTab: vi.fn(),
+  osc: new Map<number, (data: string) => boolean>(), scrollToTop: vi.fn(), notifyPane: vi.fn(), setPaneAgentCli: vi.fn(), forgetKey: vi.fn(), setPaneAgentSession: vi.fn(), showInBrowserPane: vi.fn(() => true), openUrlInBrowserTab: vi.fn(() => true), spawnFileNavTab: vi.fn(),
   themeListeners: new Set<() => void>(), selection: '', hostKey: null as string | null, pendingWrite: null as null | (() => void),
   scrollLines: vi.fn(), csi: new Map<string, (params: (number | number[])[]) => boolean>(),
   markers: [] as Array<{ line: number; isDisposed: boolean; dispose: () => void; fireDispose: () => void }>,
@@ -14,7 +14,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: mock.invoke }))
 vi.mock('./listenerRegistry', () => ({ safeListen: mock.listen }))
 vi.mock('../state/theme', () => ({ getActivePalette: () => null, resolvePanePalette: (id: string | null) => id === 'pane-own' ? { name: 'pane-own', background: '#fafafa', foreground: '#111111' } : null, subscribeTheme: (listener: () => void) => { mock.themeListeners.add(listener); return () => mock.themeListeners.delete(listener) } }))
 vi.mock('../state/paneNotifications', () => ({ notifyPane: mock.notifyPane }))
-vi.mock('../state/termPanes', () => ({ setPaneAgentCli: mock.setPaneAgentCli, setPaneAgentSession: mock.setPaneAgentSession, isLocalUrl: (url: string) => url.includes('localhost'), showInBrowserPane: mock.showInBrowserPane, openUrlInBrowserTab: mock.openUrlInBrowserTab, spawnFileNavTab: mock.spawnFileNavTab, paneHostKey: () => mock.hostKey, activeTerminalPaneId: () => 'pane' }))
+vi.mock('../state/termPanes', () => ({ forgetPaneHostKey: (...args: unknown[]) => mock.forgetKey(...args), screenBefore: () => null, BEFORE_MARK: '', setPaneAgentCli: mock.setPaneAgentCli, setPaneAgentSession: mock.setPaneAgentSession, isLocalUrl: (url: string) => url.includes('localhost'), showInBrowserPane: mock.showInBrowserPane, openUrlInBrowserTab: mock.openUrlInBrowserTab, spawnFileNavTab: mock.spawnFileNavTab, paneHostKey: () => mock.hostKey, activeTerminalPaneId: () => 'pane' }))
 vi.mock('xterm', () => ({ Terminal: class {
   options = {}; cols = 80; rows = 24
   buffer = {
@@ -56,7 +56,7 @@ vi.mock('xterm', () => ({ Terminal: class {
     return marker
   }
 } }))
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit = mock.fit } }))
+vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit = mock.fit; proposeDimensions = () => ({ cols: 80, rows: 24 }) } }))
 vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }))
 import { setTerminalAppearance, resetTerminalAppearance } from '../state/terminalAppearance'
 import { getPaneUsage } from '../state/paneUsage'
@@ -701,6 +701,29 @@ describe('kept terminals', () => {
     await getTerminalSession('pane', '/repo', vi.fn()).ready
     expect(mock.invoke).toHaveBeenLastCalledWith('pty_spawn', expect.objectContaining({ persistKey: mock.hostKey }))
   })
+  it('types nothing into a running program when its history arrives before the spawn answer', async () => {
+    // The order the native side uses: attach replays first, then pty_spawn returns, then the pane hands over its command.
+    mock.write.mockImplementation((_data: string, done?: () => void) => done?.())
+    mock.invoke.mockImplementation(async (command: string) => {
+      if (command !== 'pty_spawn') return null
+      mock.listen.mock.calls[0][1]({ payload: { id: 7, data: 'Claude is running', replay: true } })
+      return 7
+    })
+    vi.useFakeTimers()
+    const session = getTerminalSession('pane', '/repo', paneId => runInTerminalSession(paneId, 'claude --resume abc'))
+    await session.ready
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mock.invoke).not.toHaveBeenCalledWith('pty_write', expect.anything())
+    // A later request is about the pane as the user sees it, and goes through.
+    runInTerminalSession('pane', 'continue')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mock.invoke).toHaveBeenCalledWith('pty_write', { id: 7, data: 'continue\r' })
+  })
+  it('gives up its shell when another window takes it', async () => {
+    await getTerminalSession('pane', '/repo', vi.fn()).ready
+    mock.listen.mock.calls[1][1]({ payload: { id: 7, taken: true } })
+    expect(mock.forgetKey).toHaveBeenCalledWith('pane')
+  })
   it('replayed history raises no notification and cancels a queued command', async () => {
     const session = getTerminalSession('pane', '/repo', vi.fn())
     await session.ready
@@ -716,6 +739,10 @@ describe('kept terminals', () => {
     mock.pendingWrite!()
     await vi.advanceTimersByTimeAsync(2000)
     expect(mock.invoke).not.toHaveBeenCalledWith('pty_write', expect.anything())
+    // The history came after the spawn answer here, so a later command is still sent.
+    runInTerminalSession('pane', 'continue')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mock.invoke).toHaveBeenCalledWith('pty_write', { id: 7, data: 'continue\r' })
     // Live output afterwards notifies as usual.
     mock.onBell!()
     expect(mock.notifyPane).toHaveBeenCalledWith('pane', 'bell')

@@ -17,7 +17,7 @@ import { getNotificationPreferences } from '../state/notificationPreferences'
 import { noteCommandEnd, noteTerminalOutput } from '../state/charmSignals'
 import { CommandTracker, formatDuration, isFailure, parseOsc133 } from './osc133'
 import { openExternal } from './openExternal'
-import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
+import { activeTerminalPaneId, isLocalUrl, openUrlInBrowserTab, paneHostKey, forgetPaneHostKey, screenBefore, BEFORE_MARK, setPaneAgentCli, setPaneAgentSession, showInBrowserPane, type AgentCli } from '../state/termPanes'
 import { findFilePaths, findLineTokens, isOpenableWebUrl, mediaKind, type LineToken } from './terminalLinks'
 import { openInEditor } from './openInEditor'
 import { peekTerminalPath } from '../state/mediaPeek'
@@ -102,6 +102,9 @@ export function terminalFontStack(family: string): string {
   return `${family}, ${NERD_FONT_FALLBACK}, monospace`
 }
 
+/** Longest a new shell waits for its pane to be measured. */
+const FIRST_SIZE_MS = 400
+
 // A drag or window resize reports many intermediate sizes. Each native resize
 // is a SIGWINCH, and Claude Code and Codex reprint their transcript on every
 // one, which leaves repeated text in scrollback. Send only the settled size.
@@ -118,6 +121,8 @@ const ACK_IDLE_MS = 50
 const SCREEN_CHECKPOINT_MS = 5000
 // How often a visible pane checks which agent CLI (and session) it is running.
 const FOREGROUND_POLL_MS = 3000
+/** Each look reads the process list, so an unfocused window looks every 12 s, not every 3. */
+const UNFOCUSED_EVERY = 4
 
 // A downward gesture that lands this close to the live bottom means "back to
 // live output". Rounding of fractional row heights can leave the last wheel
@@ -319,6 +324,8 @@ export class TerminalSession {
   private quietTimer: ReturnType<typeof setTimeout> | null = null
   private readonly quiet = new QuietWorkTracker()
   private startupCommand: string | null = null
+  /** This pane joined a kept shell that was already running, and has not told its owner yet. */
+  private joinedRunning = false
   private startupSubmit = true
   private sawOutput = false
   // The agent CLI in the foreground; Gemini is tracked for usage only (no resume).
@@ -890,6 +897,7 @@ export class TerminalSession {
       .catch(() => { /* exited, or a backend without foreground inspection */ })
       .finally(() => { this.foregroundInFlight = false })
   }
+  private unfocusedTicks = 0
   /** Poll the foreground every few seconds while this pane is on screen. */
   private startForegroundPolling() {
     if (this.foregroundTimer !== null) return
@@ -898,11 +906,16 @@ export class TerminalSession {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       // Parked or detached views are not on screen; checkpoints still observe them now and then.
       if (!this.attachedHost || !this.attachedHost.isConnected || this.element.parentElement !== this.attachedHost) return
+      // Behind another app this only has to notice changes now and then.
+      if (!document.hasFocus() && ++this.unfocusedTicks % UNFOCUSED_EVERY !== 0) return
       this.observeForeground()
     }, FOREGROUND_POLL_MS)
   }
   /** Run one command in the new shell after it has printed its first output. */
   runWhenReady(command: string, submit = true) {
+    // The history arrives before the spawn call returns, so a command queued for
+    // a new shell would land in whatever is running there.
+    if (this.joinedRunning) return
     this.startupCommand = command
     this.startupSubmit = submit
     if (this.sawOutput) this.flushStartupCommand()
@@ -938,6 +951,8 @@ export class TerminalSession {
             // Its bells and notifications already happened; and nothing may be
             // typed into a program that is already running there.
             this.startupCommand = null
+            // Only until the spawn call answers: afterwards a command is meant for what is running.
+            if (this.id === null) this.joinedRunning = true
             this.replaying = true
             this.terminal.write(data, () => { this.replaying = false })
             this.sawOutput = true
@@ -956,18 +971,23 @@ export class TerminalSession {
       })
       if (this.closed) { output(); return }
       this.releases.push(output)
-      const exit = await listen<{ id: number }>(`pty_exit:${eventKey}`, () => {
+      const exit = await listen<{ id: number; taken?: boolean }>(`pty_exit:${eventKey}`, event => {
         if (this.closed) return
+        // The other window owns that shell now: closing this pane must not end it.
+        if (event?.payload?.taken) forgetPaneHostKey(this.paneId)
         const pending = this.outputNormalizer.finish()
         if (pending) this.terminal.write(pending)
         this.phase = 'exited'
         if (this.foregroundTimer !== null) { clearInterval(this.foregroundTimer); this.foregroundTimer = null }
         clearPaneUsage(this.paneId)
-        this.terminal.write('\r\n[process exited]\r\n')
+        if (!event?.payload?.taken) this.terminal.write('\r\n[process exited]\r\n')
         this.notify()
       })
       if (this.closed) { exit(); return }
       this.releases.push(exit)
+      await this.firstSize()
+      await this.showScreenBefore()
+      if (this.closed) return
       this.settler.markSent({ cols: this.terminal.cols, rows: this.terminal.rows })
       const id = await invoke<number>('pty_spawn', { cwd, eventKey, cols: this.terminal.cols, rows: this.terminal.rows, persistKey: paneHostKey(this.paneId), cmdColor: resolveCmdColor(), phonePresence: getNotificationPreferences().phoneClaude })
       if (this.closed) { await invoke('pty_kill', { id }); return }
@@ -975,6 +995,7 @@ export class TerminalSession {
       // A fast-exiting shell can emit exit before spawn's response arrives.
       if (this.phase === 'starting') this.phase = 'running'
       onSpawn(this.paneId, id)
+      this.joinedRunning = false
       this.startForegroundPolling()
       this.resize()
       // Layout may have changed while spawn was pending; apply it now rather
@@ -987,6 +1008,43 @@ export class TerminalSession {
     }
   }
 
+  /**
+   * Wait until the terminal knows its real size, so the shell is born with it.
+   * A shell told 80 columns prints its greeting and prompt for 80, and a
+   * narrower pane then shows them broken. xterm can measure a letter only once
+   * it has been drawn, a frame or two after it is attached. A pane that is not
+   * on screen has nothing to measure and starts right away.
+   */
+  private async firstSize(): Promise<void> {
+    const giveUp = performance.now() + FIRST_SIZE_MS
+    while (!this.closed && performance.now() < giveUp) {
+      const box = this.attachedHost?.getBoundingClientRect()
+      if (!box || box.width <= 1 || box.height <= 1) return
+      const size = this.fit.proposeDimensions()
+      if (size && Number.isFinite(size.cols) && Number.isFinite(size.rows)) { this.resize(); return }
+      // The timer covers a window that is not drawing frames.
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, 50)
+        requestAnimationFrame(() => { clearTimeout(timer); resolve() })
+      })
+    }
+  }
+  /**
+   * After a restart, print what this shell last showed above its new prompt.
+   * Text only, written to the view: nothing reaches the shell. A kept terminal
+   * that is still running replays its own history instead.
+   */
+  private async showScreenBefore(): Promise<void> {
+    const before = screenBefore(this.paneId)
+    if (!before) return
+    const key = paneHostKey(this.paneId)
+    if (key) {
+      const alive = await invoke<string[] | null>('pty_persisted', { keys: [key] }).catch(() => null)
+      if (this.closed || alive?.includes(key)) return
+    }
+    const when = before.at && before.at > 1_000_000 ? new Date(before.at).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : null
+    this.terminal.write(`${before.lines.join('\x1b[0m\r\n')}\x1b[0m\r\n\x1b[2m-- ${when ? `saved ${when}, ` : ''}${BEFORE_MARK} --\x1b[0m\r\n`)
+  }
   attach(host: HTMLElement) {
     const attachment = ++this.attachment
     this.attachedHost = host

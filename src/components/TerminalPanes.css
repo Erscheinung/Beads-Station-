@@ -1,20 +1,19 @@
 /* Sleek, low-profile ghost-icon pane control bar (Code-39c). */
 .bs-pane-actions {
+  container: pane-actions / inline-size;
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
   min-height: 28px;
   flex-shrink: 0;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
   background: var(--bs-bg-elev);
   border-bottom: 1px solid var(--bs-border);
 }
-.bs-pane-actions::-webkit-scrollbar { display: none; }
 .bs-pane-actions__group {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
 }
@@ -78,6 +77,29 @@
   outline-offset: 1px;
 }
 
+/* Budget for the longer "Restore panes" state and for tabs alongside splits.
+ * Keep the split directions labelled longest. Buttons retain their aria-labels. */
+@container pane-actions (max-width: 980px) {
+  .bs-pane-actions__layout:has(> :nth-child(3)) .bs-pane-btn > :not(.codicon) { display: none; }
+}
+@container pane-actions (max-width: 760px) {
+  .bs-pane-actions__tools .bs-pane-btn > :not(.codicon),
+  .bs-pane-btn--danger > :not(.codicon) { display: none; }
+}
+@container pane-actions (max-width: 630px) {
+  .bs-pane-actions__layout .bs-pane-btn > :not(.codicon) { display: none; }
+}
+@container pane-actions (max-width: 460px) {
+  .bs-pane-btn > :not(.codicon) { display: none; }
+}
+@container pane-actions (max-width: 320px) {
+  .bs-pane-actions__sep { display: none; }
+  .bs-pane-btn { padding-inline: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bs-pane-btn { transition: none; }
+}
+
 /* Split seam hover & smooth active-drag highlight. */
 .bs-split-seam {
   transition: background 120ms ease, box-shadow 120ms ease;
@@ -90,6 +112,9 @@
 .bs-split-dragging {
   user-select: none;
 }
+
+/* The pane with the keyboard, drawn over its content. */
+.bs-pane-ring { position: absolute; inset: 0; z-index: 4; pointer-events: none; border: 1px solid var(--bs-blue); }
 
 /* Highlight the exact target pane while close confirmation is open. */
 .bs-pane-closing-overlay {

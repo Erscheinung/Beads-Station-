@@ -41,7 +41,7 @@ fn is_zero(value: &usize) -> bool {
 const FLOW_HIGH_WATER: usize = 2 * 1024 * 1024;
 const FLOW_LOW_WATER: usize = 512 * 1024;
 /// A pane whose view stopped acknowledging slows down; it never hangs.
-const FLOW_MAX_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+pub(crate) const FLOW_MAX_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Back-pressure from xterm to the program writing to it.
 ///
@@ -50,24 +50,30 @@ const FLOW_MAX_WAIT: std::time::Duration = std::time::Duration::from_millis(250)
 /// memory is unbounded. Pausing the reader fills the kernel's PTY buffer, which
 /// blocks the writer, exactly as a slow real terminal does. No byte is dropped.
 #[derive(Default)]
-struct OutputFlow {
+pub(crate) struct OutputFlow {
     in_flight: Mutex<usize>,
     drained: std::sync::Condvar,
 }
 
 impl OutputFlow {
-    fn sent(&self, bytes: usize) {
+    pub(crate) fn sent(&self, bytes: usize) {
         *self.in_flight.lock().unwrap_or_else(|e| e.into_inner()) += bytes;
     }
-    fn acknowledged(&self, bytes: usize) {
+    pub(crate) fn acknowledged(&self, bytes: usize) {
         let mut in_flight = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
         *in_flight = in_flight.saturating_sub(bytes);
         if *in_flight <= FLOW_LOW_WATER {
             self.drained.notify_all();
         }
     }
+    /// Nobody is reading any more, or a new view starts from a replay.
+    #[cfg(unix)]
+    pub(crate) fn reset(&self) {
+        *self.in_flight.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+        self.drained.notify_all();
+    }
     /// Called by the reader between reads.
-    fn wait_for_room(&self, max_wait: std::time::Duration) {
+    pub(crate) fn wait_for_room(&self, max_wait: std::time::Duration) {
         let in_flight = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
         if *in_flight < FLOW_HIGH_WATER {
             return;
@@ -97,6 +103,9 @@ fn hosted(id: u32) -> Option<Arc<HostedPty>> {
 #[derive(Clone, Serialize)]
 struct PtyExitPayload {
     id: u32,
+    /// Another window has this shell now. It has not ended.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    taken: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -435,11 +444,14 @@ fn spawn_hosted(
     let client = crate::pty_host::client(&app_data_dir(&window)?)?;
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     let (data_channel, exit_channel) = (format!("pty_data:{event_key}"), format!("pty_exit:{event_key}"));
+    let flow = client.has_flow();
     client.listen(&key, Box::new(move |event| {
         use crate::pty_host::HostEvent;
+        let taken = matches!(event, HostEvent::Taken);
         let ended = match event {
             HostEvent::Data { data, replay } => {
-                let _ = window.emit(&data_channel, PtyDataPayload { id, data, replay, ack: 0 });
+                let ack = if flow && !replay { data.len() } else { 0 };
+                let _ = window.emit(&data_channel, PtyDataPayload { id, data, replay, ack });
                 false
             }
             HostEvent::Taken => {
@@ -451,7 +463,7 @@ fn spawn_hosted(
         };
         if ended {
             HOSTED.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-            let _ = window.emit(&exit_channel, PtyExitPayload { id });
+            let _ = window.emit(&exit_channel, PtyExitPayload { id, taken });
         }
     }));
     let alive = client
@@ -461,10 +473,10 @@ fn spawn_hosted(
     let started = if alive {
         // The replay arrives through the listener before this returns.
         client
-            .request(json!({ "op": "attach", "key": key }))
+            .request(json!({ "op": "attach", "key": key, "flow": flow }))
             .and_then(|_| client.request(json!({ "op": "resize", "key": key, "cols": cols.max(1), "rows": rows.max(1), "redraw": true })))
     } else {
-        client.request(json!({ "op": "spawn", "key": key, "cwd": cwd, "cols": cols.max(1), "rows": rows.max(1), "cmdColor": cmd_color, "presenceFile": presence_file }))
+        client.request(json!({ "op": "spawn", "key": key, "cwd": cwd, "cols": cols.max(1), "rows": rows.max(1), "cmdColor": cmd_color, "presenceFile": presence_file, "flow": flow }))
     };
     if let Err(error) = started {
         client.forget(&key);
@@ -585,7 +597,7 @@ pub async fn pty_spawn(
             if !data.is_empty() {
                 let _ = window.emit(&channel, PtyDataPayload { id, data, replay: false, ack: 0 });
             }
-            let _ = window.emit(&format!("pty_exit:{event_key}"), PtyExitPayload { id });
+            let _ = window.emit(&format!("pty_exit:{event_key}"), PtyExitPayload { id, taken: false });
             let handle = PTYS.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
             if let Some(handle) = handle {
                 if let Ok(mut child) = handle.child.lock() {
@@ -624,7 +636,12 @@ pub async fn pty_write(id: u32, data: String) -> Result<(), String> {
 
 /// xterm has parsed this much of a pane's output.
 #[tauri::command]
-pub fn pty_ack(id: u32, bytes: usize) {
+pub async fn pty_ack(id: u32, bytes: usize) {
+    #[cfg(unix)]
+    if let Some(hosted) = hosted(id) {
+        hosted.client.acknowledge(&hosted.key, bytes);
+        return;
+    }
     if let Ok(handle) = handle(id) {
         handle.flow.acknowledged(bytes);
     }

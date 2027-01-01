@@ -97,3 +97,20 @@ test('a ticket that cannot be claimed starts nothing and says why', async ({ pag
   await expect(page.getByRole('status')).toContainText(['Not started'])
   expect(await count(page, 'pty_spawn')).toBe(1)
 })
+
+test('a task keeps its workspace when you switch while its ticket is still being saved', async ({ page }) => {
+  await open(page, { ready: [], all: [ticket('alpha-1', 'Another ticket')], no_db: false })
+  // Saving takes a while here, as it does with a real ticket list.
+  await page.evaluate(() => {
+    const internals = (window as any).__TAURI_INTERNALS__
+    const invoke = internals.invoke.bind(internals)
+    internals.invoke = async (cmd: string, ...rest: unknown[]) => { if (cmd === 'bd_create') await new Promise(done => setTimeout(done, 1200)); return invoke(cmd, ...rest) }
+  })
+  await page.getByLabel('What should get done?', { exact: true }).fill('Round the total once')
+  await page.getByRole('button', { name: 'Give to Claude', exact: true }).first().click()
+  await page.locator('[data-workspace-tab]').nth(1).click()
+  await expect(page.getByText('It starts when you go back to it')).toBeVisible()
+  expect((await invokeLog(page)).filter(entry => entry.cmd === 'pty_write')).toEqual([])
+  await page.locator('[data-workspace-tab]').first().click()
+  await expect(page.getByRole('region', { name: 'Agents' })).toContainText('Round the total once')
+})

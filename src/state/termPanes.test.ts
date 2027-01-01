@@ -41,7 +41,7 @@ import {
   paneForAgentBridge,
   setPaneAgentCli,
   activateRestoredPane,
-  takePaneStartupCommand, setPaneAgentSession, paneResumeCommand, normalizeBrowserUrl, spawnBrowser, setBrowserUrl, paneHostKey,
+  takePaneStartupCommand, roomFor, setPaneAgentSession, paneResumeCommand, normalizeBrowserUrl, spawnBrowser, setBrowserUrl, paneHostKey,
   subscribeTermPanes, updatePaneScreen, flushTermPanePersistence,
 } from './termPanes'
 import { setSessionPreferences } from './sessionPreferences'
@@ -772,5 +772,57 @@ describe('updatePaneScreen lazy persistence', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('room for a new pane', () => {
+  it('goes beside a wide pane, below a narrow one, and to a tab when neither can be read', () => {
+    expect(roomFor({ width: 1400, height: 800 })).toBe('v')
+    expect(roomFor({ width: 700, height: 800 })).toBe('h')
+    expect(roomFor({ width: 700, height: 300 })).toBe('tab')
+    expect(roomFor(null)).toBe('v')
+  })
+})
+
+describe('saved layouts', () => {
+  const KEY = 'beads-station.termPanes'
+  const surface = (cwd: string) => ({ tabs: [{ id: 'tab1', activePaneId: 'pane1', root: { kind: 'leaf', paneId: 'pane1', ptyId: null, cwd } }], activeTabId: 'tab1', insert: false })
+  const load = async (projects: object) => {
+    localStorage.setItem(KEY, JSON.stringify({ v: 2, projects }))
+    vi.resetModules()
+    const panes = await import('./termPanes')
+    return { panes, first: (id: string) => { panes.setActiveProject(id, `/repo/${id}`); return panes.workspaceLeaves()[0].leaf } }
+  }
+
+  it('gives a new workspace panes of its own, not the id of a saved one', async () => {
+    const { first } = await load({ old: surface('/repo/old') })
+    const fresh = first('fresh')
+    expect(fresh.cwd).toBe('/repo/fresh')
+    expect(first('old').paneId).not.toBe(fresh.paneId)
+  })
+
+  it('separates two saved workspaces that share a pane id', async () => {
+    const { panes, first } = await load({ one: surface('/repo/one'), two: surface('/repo/two') })
+    const one = first('one'), two = first('two')
+    expect(one.paneId).not.toBe(two.paneId)
+    expect([one.cwd, two.cwd]).toEqual(['/repo/one', '/repo/two'])
+    expect(panes.activeTerminalPaneId()).toBe(two.paneId)
+  })
+
+  it('keeps the panes when storage is too full for their old screens', async () => {
+    const { panes, first } = await load({})
+    const pane = first('full')
+    const real = Storage.prototype.setItem
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (value.length > 20_000) throw new DOMException('full', 'QuotaExceededError')
+      real.call(this, key, value)
+    })
+    panes.updatePaneScreen(pane.paneId, { lines: ['x'.repeat(30_000)], cols: 80, rows: 24, buffer: 'normal', cursorX: 0, cursorY: 0, capturedAt: 1 })
+    panes.splitActive('v')
+    panes.flushTermPanePersistence()
+    spy.mockRestore()
+    const saved = localStorage.getItem(KEY) ?? ''
+    expect(saved).toContain(panes.activeTerminalPaneId())
+    expect(saved).not.toContain('xxx')
   })
 })

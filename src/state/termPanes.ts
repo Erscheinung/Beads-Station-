@@ -370,18 +370,43 @@ export function serializeProjects(): string {
   return `{"v":${PERSIST_VERSION},"projects":{${parts.join(',')}}}`
 }
 
+/**
+ * A terminal belongs to a pane id, so two workspaces with the same id would
+ * show one shell. Layouts saved before 0.3.2 can hold such a pair: the later
+ * one gets new ids.
+ */
+function ownIds(s: TermPanesState, taken: Set<string>): TermPanesState {
+  let tabsChanged = false
+  const tabs = s.tabs.map(tab => {
+    let next = tab
+    for (const leaf of leavesOf(tab.root)) {
+      if (taken.has(leaf.paneId)) {
+        const paneId = uid('pane')
+        next = { ...next, root: mapLeaf(next.root, leaf.paneId, found => ({ ...found, paneId })), activePaneId: next.activePaneId === leaf.paneId ? paneId : next.activePaneId }
+        taken.add(paneId)
+      } else taken.add(leaf.paneId)
+    }
+    if (next !== tab) tabsChanged = true
+    return next
+  })
+  return tabsChanged ? { ...s, tabs } : s
+}
+
 export function restoreProjects(json: string | null): void {
   if (!json) return
   try {
     const parsed = JSON.parse(json) as { v?: number; projects?: Record<string, TermPanesState> }
     if ((parsed.v !== 1 && parsed.v !== PERSIST_VERSION) || !parsed.projects) return
-    const allIds: string[] = []
-    for (const [pid, s] of Object.entries(parsed.projects)) {
-      if (!s?.tabs?.length) continue
-      PROJECTS.set(pid, sanitizeState(s))
-      for (const t of s.tabs) allIds.push(t.id, ...idsOf(t.root))
+    const saved = Object.entries(parsed.projects).filter(([, s]) => s?.tabs?.length)
+    // Before anything new is made, so no new pane gets a saved pane's id.
+    bumpSeqPast(saved.flatMap(([, s]) => s.tabs.flatMap(t => [t.id, ...idsOf(t.root)])))
+    const taken = new Set<string>()
+    for (const [pid, s] of saved) PROJECTS.set(pid, ownIds(sanitizeState(s), taken))
+    // The empty surface made at load counted from one, like the saved ones did.
+    if (activeProjectId === BOOT_PROJECT && isPristine(state)) {
+      state = makeInitialState('')
+      PROJECTS.set(BOOT_PROJECT, state)
     }
-    bumpSeqPast(allIds)
   } catch {
     /* corrupt payload — ignore, start fresh */
   }
@@ -398,10 +423,15 @@ function writePersistedProjects(): void {
   }
   _persistDueAt = 0
   _persistDirty = false
+  const layout = serializeProjects()
   try {
-    localStorage.setItem(PERSIST_KEY, serializeProjects())
+    localStorage.setItem(PERSIST_KEY, layout)
   } catch {
-    /* quota / non-browser — ignore */
+    // Storage is full. Pictures of old screens are the bulk of it and the least
+    // of it: keep the panes, their sessions and the keys of kept terminals.
+    try {
+      localStorage.setItem(PERSIST_KEY, JSON.stringify(JSON.parse(layout), (key, value) => key === 'savedScreen' ? undefined : value))
+    } catch { /* still too much, or not a browser */ }
   }
 }
 
@@ -834,6 +864,25 @@ export function registerPty(paneId: string, ptyId: number): void {
 }
 
 /** Store a bounded display snapshot without notifying React subscribers. */
+/**
+ * What a plain shell showed before the app stopped, to print above its new
+ * prompt. Null for a pane that hosted an agent (that one shows its
+ * conversation instead) and for a full-screen program, whose drawing means
+ * nothing without the program.
+ */
+export function screenBefore(paneId: string): { lines: string[]; at: number | null } | null {
+  const leaf = state.tabs.map(tab => findLeaf(tab.root, paneId)).find(Boolean)
+  const saved = leaf?.savedScreen
+  if (!leaf || !saved || leaf.agent || leaf.agentCli || saved.buffer !== 'normal') return null
+  const lines = (saved.ansiLines ?? saved.lines).slice()
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+  // Restarted twice: keep what came after the last mark, not a stack of marks.
+  const mark = lines.findIndex(line => line.includes(BEFORE_MARK))
+  const kept = mark >= 0 && mark < lines.length - 2 ? lines.slice(mark + 1) : lines
+  return kept.some(line => line.trim() && !line.includes(BEFORE_MARK)) ? { lines: kept, at: saved.capturedAt ?? null } : null
+}
+export const BEFORE_MARK = 'new shell below'
+
 export function updatePaneScreen(paneId: string, savedScreen: SavedTerminalScreen): void {
   const update = (source: TermPanesState): TermPanesState => {
     const tab = source.tabs.find(candidate => findLeaf(candidate.root, paneId))
@@ -913,6 +962,24 @@ export function paneThemeId(paneId: string): string | null {
 }
 
 /** Closed panes give up their kept shells, including ones never shown this launch. */
+/** The pane's shell was opened in another window. It is no longer this pane's to end. */
+export function forgetPaneHostKey(paneId: string): void {
+  const tab = state.tabs.find(candidate => findLeaf(candidate.root, paneId))
+  if (tab) {
+    state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, leaf => ({ ...leaf, hostKey: undefined })) })
+    emit()
+    return
+  }
+  // It may be in a workspace that is not shown right now.
+  for (const [id, surface] of PROJECTS) {
+    const holder = id === activeProjectId ? null : surface.tabs.find(candidate => findLeaf(candidate.root, paneId))
+    if (!holder) continue
+    PROJECTS.set(id, replaceTab(surface, holder.id, { ...holder, root: mapLeaf(holder.root, paneId, leaf => ({ ...leaf, hostKey: undefined })) }))
+    schedulePersist()
+    return
+  }
+}
+
 function releaseHostKeys(leaves: Leaf[]): void {
   const keys = leaves.flatMap(leaf => leaf.hostKey ? [leaf.hostKey] : [])
   if (keys.length > 0) window.dispatchEvent(new CustomEvent('terminal:release-keys', { detail: { keys } }))
@@ -1113,10 +1180,38 @@ function splitBeside(besidePaneId: string | null, dir: SplitDir, cwd?: string): 
   return leaf.paneId
 }
 
-/** Open a shell beside the active pane and run an agent CLI in it. Explicit intent only. */
+// Below this an agent's screen wraps so much that it cannot be read (about 55 columns, 10 lines).
+const MIN_BESIDE_WIDTH = 440
+const MIN_BELOW_HEIGHT = 200
+
+/** Where a new pane still has room next to a pane of this size: beside it, below it, or in a tab of its own. */
+export function roomFor(size: { width: number; height: number } | null): SplitDir | 'tab' {
+  // Not on screen: nothing to measure, so split as asked.
+  if (!size || size.width <= 1 || size.height <= 1) return 'v'
+  if (size.width / 2 >= MIN_BESIDE_WIDTH) return 'v'
+  return size.height / 2 >= MIN_BELOW_HEIGHT ? 'h' : 'tab'
+}
+
+/**
+ * A new pane the app places itself (an agent, a folder, a ticket's shell). The
+ * Split commands do exactly what they say; this one looks for room first.
+ */
+function openWithRoom(besidePaneId: string | null, cwd?: string): string {
+  const beside = besidePaneId ?? activeTab(state).activePaneId
+  const element = typeof document === 'undefined' ? null : document.querySelector(`[data-pane-id="${CSS.escape(beside)}"]`)
+  const place = roomFor(element?.getBoundingClientRect() ?? null)
+  if (place !== 'tab') return splitBeside(besidePaneId, place, cwd)
+  const from = findLeaf(activeTab(state).root, beside)
+  newTab()
+  const tab = activeTab(state)
+  state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, tab.activePaneId, leaf => ({ ...leaf, cwd: cwd || from?.cwd || leaf.cwd })) })
+  emit()
+  return tab.activePaneId
+}
+
+/** Open a shell where there is room for it and run an agent CLI in it. Explicit intent only. */
 export function launchInTerminalPane(command: string): void {
-  splitActive('v')
-  startupCommands.set(activeTab(state).activePaneId, command)
+  startupCommands.set(openWithRoom(null), command)
 }
 
 /**
@@ -1127,7 +1222,7 @@ export function launchInTerminalPane(command: string): void {
  * user action only.
  */
 export function openSplitInFolder(cwd: string, command?: string, submit = true, besidePaneId?: string): void {
-  const paneId = splitBeside(besidePaneId ?? null, 'v', cwd)
+  const paneId = openWithRoom(besidePaneId ?? null, cwd)
   if (!command) return
   startupCommands.set(paneId, command)
   if (!submit) typedOnlyStartups.add(paneId)
@@ -1139,7 +1234,7 @@ export function openSplitInFolder(cwd: string, command?: string, submit = true, 
  * A shell only: nothing is typed into it and no agent starts.
  */
 export function openTicketTerminal(cwd: string, ticketId: string): string {
-  const paneId = splitBeside(null, 'v', cwd)
+  const paneId = openWithRoom(null, cwd)
   const tab = state.tabs.find(t => findLeaf(t.root, paneId))
   if (tab) {
     state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({ ...existing, ticket: ticketId.slice(0, 64) })) })
@@ -1153,15 +1248,30 @@ export function openTicketTerminal(cwd: string, ticketId: string): string {
  * active pane while there is room, otherwise in a new tab, so handing over a
  * few tickets does not cut the panes into strips. Explicit user action only.
  */
-export function launchWork(cwd: string, command: string, label: { cli: AgentCli; ticket?: string; task?: string }): string {
-  let paneId: string
-  if (leavesOf(activeTab(state).root).length >= 2) { newTab(); paneId = activeTab(state).activePaneId }
-  else paneId = splitBeside(null, 'v', cwd)
-  const tab = activeTab(state)
-  state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({
-    ...existing, cwd, agentCli: label.cli,
+export function launchWork(cwd: string, command: string, label: { cli: AgentCli; ticket?: string; task?: string }, workspaceId = activeProjectId): string {
+  const about = {
+    cwd, agentCli: label.cli,
     ...(label.ticket ? { ticket: label.ticket.slice(0, 64) } : {}),
     ...(label.task ? { task: label.task.slice(0, 160) } : {}),
+  }
+  if (workspaceId !== activeProjectId) {
+    const elsewhere = PROJECTS.get(workspaceId)
+    if (!elsewhere) throw new Error('its workspace was closed')
+    // The user has moved on to another workspace. The work stays with its own
+    // and starts when that one is shown again.
+    const tab = makeInitialTab(cwd)
+    const paneId = tab.activePaneId
+    PROJECTS.set(workspaceId, { ...elsewhere, tabs: [...elsewhere.tabs, { ...tab, root: mapLeaf(tab.root, paneId, leaf => ({ ...leaf, ...about })) }], activeTabId: tab.id })
+    startupCommands.set(paneId, command)
+    schedulePersist()
+    return paneId
+  }
+  let paneId: string
+  if (leavesOf(activeTab(state).root).length >= 2) { newTab(); paneId = activeTab(state).activePaneId }
+  else paneId = openWithRoom(null, cwd)
+  const tab = activeTab(state)
+  state = replaceTab(state, tab.id, { ...tab, root: mapLeaf(tab.root, paneId, existing => ({
+    ...existing, ...about,
   })) })
   startupCommands.set(paneId, command)
   emit()
@@ -1773,6 +1883,11 @@ export function setInsert(b: boolean): void {
 }
 
 /** Every pane of the visible workspace with its 1-based tab number, for workspace-wide search. */
+/** The workspace whose panes are shown now. */
+export function shownWorkspace(): string {
+  return activeProjectId
+}
+
 export function workspaceLeaves(): Array<{ tabNumber: number; leaf: Leaf }> {
   return state.tabs.flatMap((tab, index) => leavesOf(tab.root).map(leaf => ({ tabNumber: index + 1, leaf })))
 }

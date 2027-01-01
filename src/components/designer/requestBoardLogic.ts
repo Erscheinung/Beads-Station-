@@ -155,6 +155,19 @@ export function hiddenTotal(view: Map<BeadState, ColumnView>): number {
 export interface BoardSpot { col: number; row: number }
 export type BoardKey = 'h' | 'j' | 'k' | 'l'
 
+export type RequestMove = { to: 'open' | 'in_progress' | 'closed'; label: string }
+
+/**
+ * Where Shift+H (back) and Shift+L (on) take a request. Blocked is not a step:
+ * a request waits because of another one, so moving from it means starting or
+ * finishing it anyway.
+ */
+export function moveRequest(state: BeadState, key: 'H' | 'L'): RequestMove | null {
+  if (key === 'L') return state === 'ready' ? { to: 'in_progress', label: 'In progress' } : state === 'closed' ? null : { to: 'closed', label: 'Done' }
+  if (state === 'in_progress') return { to: 'open', label: 'Ready' }
+  return state === 'ready' ? null : { to: 'in_progress', label: 'In progress' }
+}
+
 /**
  * Where a Neovim-style key moves on a board whose columns hold `counts[i]`
  * cards. j/k stay in the column (no wrap); h/l jump to the nearest column that

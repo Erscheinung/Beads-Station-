@@ -19,7 +19,7 @@
   <img src="docs/images/releases/v0.3.0/workspace.png" width="900" alt="Tickets on the left, Claude and a shell side by side, in the Bathyscope theme">
 </p>
 
-> **Early preview, v0.3.1.** The terminal workspace is a daily driver on macOS. Releases are covered by unit, Rust and Chromium browser tests; what those cannot show is listed in each release's hands-on checklist. Screenshots come from the browser test harness with a made-up sample project.
+> **Early preview, v0.3.2.** The terminal workspace is a daily driver on macOS. Releases are covered by unit, Rust and Chromium browser tests; what those cannot show is listed in each release's hands-on checklist. Screenshots come from the browser test harness with a made-up sample project.
 
 ## Why
 
@@ -87,14 +87,15 @@ Relay Lime, Bathyscope, Velvet Rope, Plotter, Fired Clay, Silver Halide, Seal Pa
 
 Download from [Releases](../../releases/latest). Every installer is built by GitHub Actions from the public source, and each release lists its SHA-256 checksums.
 
-- **macOS (Apple Silicon):** open `Beads.Station_0.3.1_aarch64.dmg` and drag **Beads Station** to **Applications**. The app is ad-hoc signed, not notarized: on first launch, right-click it and choose **Open**, or allow it in **System Settings → Privacy & Security**.
-- **Linux (x86_64):** `chmod +x Beads.Station_0.3.1_amd64.AppImage` and run it, or install the `.deb`. Built on Ubuntu 22.04 for broad glibc compatibility.
-- **Windows (x86_64):** run `Beads.Station_0.3.1_x64-setup.exe`.
+- **macOS (Apple Silicon):** open `Beads.Station_0.3.2_aarch64.dmg` and drag **Beads Station** to **Applications**. The app is ad-hoc signed, not notarized: on first launch, right-click it and choose **Open**, or allow it in **System Settings → Privacy & Security**.
+- **Linux (x86_64):** `chmod +x Beads.Station_0.3.2_amd64.AppImage` and run it, or install the `.deb`. Built on Ubuntu 22.04 for broad glibc compatibility.
+- **Windows (x86_64):** run `Beads.Station_0.3.2_x64-setup.exe`.
 
 Install [`bd`](https://github.com/steveyegge/beads) for the ticket surfaces. `claude`, `codex`, `agy` and `nvim` are optional and start only when you ask. Each CLI keeps its own login.
 
 ## Earlier releases
 
+- **0.3.2:** new terminals start at their real size, kept terminals can no longer freeze each other, a restarted shell shows its last screen, and small windows cut nothing off.
 - **0.3.1:** security fix: words from a ticket or a TODO note can no longer act as shell commands. Update from any earlier version.
 - **0.2.9:** opt-in phone alerts: Claude Code's Remote Control for sessions started here, and experimental Apple Reminders for the rest.
 - **0.2.8:** optional Local Qwen dock and Designer tab, off by default.

@@ -8,11 +8,12 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { bdClaim, type Issue } from '../types/issue'
 import { invalidate } from './bdCache'
+import { pushNoticeToast } from './invokeErrorBoundary'
 import { findTerminalSession } from './terminalSessions'
 import { agentStartCommand } from '../state/agentHooks'
 import { preflightLauncher } from '../state/commandProbe'
 import type { LauncherId } from '../state/sessionPreferences'
-import { launchWork, subscribeTermPanes, workspaceLeaves, type Leaf } from '../state/termPanes'
+import { launchWork, shownWorkspace, subscribeTermPanes, workspaceLeaves, type Leaf } from '../state/termPanes'
 import { getPaneNotifications, notificationTone, showPane, subscribePaneNotifications } from '../state/paneNotifications'
 import { ticketPrompt } from '../components/designer/sessionChanges'
 
@@ -35,7 +36,9 @@ function runningAgents(): RunningAgent[] {
   const notifications = getPaneNotifications()
   return workspaceLeaves().filter(({ leaf }) => leaf.agentCli || leaf.ticket || leaf.task).map(({ leaf, tabNumber }): RunningAgent => {
     const notification = notifications.get(leaf.paneId)
-    const state: WorkState = leaf.restored ? 'stopped'
+    const phase = findTerminalSession(leaf.paneId)?.phase
+    const state: WorkState = leaf.restored || phase === 'exited' ? 'stopped'
+      : phase === 'error' ? 'failed'
       : notification ? notificationTone(notification)
       : findTerminalSession(leaf.paneId)?.isWriting() ? 'working'
       : leaf.agentCli ? 'quiet' : 'shell'
@@ -71,28 +74,36 @@ const starting = new Set<string>()
  * Hand a ticket or a plain task to an agent in a new pane. Work that already
  * has a pane is shown instead of started twice. The ticket is claimed
  * first: when that fails (someone else has it) nothing starts. Throws the
- * reason. Resolves to false when it only showed what was already there.
+ * reason. Resolves to null when it only showed what was already there, and to
+ * 'later' when the user switched workspace meanwhile: the pane is in the
+ * workspace the work belongs to and starts when that one is shown.
  */
-export async function giveToAgent(repoPath: string, cli: LauncherId, work: { ticket: Pick<Issue, 'id' | 'title' | 'status'> } | { task: string; prompt?: string }): Promise<boolean> {
+export async function giveToAgent(repoPath: string, cli: LauncherId, work: { ticket: Pick<Issue, 'id' | 'title' | 'status'> } | { task: string; prompt?: string }, workspace = shownWorkspace()): Promise<'now' | 'later' | null> {
   const ticket = 'ticket' in work ? work.ticket : null
   const title = oneLine(ticket ? ticket.title : (work as { task: string }).task)
   const key = `${repoPath}\n${ticket?.id ?? title}`
-  if (!title || starting.has(key)) return false
-  const open = workspaceLeaves().find(({ leaf }) => ticket ? leaf.ticket === ticket.id : !leaf.ticket && leaf.task === title && leaf.agentCli)
-  if (open) { showPane(open.leaf.paneId); return false }
+  if (!title || starting.has(key)) return null
+  const open = shownWorkspace() === workspace && workspaceLeaves().find(({ leaf }) => ticket ? leaf.ticket === ticket.id : !leaf.ticket && leaf.task === title && leaf.agentCli)
+  if (open) { showPane(open.leaf.paneId); return null }
   starting.add(key)
   try {
     // The Gemini command is often installed under another name; this explains it instead of printing "command not found".
-    if (cli === 'gemini' && !(await preflightLauncher(cli))) return false
+    if (cli === 'gemini' && !(await preflightLauncher(cli))) return null
     if (ticket && ticket.status !== 'in_progress') {
       await bdClaim(repoPath, ticket.id)
       invalidate(repoPath)
     }
     const prompt = oneLine(ticket ? ticketPrompt(ticket) : ('prompt' in work && work.prompt) || title)
     // The Board can fill the window with the terminal folded away, and a pane that is not shown does not start.
-    window.dispatchEvent(new CustomEvent('terminal:show'))
-    launchWork(repoPath, agentStartCommand(cli, prompt), { cli, ticket: ticket?.id, task: title })
-    return true
+    const here = shownWorkspace() === workspace
+    if (here) window.dispatchEvent(new CustomEvent('terminal:show'))
+    launchWork(repoPath, agentStartCommand(cli, prompt), { cli, ticket: ticket?.id, task: title }, workspace)
+    // The Board that asked is no longer on screen, so its own messages are not either.
+    if (!here) pushNoticeToast(`${AGENT_NAME[cli]} is ready in the workspace you left. It starts when you go back to it.`)
+    return here ? 'now' : 'later'
+  } catch (reason) {
+    if (shownWorkspace() !== workspace) pushNoticeToast(`Not started in the workspace you left: ${oneLine(String(reason))}`)
+    throw reason
   } finally {
     starting.delete(key)
   }

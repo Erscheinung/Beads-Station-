@@ -354,7 +354,7 @@ export function Board({ repoPath, projectId, projectName }: BoardProps) {
 
   const handleGive = useCallback((issue: Issue) => {
     giveToAgent(repoPath, prefs.agent, { ticket: issue })
-      .then(started => { if (started) pushToast(`${AGENT_NAME[prefs.agent]} started on ${issue.id}.`) })
+      .then(started => { if (started === 'now') pushToast(`${AGENT_NAME[prefs.agent]} started on ${issue.id}.`) })
       .catch(reason => pushToast(`Not started: ${reason}`, 'error'))
   }, [prefs.agent, pushToast, repoPath])
 

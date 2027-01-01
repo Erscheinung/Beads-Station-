@@ -33,9 +33,10 @@ jobs:
       - run: npm test
 
   browser:
-    name: Browser tests (${{ matrix.shard }}/3)
+    name: Browser tests (${{ matrix.engine }} ${{ matrix.shard }}/3)
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-22.04
+    # WebKit on macOS, because its fonts and controls are the ones the Mac app has.
+    runs-on: ${{ matrix.engine == 'webkit' && 'macos-latest' || 'ubuntu-22.04' }}
     timeout-minutes: 30
     # Off macOS these tests are new: they report, and do not block a merge yet.
     continue-on-error: true
@@ -43,6 +44,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+        # The Mac app draws with WebKit; Windows draws with Chromium.
+        engine: [chromium, webkit]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -50,8 +53,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --shard=${{ matrix.shard }}/3
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: npx playwright test --project=${{ matrix.engine }} --shard=${{ matrix.shard }}/3
+        env:
+          BS_WEBKIT: ${{ matrix.engine == 'webkit' && '1' || '' }}
 
   rust:
     name: Rust (${{ matrix.os }})
