@@ -142,7 +142,7 @@
 .bs-topbar__picker { display: inline-grid; flex: none; align-items: center; justify-items: center; }
 .bs-topbar .bs-topbar__picker > .codicon { display: none; }
 /* Keep the native select as the entire hit target, including its keyboard behavior. */
-.bs-topbar[data-compact-pickers] .bs-topbar__picker { position: relative; width: 32px; height: 28px; border-radius: 5px; }
+.bs-topbar[data-compact-pickers] .bs-topbar__picker { position: relative; width: 32px; height: 28px; border-radius: 5px; overflow: hidden; }
 .bs-topbar[data-compact-pickers] .bs-topbar__picker > .codicon { display: inline-block; }
 .bs-topbar[data-compact-pickers] .bs-topbar__picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .bs-topbar[data-compact-pickers] .bs-topbar__picker:is(:hover, :focus-within, :has([data-active])) { background: var(--bs-bg-elev); color: var(--bs-fg); box-shadow: inset 0 0 0 1px var(--bs-border); }

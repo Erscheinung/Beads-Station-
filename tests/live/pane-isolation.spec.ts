@@ -54,23 +54,9 @@ test('exactly one agent pane shows the active focus ring', async ({ page }) => {
   await spawnAgentPane(page)
   await spawnAgentPane(page)
 
-  // The blue focus ring is an inset boxShadow on the pane WRAPPER
-  // (TerminalPanes.tsx:131), which is an ancestor of [data-bs-agent-pane]
-  // (the ClaudeChat root, ClaudeChat.tsx:412). Walk up from each agent pane
-  // and count how many have an ancestor carrying the ring's boxShadow.
-  const ringed = await pane(page).evaluateAll((els) => {
-    let count = 0
-    for (const el of els) {
-      let node: HTMLElement | null = el as HTMLElement
-      while (node) {
-        const bs = getComputedStyle(node).boxShadow
-        if (bs && bs !== 'none' && bs.includes('inset')) { count++; break }
-        node = node.parentElement
-      }
-    }
-    return count
-  })
-  expect(ringed).toBe(1)
+  // The outline is a layer of its own above the pane's content.
+  await expect(page.locator('.bs-pane-ring')).toHaveCount(1)
+  await expect(page.locator('.bs-pane-ring + *, .bs-pane-ring ~ *').locator('[data-bs-agent-pane]').or(page.locator('.bs-pane-ring ~ [data-bs-agent-pane]'))).toHaveCount(1)
 })
 
 test('sidebar issue list still populates after pane churn + project switch (no "issues gone")', async ({ page }) => {

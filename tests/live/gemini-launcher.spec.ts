@@ -35,6 +35,8 @@ test('a missing gemini command shows what exists instead of typing it, and "Use 
   expect(saved).toBe('google')
   // An Antigravity alias gets the app's status line settings.
   // The new shell prints its prompt; only then is the command typed (Enter is left out of the check).
+  // A shell waits a moment for its pane's size before it starts.
+  await expect.poll(async () => (await calls(page, 'pty_spawn')).length).toBe(2)
   const spawn = (await calls(page, 'pty_spawn'))[1]
   await expect(async () => {
     await page.evaluate(([key]) => (window as any).__bsMockEmit(`pty_data:${key}`, { id: 1, data: '$ ' }), [spawn.args.eventKey])

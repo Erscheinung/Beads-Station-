@@ -76,7 +76,7 @@ test('the status bar follows the focused split: each pane keeps its own provider
 
   const bar = page.getByTestId('statusline-limits')
   const paneIds = await page.locator('[data-terminal-pane]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-terminal-pane')))
-  const activePaneId = () => page.locator('[data-terminal-pane]').evaluateAll(nodes => (nodes.find(node => (node.parentElement as HTMLElement | null)?.style.boxShadow))?.getAttribute('data-terminal-pane') ?? null)
+  const activePaneId = () => page.locator('[data-terminal-pane]').evaluateAll(nodes => (nodes.find(node => node.parentElement?.closest('[data-pane-id]')?.querySelector('.bs-pane-ring')))?.getAttribute('data-terminal-pane') ?? null)
   expect(await activePaneId()).toBe(paneIds[1])
   await expect(bar).toContainText(/Gemini ctx 17% · 5h 50% · wk 33% · resets \d\d:\d\d/)
   await expect(bar).toHaveAttribute('data-provider', 'gemini')

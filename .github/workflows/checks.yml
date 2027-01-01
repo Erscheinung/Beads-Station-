@@ -35,7 +35,8 @@ jobs:
   browser:
     name: Browser tests (${{ matrix.engine }} ${{ matrix.shard }}/3)
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-22.04
+    # WebKit on macOS, because its fonts and controls are the ones the Mac app has.
+    runs-on: ${{ matrix.engine == 'webkit' && 'macos-latest' || 'ubuntu-22.04' }}
     timeout-minutes: 30
     # Off macOS these tests are new: they report, and do not block a merge yet.
     continue-on-error: true
