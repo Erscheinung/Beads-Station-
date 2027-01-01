@@ -12,7 +12,8 @@ import { invalidate } from '../../lib/bdCache'
 import { showPane } from '../../state/paneNotifications'
 import { setBoardPreferences, useBoardPreferences } from '../../state/boardPreferences'
 import type { LauncherId } from '../../state/sessionPreferences'
-import { AGENT_NAME, WORK_LABEL, boardDrafts, giveToAgent, notePrompt, noteTitle, oneLine, openNotes, startedText, useCodeNotes, type CodeNote, type RunningAgent } from '../../lib/boardWork'
+import { shownWorkspace } from '../../state/termPanes'
+import { AGENT_NAME, WORK_LABEL, boardDrafts, giveToAgent, notePrompt, noteTitle, oneLine, openNotes, useCodeNotes, type CodeNote, type RunningAgent } from '../../lib/boardWork'
 
 /** With tickets below, the notes fold to one line. */
 const NOTES_SHOWN = 3
@@ -57,11 +58,12 @@ export function BoardWork({ repoPath, folderName, issues, loaded, noTickets, pro
   const start = (task: string, prompt?: string, clear = false) => once(async () => {
     const title = oneLine(task)
     if (!title) return
+    // Saving takes a moment, and the user may switch workspace meanwhile.
+    const workspace = shownWorkspace()
     // Where tickets are kept, the work is one, so it can be found again. Elsewhere it just starts.
     const work = noTickets ? { task: title, prompt } : { ticket: { id: await save(title), title, status: 'open' } }
     if (clear) write('')
-    const started = await giveToAgent(repoPath, agent, work)
-    if (started) toast(startedText(agent, started))
+    if (await giveToAgent(repoPath, agent, work, workspace) === 'now') toast(`${AGENT_NAME[agent]} started in a new pane.`)
   })
 
   const keep = (title: string, clear = false) => {

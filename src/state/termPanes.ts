@@ -1254,8 +1254,9 @@ export function launchWork(cwd: string, command: string, label: { cli: AgentCli;
     ...(label.ticket ? { ticket: label.ticket.slice(0, 64) } : {}),
     ...(label.task ? { task: label.task.slice(0, 160) } : {}),
   }
-  const elsewhere = workspaceId === activeProjectId ? undefined : PROJECTS.get(workspaceId)
-  if (elsewhere) {
+  if (workspaceId !== activeProjectId) {
+    const elsewhere = PROJECTS.get(workspaceId)
+    if (!elsewhere) throw new Error('its workspace was closed')
     // The user has moved on to another workspace. The work stays with its own
     // and starts when that one is shown again.
     const tab = makeInitialTab(cwd)

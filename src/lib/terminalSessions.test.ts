@@ -739,6 +739,10 @@ describe('kept terminals', () => {
     mock.pendingWrite!()
     await vi.advanceTimersByTimeAsync(2000)
     expect(mock.invoke).not.toHaveBeenCalledWith('pty_write', expect.anything())
+    // The history came after the spawn answer here, so a later command is still sent.
+    runInTerminalSession('pane', 'continue')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mock.invoke).toHaveBeenCalledWith('pty_write', { id: 7, data: 'continue\r' })
     // Live output afterwards notifies as usual.
     mock.onBell!()
     expect(mock.notifyPane).toHaveBeenCalledWith('pane', 'bell')

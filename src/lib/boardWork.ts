@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { bdClaim, type Issue } from '../types/issue'
 import { invalidate } from './bdCache'
+import { pushNoticeToast } from './invokeErrorBoundary'
 import { findTerminalSession } from './terminalSessions'
 import { agentStartCommand } from '../state/agentHooks'
 import { preflightLauncher } from '../state/commandProbe'
@@ -17,9 +18,6 @@ import { getPaneNotifications, notificationTone, showPane, subscribePaneNotifica
 import { ticketPrompt } from '../components/designer/sessionChanges'
 
 export const AGENT_NAME: Record<LauncherId, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' }
-export const startedText = (agent: LauncherId, when: 'now' | 'later') => when === 'now'
-  ? `${AGENT_NAME[agent]} started in a new pane.`
-  : `${AGENT_NAME[agent]} is ready in the workspace you left. It starts when you go back to it.`
 
 export interface CodeNote { path: string; line: number; kind: string; text: string }
 
@@ -80,13 +78,12 @@ const starting = new Set<string>()
  * 'later' when the user switched workspace meanwhile: the pane is in the
  * workspace the work belongs to and starts when that one is shown.
  */
-export async function giveToAgent(repoPath: string, cli: LauncherId, work: { ticket: Pick<Issue, 'id' | 'title' | 'status'> } | { task: string; prompt?: string }): Promise<'now' | 'later' | null> {
-  const workspace = shownWorkspace()
+export async function giveToAgent(repoPath: string, cli: LauncherId, work: { ticket: Pick<Issue, 'id' | 'title' | 'status'> } | { task: string; prompt?: string }, workspace = shownWorkspace()): Promise<'now' | 'later' | null> {
   const ticket = 'ticket' in work ? work.ticket : null
   const title = oneLine(ticket ? ticket.title : (work as { task: string }).task)
   const key = `${repoPath}\n${ticket?.id ?? title}`
   if (!title || starting.has(key)) return null
-  const open = workspaceLeaves().find(({ leaf }) => ticket ? leaf.ticket === ticket.id : !leaf.ticket && leaf.task === title && leaf.agentCli)
+  const open = shownWorkspace() === workspace && workspaceLeaves().find(({ leaf }) => ticket ? leaf.ticket === ticket.id : !leaf.ticket && leaf.task === title && leaf.agentCli)
   if (open) { showPane(open.leaf.paneId); return null }
   starting.add(key)
   try {
@@ -101,7 +98,12 @@ export async function giveToAgent(repoPath: string, cli: LauncherId, work: { tic
     const here = shownWorkspace() === workspace
     if (here) window.dispatchEvent(new CustomEvent('terminal:show'))
     launchWork(repoPath, agentStartCommand(cli, prompt), { cli, ticket: ticket?.id, task: title }, workspace)
+    // The Board that asked is no longer on screen, so its own messages are not either.
+    if (!here) pushNoticeToast(`${AGENT_NAME[cli]} is ready in the workspace you left. It starts when you go back to it.`)
     return here ? 'now' : 'later'
+  } catch (reason) {
+    if (shownWorkspace() !== workspace) pushNoticeToast(`Not started in the workspace you left: ${oneLine(String(reason))}`)
+    throw reason
   } finally {
     starting.delete(key)
   }

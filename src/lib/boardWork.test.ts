@@ -4,7 +4,7 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(async (_command: string, _args?
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }))
 
 import { giveToAgent, noteTitle, oneLine, openNotes, type CodeNote } from './boardWork'
-import { setActiveProject, takePaneStartup, workspaceLeaves } from '../state/termPanes'
+import { removeProjectSurface, setActiveProject, takePaneStartup, workspaceLeaves } from '../state/termPanes'
 
 const note = (over: Partial<CodeNote> = {}): CodeNote => ({ path: 'src/pay.ts', line: 12, kind: 'TODO', text: 'handle expired cards', ...over })
 
@@ -44,5 +44,13 @@ describe('switching workspace while an agent is being started', () => {
     expect(mine[0].leaf.cwd).toBe('/repo/alpha')
     expect(await giveToAgent('/repo/alpha', 'claude', { ticket: { ...ticket, status: 'in_progress' } })).toBeNull()
     expect(takePaneStartup(mine[0].leaf.paneId)?.command).toContain('alpha-42')
+  })
+  it('starts nothing when that workspace was closed meanwhile', async () => {
+    setActiveProject('gamma', '/repo/gamma')
+    setActiveProject('beta', '/repo/beta')
+    removeProjectSurface('gamma')
+    const before = workspaceLeaves().length
+    await expect(giveToAgent('/repo/gamma', 'claude', { task: 'Tidy up' }, 'gamma')).rejects.toThrow('closed')
+    expect(workspaceLeaves()).toHaveLength(before)
   })
 })

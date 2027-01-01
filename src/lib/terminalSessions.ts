@@ -951,7 +951,8 @@ export class TerminalSession {
             // Its bells and notifications already happened; and nothing may be
             // typed into a program that is already running there.
             this.startupCommand = null
-            this.joinedRunning = true
+            // Only until the spawn call answers: afterwards a command is meant for what is running.
+            if (this.id === null) this.joinedRunning = true
             this.replaying = true
             this.terminal.write(data, () => { this.replaying = false })
             this.sawOutput = true
